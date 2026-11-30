@@ -77,4 +77,21 @@ out2 = F.count(data, NOW - 40 * 86400, NOW, lambda u: "", F.address_index(office
 ck(out2["totals"]["groups"]["n"] == 4 and {a["key"] for a in out2["accounts"]} == {"eyal", "eli", "nadav"}, out2["totals"])
 ck("רפי" not in out2["agents"], "ambiguous street → not credited")
 ck(F.count([], 0, NOW, None, {})["totals"] == {"groups": {"n": 0, "live": 0, "pending": 0}, "marketplace": 0, "listings": 0}, "empty")
+
+# --- [30/11] שורות זהות ביומן = פרסומים נפרדים; סטטוס אחר = אותה שורה ---
+same = dict(timestamp="2026-11-15T12:00:00+02:00", account="eli", platform="group", target="", note="backfill: יוספטל, קרית ים", status="live")
+rows, bad = F.parse_payload({"rows": [same, dict(same), dict(same)]})
+ck(len({r["source_key"] for r in rows}) == 3, "identical backfill rows kept apart")
+rows, bad = F.parse_payload({"rows": [dict(same, status="pending"), dict(same, status="live")]})
+ck(len({r["source_key"] for r in rows}) == 1, "pending then live = same row")
+first, _ = F.parse_payload({"rows": [same]})
+ck(first[0]["source_key"] == F.norm_row(same)["source_key"], "first copy keeps the old key")
+# --- שם הסוכן מהבוט גובר; רחוב עם 'שדרות' וגרשיים; קרית חיים כשכונה של חיפה ---
+ag = F.norm_row(dict(same, agent="רויטל גל"))
+ck(ag["agent"] == "רויטל גל", ag)
+o3 = F.count([dict(ag, ts=NOW - 60)], NOW - 3600, NOW, None, F.address_index(offices))
+ck(o3["agents"] == {"רויטל גל": 1} and o3["listings"][0]["note"] == "יוספטל, קרית ים", o3)
+idx = F.address_index([{"כתובת": "שד' מח״ל 4", "עיר / ישוב": "חיפה", "שכונה": "קרית חיים מערבית", "סוכן 1": "נדב רייזר"}])
+ck(F.agent_from_note('שדרות מח"ל, קרית חיים', idx) == "נדב רייזר", idx)
+ck(F.agent_from_note("נץ, קרית אתא", idx) == "", "no match")
 print("fb_posts OK", n)

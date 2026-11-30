@@ -63,9 +63,11 @@ def norm_row(raw):
     target = "marketplace" if plat == "marketplace" else _s(raw.get("target")).rstrip("/").split("/")[-1]
     status = _s(raw.get("status")).lower() or "live"
     note = _s(raw.get("note"))[:300]
+    agent = _s(raw.get("agent") or raw.get("agent_name"))[:80]
     ident = "|".join([str(int(ts)), acc, plat, target, url or note])
     return {"source_key": hashlib.sha1(ident.encode("utf-8")).hexdigest(), "ts": ts, "account": acc,
-            "platform": plat, "listing_url": url, "target": target, "status": status, "note": note}
+            "platform": plat, "listing_url": url, "target": target, "status": status, "note": note,
+            "agent": agent}
 
 
 def parse_payload(body):
@@ -83,12 +85,20 @@ def parse_payload(body):
     if isinstance(body, str) and body.strip():
         items = list(csv.DictReader(io.StringIO(body.strip())))
     rows, bad = [], 0
+    seen = {}
     for it in items[:MAX_ROWS]:
         r = norm_row(it)
-        if r:
-            rows.append(r)
-        else:
+        if not r:
             bad += 1
+            continue
+        # [30/11] שורות זהות ביומן (בעיקר שחזורי backfill: אותו זמן, בלי קישור/קבוצה) הן פרסומים נפרדים —
+        # השנייה מקבלת מפתח משלה. שורה שחוזרת עם סטטוס אחר (pending→live) נשארת אותו מפתח.
+        sk = (r["source_key"], r["status"])
+        k = seen.get(sk, 0)
+        seen[sk] = k + 1
+        if k:
+            r["source_key"] = hashlib.sha1((r["source_key"] + "#" + str(k)).encode("utf-8")).hexdigest()
+        rows.append(r)
     return rows, bad
 
 
@@ -103,23 +113,28 @@ def _norm_city(s):
 
 
 def _street(s):
-    """שם הרחוב בלי מספר בית."""
+    """שם הרחוב בלי מספר בית, בלי 'שדרות/רחוב' ובלי גרשיים — 'שד' מח״ל 4' → 'מחל'."""
     s = _s(s)
     s = re.sub(r"\s*(?:מס['׳]?\s*)?\d+[א-ת]?(?:/\d+)?\s*$", "", s)
-    return _s(re.sub(r"\d+", "", s))
+    s = re.sub(r"\d+", "", s)
+    s = re.sub(r"^(?:שדרות|שד['׳]|שד\.|רחוב|רח['׳]|רח\.)\s+", "", _s(s))
+    return _s(re.sub("[\"'׳״`]", "", s))
 
 
 def address_index(office_rows):
-    """{(רחוב, עיר): {סוכנים}} מנכסי המשרד."""
+    """{(רחוב, עיר או שכונה): {סוכנים}} מנכסי המשרד. השכונה נכנסת כי ביד2 'קרית חיים' היא שכונה של חיפה."""
     idx = {}
     for r in office_rows or []:
         if not isinstance(r, dict):
             continue
         st = _street(r.get("כתובת"))
-        city = _norm_city(r.get("עיר / ישוב") or r.get("עיר"))
         ag = _s(r.get("סוכן 1") or r.get("סוכן"))
-        if st and city and ag:
-            idx.setdefault((st, city), set()).add(ag)
+        if not (st and ag):
+            continue
+        for c in (r.get("עיר / ישוב") or r.get("עיר"), r.get("שכונה")):
+            c = _norm_city(c)
+            if c:
+                idx.setdefault((st, c), set()).add(ag)
     return idx
 
 
@@ -135,7 +150,7 @@ def agent_from_note(note, idx):
     cities = {_norm_city(p) for p in parts[1:]}
     found = set()
     for (s2, c2), ags in idx.items():
-        if s2 == st and c2 in cities:
+        if s2 == st and any(c2 == c or c2.startswith(c + " ") for c in cities if c):
             found |= ags
     return next(iter(found)) if len(found) == 1 else ""
 
@@ -158,10 +173,15 @@ def count(rows, start, end, agent_of_url=None, addr_idx=None):
         acc = r.get("account") or ""
         a = accs.setdefault(acc, {"key": acc, "label": ACCOUNT_LABELS.get(acc, acc),
                                   "groups": 0, "live": 0, "pending": 0, "marketplace": 0})
-        lk = r.get("listing_url") or ("note:" + _s(r.get("note")))
-        L = lst.setdefault(lk, {"note": _s(r.get("note")), "url": r.get("listing_url") or "", "account": a["label"],
-                                "groups": 0, "marketplace": False, "last": 0})
+        note = _s(r.get("note"))
+        if note.lower().startswith("backfill:"):
+            note = _s(note[9:])
+        lk = r.get("listing_url") or ("note:" + note)
+        L = lst.setdefault(lk, {"note": note, "url": r.get("listing_url") or "", "account": a["label"],
+                                "groups": 0, "marketplace": False, "last": 0, "agent_row": ""})
         L["last"] = max(L["last"], ts)
+        if _s(r.get("agent")):
+            L["agent_row"] = _s(r.get("agent"))
         if r.get("platform") == "marketplace":
             tot["marketplace"] += 1
             a["marketplace"] += 1
@@ -174,8 +194,8 @@ def count(rows, start, end, agent_of_url=None, addr_idx=None):
             L["groups"] += 1
     agents = {}
     for L in lst.values():
-        ag = ""
-        if L["url"] and agent_of_url:
+        ag = L.pop("agent_row", "")              # הבוט שלח את שם הסוכן — גובר על כל ניחוש
+        if not ag and L["url"] and agent_of_url:
             try:
                 ag = _s(agent_of_url(L["url"]))
             except Exception:
