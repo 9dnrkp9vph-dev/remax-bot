@@ -2971,6 +2971,11 @@ V2_ADMIN_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset
       <div style="display:flex;gap:8px;margin-top:6px">
         <button onclick="daySend()" style="flex:1;min-height:44px;padding:12px 0;border:none;border-radius:12px;background:#157A43;color:#fff;font-size:13.5px;font-weight:800;font-family:inherit;cursor:pointer">שלח דוח ערב עכשיו</button>
       </div>
+      <!-- [PROMO 30/11] מצגת אפי לישיבת הצוות — אוטומטית ב-1 לחודש על החודש הקודם -->
+      <div style="font-size:12px;color:#6B7280;margin-top:10px">מצגת אפי לישיבת הצוות נשלחת אוטומטית ב-1 לכל חודש על החודש שעבר</div>
+      <div style="display:flex;gap:8px;margin-top:6px">
+        <button onclick="promoSend()" style="flex:1;min-height:44px;padding:12px 0;border:none;border-radius:12px;background:#157A43;color:#fff;font-size:13.5px;font-weight:800;font-family:inherit;cursor:pointer">שלח מצגת אפי (החודש עד עכשיו)</button>
+      </div>
     </div>
 
     <!-- הגדרות המשרד -->
@@ -3485,6 +3490,11 @@ function repSend(d){
 function daySend(){
   POST('/api/day-wa/send', {}).then(function(j){
     toast(j && j.ok ? 'דוח הערב מופק ונשלח — יגיע לוואטסאפ שלך תוך דקה' : 'לא התקבל: ' + ((j && (j.msg || j.error)) || 'שגיאה'));
+  }).catch(function(){ toast('שגיאה'); });
+}
+function promoSend(){
+  POST('/api/promo/send', {}).then(function(j){
+    toast(j && j.ok ? 'המצגת מופקת — הקישור יגיע לוואטסאפ שלך תוך דקה' : 'לא התקבל: ' + ((j && (j.msg || j.error)) || 'שגיאה'));
   }).catch(function(){ toast('שגיאה'); });
 }
 function wkSend(){
@@ -21698,6 +21708,9 @@ def register(app, G):
         except Exception as e:
             if log: log.error(f"crm dashboard error: {e}", exc_info=True)
             return jsonify({"ok": False, "reason": str(e)[:160]}), 500
+
+    # [PROMO 30/11] מצגת אפי החודשית (effie_promo.py) מצלמת את אותם נתונים
+    G["_crm_dash_data"] = lambda: G["_swr"]("crmdash", 900, _crm_dash_builder(), max_stale=_CRM_STALE)
 
     @app.route("/v2/crm/marketing", methods=["GET"])
     def v2_crm_marketing_page():

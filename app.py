@@ -14260,6 +14260,12 @@ def _report_daily_loop_body(_dt):
                 _day_wa_tick(now)   # [DAY-WA 01/11] 21:00 — דוח ערב בוואטסאפ לבעל המשרד
             except Exception as _de:
                 log.warning(f"day wa tick: {_de}")
+            try:   # [PROMO 30/11] מצגת אפי: צילום ביום האחרון בחודש, וואטסאפ ב-1 לחודש (effie_promo.py)
+                _pt = globals().get("_promo_tick")
+                if _pt:
+                    _pt(now)
+            except Exception as _pe:
+                log.warning(f"promo tick: {_pe}")
         except Exception as e:
             log.warning(f"daily report loop: {e}")
             _REPORT_LAST.update({"state": "done", "ok": False, "msg": f"לולאה: {type(e).__name__}: {str(e)[:100]}"})
@@ -14613,6 +14619,13 @@ try:
     _home_bundle.register(app, globals())
 except Exception as _hb_err:
     log.error(f"home_bundle init failed (app unaffected): {_hb_err}")
+
+# ── מצגת אפי החודשית לישיבת הצוות (אייל 30/11) — מודול נפרד ──
+try:
+    import effie_promo as _effie_promo
+    _effie_promo.register(app, globals())
+except Exception as _pr_err:
+    log.error(f"effie_promo init failed (app unaffected): {_pr_err}")
 
 # ── פרסום נכסים בעמוד הפייסבוק ובאינסטגרם (אייל 31/10) — מודול נפרד ──
 try:
