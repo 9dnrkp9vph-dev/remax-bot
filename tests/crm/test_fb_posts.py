@@ -83,7 +83,9 @@ same = dict(timestamp="2026-11-15T12:00:00+02:00", account="eli", platform="grou
 rows, bad = F.parse_payload({"rows": [same, dict(same), dict(same)]})
 ck(len({r["source_key"] for r in rows}) == 3, "identical backfill rows kept apart")
 rows, bad = F.parse_payload({"rows": [dict(same, status="pending"), dict(same, status="live")]})
-ck(len({r["source_key"] for r in rows}) == 1, "pending then live = same row")
+ck(len({r["source_key"] for r in rows}) == 2, "identical rows, different status = two posts")
+old_keys = {F.parse_payload({"rows": [dict(same, status=st)]})[0][0]["source_key"] for st in ("pending", "live")}
+ck(old_keys <= {r["source_key"] for r in rows}, "keys from the first send are reused, not duplicated")
 first, _ = F.parse_payload({"rows": [same]})
 ck(first[0]["source_key"] == F.norm_row(same)["source_key"], "first copy keeps the old key")
 # --- שם הסוכן מהבוט גובר; רחוב עם 'שדרות' וגרשיים; קרית חיים כשכונה של חיפה ---
