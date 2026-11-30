@@ -40,9 +40,16 @@ def _video_ts(v):
     return max(t) if t else parse_ts(v.get("created_at"))
 
 
-def count(posts, videos, solds, kits, start, end, agent_of_key, canon=None):
-    """→ {'totals': {posts/reels/stories: {n,fb,ig}, sold/kits: {n}, total}, 'agents': [{name, <kinds>, total}]}."""
+def count(posts, videos, solds, kits, start, end, agent_of_key, canon=None, only=None):
+    """→ {'totals': {posts/reels/stories: {n,fb,ig}, sold/kits: {n}, total}, 'agents': [{name, <kinds>, total}]}.
+    only = שם סוכן (30/11): רק מה שנזקף לו — הקוביות והטבלה של סוכן אחד."""
     canon = canon or (lambda s: " ".join(str(s or "").split()))
+
+    def mine(name):
+        if not only:
+            return True
+        name = " ".join(str(name or "").split())
+        return bool(name) and (canon(name) or name) == (canon(only) or only)
     tot = {"posts": {"n": 0, "fb": 0, "ig": 0}, "reels": {"n": 0, "fb": 0, "ig": 0},
            "stories": {"n": 0, "fb": 0, "ig": 0}, "sold": {"n": 0}, "kits": {"n": 0}}
     rows, names = {}, {}
@@ -69,7 +76,7 @@ def count(posts, videos, solds, kits, start, end, agent_of_key, canon=None):
         if not isinstance(p, dict) or not inn(parse_ts(p.get("created_at"))):
             continue
         fb, ig = _ok(p, "fb"), _ok(p, "ig")
-        if fb or ig:
+        if (fb or ig) and mine(key_agent(p)):
             tot["posts"]["n"] += 1
             tot["posts"]["fb"] += fb
             tot["posts"]["ig"] += ig
@@ -80,7 +87,7 @@ def count(posts, videos, solds, kits, start, end, agent_of_key, canon=None):
             continue
         for kind, fbc, igc in (("reels", "fb_reel", "ig_reel"), ("stories", "fb_story", "ig_story")):
             fb, ig = _ok(v, fbc), _ok(v, igc)
-            if fb or ig:
+            if (fb or ig) and mine(key_agent(v)):
                 tot[kind]["n"] += 1
                 tot[kind]["fb"] += fb
                 tot[kind]["ig"] += ig
@@ -90,8 +97,12 @@ def count(posts, videos, solds, kits, start, end, agent_of_key, canon=None):
         if not isinstance(s, dict) or not inn(parse_ts(s.get("ts"))):
             continue
         if _ok(s, "ig_story") or _ok(s, "fb_story"):
-            tot["sold"]["n"] += 1
             ags = [a for a in (s.get("agents") or []) if str(a or "").strip()] if isinstance(s.get("agents"), list) else []
+            if only:
+                ags = [a for a in ags if mine(a)]
+                if not ags:
+                    continue
+            tot["sold"]["n"] += 1
             seen = set()
             for a in ags or [""]:
                 k = canon(a) if a else NO_AGENT
@@ -100,7 +111,7 @@ def count(posts, videos, solds, kits, start, end, agent_of_key, canon=None):
                     credit(a, "sold")
 
     for k in kits or []:
-        if isinstance(k, dict) and k.get("status") == "sent" and inn(parse_ts(k.get("sent_at"))):
+        if isinstance(k, dict) and k.get("status") == "sent" and inn(parse_ts(k.get("sent_at"))) and mine(k.get("agent_name")):
             tot["kits"]["n"] += 1
             credit(k.get("agent_name"), "kits")
 

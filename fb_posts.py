@@ -155,11 +155,12 @@ def agent_from_note(note, idx):
     return next(iter(found)) if len(found) == 1 else ""
 
 
-def count(rows, start, end, agent_of_url=None, addr_idx=None):
+def count(rows, start, end, agent_of_url=None, addr_idx=None, only=None, canon=None):
     """→ {'totals': {groups:{n,live,pending}, marketplace, listings}, 'accounts': [...], 'listings': [...],
-    'agents': {סוכן: מספר נכסים שפורסמו}}. נספרים רק live/pending (כמו הדוח היומי של הבוט)."""
-    tot = {"groups": {"n": 0, "live": 0, "pending": 0}, "marketplace": 0, "listings": 0}
-    accs, lst = {}, {}
+    'agents': {סוכן: מספר נכסים שפורסמו}}. נספרים רק live/pending (כמו הדוח היומי של הבוט).
+    only = שם סוכן (30/11): רק הנכסים שלו — הקוביות, החשבונות והרשימה."""
+    canon = canon or (lambda x: _s(x))
+    lst = {}
     for r in rows or []:
         if not isinstance(r, dict) or r.get("status") not in COUNTED:
             continue
@@ -170,31 +171,23 @@ def count(rows, start, end, agent_of_url=None, addr_idx=None):
             ts = _ts(ts)
         if ts is None or not (start <= ts <= end):
             continue
-        acc = r.get("account") or ""
-        a = accs.setdefault(acc, {"key": acc, "label": ACCOUNT_LABELS.get(acc, acc),
-                                  "groups": 0, "live": 0, "pending": 0, "marketplace": 0})
         note = _s(r.get("note"))
         if note.lower().startswith("backfill:"):
             note = _s(note[9:])
         lk = r.get("listing_url") or ("note:" + note)
-        L = lst.setdefault(lk, {"note": note, "url": r.get("listing_url") or "", "account": a["label"],
-                                "groups": 0, "marketplace": False, "last": 0, "agent_row": ""})
-        L["last"] = max(L["last"], ts)
+        L = lst.setdefault(lk, {"note": note, "url": r.get("listing_url") or "", "account": "",
+                                "groups": 0, "marketplace": False, "last": 0, "_rows": [], "_ag": ""})
+        L["_rows"].append(r)
+        if ts >= L["last"]:
+            L["last"] = ts
+            L["account"] = ACCOUNT_LABELS.get(r.get("account") or "", r.get("account") or "")
         if _s(r.get("agent")):
-            L["agent_row"] = _s(r.get("agent"))
-        if r.get("platform") == "marketplace":
-            tot["marketplace"] += 1
-            a["marketplace"] += 1
-            L["marketplace"] = True
-        else:
-            tot["groups"]["n"] += 1
-            tot["groups"][r["status"]] += 1
-            a["groups"] += 1
-            a[r["status"]] += 1
-            L["groups"] += 1
-    agents = {}
+            L["_ag"] = _s(r.get("agent"))
+    want = (canon(only) or _s(only)) if only else None
+    tot = {"groups": {"n": 0, "live": 0, "pending": 0}, "marketplace": 0, "listings": 0}
+    accs, agents, listings = {}, {}, []
     for L in lst.values():
-        ag = L.pop("agent_row", "")              # הבוט שלח את שם הסוכן — גובר על כל ניחוש
+        ag = L.pop("_ag")                      # הבוט שלח את שם הסוכן — גובר על כל ניחוש
         if not ag and L["url"] and agent_of_url:
             try:
                 ag = _s(agent_of_url(L["url"]))
@@ -203,9 +196,27 @@ def count(rows, start, end, agent_of_url=None, addr_idx=None):
         if not ag:
             ag = agent_from_note(L["note"], addr_idx)
         L["agent"] = ag
+        rs = L.pop("_rows")
+        if want and not (ag and (canon(ag) or ag) == want):
+            continue
         if ag:
             agents[ag] = agents.get(ag, 0) + 1
-    tot["listings"] = len(lst)
-    listings = sorted(lst.values(), key=lambda x: -x["last"])
+        for r in rs:
+            acc = r.get("account") or ""
+            a = accs.setdefault(acc, {"key": acc, "label": ACCOUNT_LABELS.get(acc, acc),
+                                      "groups": 0, "live": 0, "pending": 0, "marketplace": 0})
+            if r.get("platform") == "marketplace":
+                tot["marketplace"] += 1
+                a["marketplace"] += 1
+                L["marketplace"] = True
+            else:
+                tot["groups"]["n"] += 1
+                tot["groups"][r["status"]] += 1
+                a["groups"] += 1
+                a[r["status"]] += 1
+                L["groups"] += 1
+        listings.append(L)
+    tot["listings"] = len(listings)
+    listings.sort(key=lambda x: -x["last"])
     accounts = sorted(accs.values(), key=lambda x: -(x["groups"] + x["marketplace"]))
     return {"totals": tot, "accounts": accounts, "listings": listings, "agents": agents}

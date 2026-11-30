@@ -15041,15 +15041,20 @@ table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:10px 8px;
 th{background:#F6EEDB;color:var(--goldt);font-weight:800}td:first-child,th:first-child{text-align:right}
 td.t{font-weight:800}.z{color:#C9C4B8}.warn{background:#F6EEDB;color:var(--goldt);border-radius:12px;padding:10px 14px;font-weight:700;margin-bottom:12px}
 @media (max-width:900px){.kpis{grid-template-columns:repeat(3,1fr)}}
-.kpis.fbk{grid-template-columns:repeat(3,1fr);margin-top:0}h2.sec{font-size:18px;font-weight:800;margin:22px 0 10px}
+.kpis.fbk{grid-template-columns:repeat(3,1fr);margin-top:0}
+.agsel{min-height:44px;padding:0 12px;border-radius:12px;border:1px solid #d8d3c6;background:#fff;color:var(--navy);font:600 15px Heebo;max-width:220px}
+.agsel.on{border-color:var(--blue);box-shadow:0 0 0 2px rgba(46,107,214,.15)}h2.sec{font-size:18px;font-weight:800;margin:22px 0 10px}
 td a{color:var(--blue);text-decoration:none;font-weight:600}
 </style></head><body><div class="wrap">
 <header><h1>שיווק ופרסום</h1><span class="mut" id="rng"></span><span class="sp"></span>
 <div class="seg" id="seg"><button data-p="day">היום</button><button data-p="week">השבוע</button><button data-p="month">החודש</button></div>
+<select id="ag" class="agsel" aria-label="סוכן"><option value="">כל הסוכנים</option></select>
 <a class="btn" href="/v2/crm/dashboard">לוח בקרה</a><a class="btn" href="/v2/crm/calls">CRM</a><button class="btn pri" id="rf">רענן</button></header>
 <div id="app"><div class="card">טוען…</div></div></div>
 <script>
-var P='week';try{P=localStorage.getItem('crmMktP')||'week';}catch(e){}
+var P='week',AG='';try{P=localStorage.getItem('crmMktP')||'week';AG=localStorage.getItem('crmMktA')||'';}catch(e){}
+function fillAg(names){var s=document.getElementById('ag');if(!s)return;var L=(names||[]).slice();if(AG&&L.indexOf(AG)<0)L.unshift(AG);
+ s.innerHTML='<option value="">כל הסוכנים</option>'+L.map(function(n){return '<option value="'+esc(n)+'"'+(n===AG?' selected':'')+'>'+esc(n)+'</option>';}).join('');s.classList.toggle('on',!!AG);}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function nets(o){if(!o)return '';var a=[];if(o.fb)a.push('פייסבוק '+o.fb);if(o.ig)a.push('אינסטגרם '+o.ig);return a.join(' · ');}
 function day(t){var d=new Date(t*1000);return d.getDate()+'/'+(d.getMonth()+1);}
@@ -15079,12 +15084,13 @@ function mkHtml(j){var T=j.totals||{},h='';
 function segs(){[].forEach.call(document.querySelectorAll('#seg button'),function(b){b.classList.toggle('on',b.getAttribute('data-p')===P);});}
 function load(){var t='';try{t=localStorage.getItem('crmTok')||localStorage.getItem('fbTok')||'';}catch(e){}
  if(!t){location.replace('/crm/login');return;}segs();var my=P;
- fetch('/v2/api/crm/marketing?period='+P,{headers:{'X-Auth-Token':t}}).then(function(r){if(r.status===401)location.replace('/crm/login');return r.json();}).then(function(j){
+ fetch('/v2/api/crm/marketing?period='+P+(AG?'&agent='+encodeURIComponent(AG):''),{headers:{'X-Auth-Token':t}}).then(function(r){if(r.status===401)location.replace('/crm/login');return r.json();}).then(function(j){
   if(my!==P)return;
   if(!j.ok){document.getElementById('app').innerHTML='<div class="card">'+(j.reason==='forbidden'?'המסך הזה פתוח רק לבעל המשרד.':'שגיאה: '+esc(j.reason))+'</div>';return;}
-  document.getElementById('rng').textContent=day(j.from)+' – '+day(j.to);document.getElementById('app').innerHTML=mkHtml(j);
+  fillAg(j.agentNames);document.getElementById('rng').textContent=day(j.from)+' – '+day(j.to)+(AG?' · '+AG:'');document.getElementById('app').innerHTML=mkHtml(j);
  }).catch(function(){document.getElementById('app').innerHTML='<div class="card">לא הצלחתי לטעון — נסה שוב.</div>';});}
 [].forEach.call(document.querySelectorAll('#seg button'),function(b){b.onclick=function(){P=b.getAttribute('data-p');try{localStorage.setItem('crmMktP',P);}catch(e){}document.getElementById('app').innerHTML='<div class="card">טוען…</div>';load();};});
+document.getElementById('ag').onchange=function(){AG=this.value;try{localStorage.setItem('crmMktA',AG);}catch(e){}document.getElementById('app').innerHTML='<div class="card">טוען…</div>';load();};
 document.getElementById('rf').onclick=load;load();
 </script></body></html>"""
 
@@ -21705,7 +21711,10 @@ def register(app, G):
                 return G["_canon_key"](n)
             except Exception:
                 return " ".join(str(n or "").split())
-        out = _mk.count(posts, videos, solds, kits, start, end, amap.get, _canon)
+        # [30/11 אייל] בורר סוכן: ?agent=<שם> → הקוביות, הטבלאות והרשימה של סוכן אחד.
+        # (בעתיד — כשסוכן ייכנס לבד, השם ייקבע לפי הכניסה שלו ולא לפי הבחירה.)
+        agent = " ".join(str(request.args.get("agent", "") or "").split())[:80]
+        out = _mk.count(posts, videos, solds, kits, start, end, amap.get, _canon, only=agent or None)
         # [30/11 אייל] קבוצות פייסבוק ומרקטפלייס מהגרוקבוט (fb_posts) — ספירה נפרדת, ונכס שפורסם
         # נזקף לסוכן של הנכס (לפי הפוסט המקורי בדף, אחרת לפי רחוב+עיר).
         fb = None
@@ -21735,7 +21744,7 @@ def register(app, G):
                 aidx = _fp.address_index(_sp.soc_office_rows(G))
             except Exception:
                 aidx = {}
-            fb = _fp.count(fbrows, start, end, _agent_of_url, aidx)
+            fb = _fp.count(fbrows, start, end, _agent_of_url, aidx, only=agent or None, canon=_canon)
             byname = {_canon(a["name"]): a for a in out["agents"]}
             for name, k in fb["agents"].items():
                 a = byname.get(_canon(name))
@@ -21749,7 +21758,20 @@ def register(app, G):
             fb["listings"] = fb["listings"][:60]
         except Exception as e:
             if log: log.warning(f"crm marketing: fb: {e}")
-        return jsonify({"ok": True, "period": period, "from": start, "to": end, "missing": miss, "fb": fb, **out})
+        names, seen_n = [], set()
+        try:
+            roster = list(crm_roster(G))
+        except Exception:
+            roster = []
+        for nm in roster + list(amap.values()) + [a["name"] for a in out["agents"]]:
+            nm = " ".join(str(nm or "").split())
+            k = _canon(nm) if nm else ""
+            if nm and nm != _mk.NO_AGENT and k not in seen_n:
+                seen_n.add(k)
+                names.append(nm)
+        names.sort()
+        return jsonify({"ok": True, "period": period, "from": start, "to": end, "missing": miss, "fb": fb,
+                        "agent": agent, "agentNames": names, **out})
 
     @app.route("/v2/api/marketing/fb-ingest", methods=["POST"])
     def v2_api_marketing_fb_ingest():

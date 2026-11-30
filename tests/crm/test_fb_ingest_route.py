@@ -67,6 +67,21 @@ ck(ag["דנה כהן"]["fb"] == 1 and ag["דנה כהן"]["total"] == 2, ag)    
 ck(ag["רפי"]["fb"] == 1 and ag["רפי"]["total"] == 1, ag)                # לפי רחוב+עיר
 ck({a["label"] for a in F["accounts"]} == {"אייל", "אלי", "נדב"}, F["accounts"])
 
+# --- [30/11] בורר סוכן ---
+import effie_v2 as E0
+E0_crm_roster = E0.crm_roster
+E0.crm_roster = lambda G: ["דנה כהן", "רפי", "שוש בלי נכסים"]
+jd = c.get("/v2/api/crm/marketing?period=day&agent=" + __import__("urllib.parse").parse.quote("דנה כהן")).get_json()
+ck(jd["agent"] == "דנה כהן" and [a["name"] for a in jd["agents"]] == ["דנה כהן"], jd["agents"])
+ck(jd["totals"]["posts"]["n"] == 1 and jd["fb"]["totals"]["groups"]["n"] == 1 and jd["fb"]["totals"]["marketplace"] == 1, jd["fb"]["totals"])
+ck([x["note"] for x in jd["fb"]["listings"]] == ["נץ 5, קרית אתא"] and {a["label"] for a in jd["fb"]["accounts"]} == {"אייל"}, jd["fb"])
+ck({"דנה כהן", "רפי", "שוש בלי נכסים"} <= set(jd["agentNames"]), jd["agentNames"])
+jr = c.get("/v2/api/crm/marketing?period=day&agent=" + __import__("urllib.parse").parse.quote("רפי")).get_json()
+ck(jr["totals"]["total"] == 0 and jr["fb"]["totals"]["groups"]["n"] == 1 and jr["agents"][0]["fb"] == 1, (jr["totals"], jr["agents"]))
+js0 = c.get("/v2/api/crm/marketing?period=day&agent=" + __import__("urllib.parse").parse.quote("שוש בלי נכסים")).get_json()
+ck(js0["agents"] == [] and js0["fb"]["totals"]["listings"] == 0, js0)
+E0.crm_roster = E0_crm_roster
+
 import effie_v2 as E
 ck(any(a[0] == "fb_ingest" for a in E.CRM_AUTOMATIONS), "automation listed")
 js = re.search(r"<script>(.*)</script>", E._CRM_MKT_HTML, re.S).group(1)
@@ -78,4 +93,5 @@ ck("פוסטים בקבוצות פייסבוק" in h and "ממתין לאישו�
 ck("לפי חשבון" in h and "<td>אלי</td>" in h and "נכסים שהופצו" in h and "נכסים בקבוצות" in h, h)
 ck('href="https://www.facebook.com/remaxfamily1/posts/pfbidAAA"' in h, "listing link")
 ck("אין פרסומים בתקופה הזו" in out["nofb"], out["nofb"])
+ck('id="ag"' in E._CRM_MKT_HTML and "&agent='+encodeURIComponent(AG)" in E._CRM_MKT_HTML, "agent picker on page")
 print("fb_ingest_route OK", n)
