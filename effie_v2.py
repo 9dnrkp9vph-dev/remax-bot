@@ -15041,6 +15041,8 @@ table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:10px 8px;
 th{background:#F6EEDB;color:var(--goldt);font-weight:800}td:first-child,th:first-child{text-align:right}
 td.t{font-weight:800}.z{color:#C9C4B8}.warn{background:#F6EEDB;color:var(--goldt);border-radius:12px;padding:10px 14px;font-weight:700;margin-bottom:12px}
 @media (max-width:900px){.kpis{grid-template-columns:repeat(3,1fr)}}
+.kpis.fbk{grid-template-columns:repeat(3,1fr);margin-top:0}h2.sec{font-size:18px;font-weight:800;margin:22px 0 10px}
+td a{color:var(--blue);text-decoration:none;font-weight:600}
 </style></head><body><div class="wrap">
 <header><h1>שיווק ופרסום</h1><span class="mut" id="rng"></span><span class="sp"></span>
 <div class="seg" id="seg"><button data-p="day">היום</button><button data-p="week">השבוע</button><button data-p="month">החודש</button></div>
@@ -15055,12 +15057,24 @@ function mkHtml(j){var T=j.totals||{},h='';
  if(j.missing&&j.missing.length)h+='<div class="warn">חלק מהנתונים לא נטענו: '+j.missing.map(esc).join(', ')+' — המספרים עשויים להיות חסרים.</div>';
  var K=[['posts','פוסטים — נכס למכירה',''],['reels','רילס',''],['stories','סטורי — נכס למכירה',''],['sold','סטורי SOLD','gold'],['kits','תיקי פרזנטציה שנשלחו','gold']];
  h+='<div class="kpis">'+K.map(function(k){var o=T[k[0]]||{n:0};return '<div class="card kpi '+k[2]+'"><div class="v">'+(o.n||0)+'</div><div class="l">'+k[1]+'</div><div class="x">'+esc(nets(o))+'</div></div>';}).join('')+
-  '<div class="card kpi tot"><div class="v">'+(T.total||0)+'</div><div class="l">סה״כ פרסומים</div><div class="x"></div></div></div>';
+  '<div class="card kpi tot"><div class="v">'+(T.total||0)+'</div><div class="l">סה״כ פרסומים</div><div class="x">בעמוד העסקי</div></div></div>';
+ var F=j.fb,FT=(F&&F.totals)||null;
+ if(FT){var G=FT.groups||{};
+  h+='<div class="kpis fbk"><div class="card kpi"><div class="v">'+(G.n||0)+'</div><div class="l">פוסטים בקבוצות פייסבוק</div><div class="x">'+(G.n?('פורסם '+(G.live||0)+' · ממתין לאישור '+(G.pending||0)):'')+'</div></div>'+
+   '<div class="card kpi"><div class="v">'+(FT.marketplace||0)+'</div><div class="l">מודעות מרקטפלייס</div><div class="x"></div></div>'+
+   '<div class="card kpi gold"><div class="v">'+(FT.listings||0)+'</div><div class="l">נכסים שהופצו בקבוצות</div><div class="x"></div></div></div>';}
  var A=j.agents||[];
- if(!A.length)return h+'<div class="card mut" style="font-size:15px">אין פרסומים בתקופה הזו.</div>';
+ if(!A.length&&!(FT&&(FT.groups.n||FT.marketplace)))return h+'<div class="card mut" style="font-size:15px">אין פרסומים בתקופה הזו.</div>';
  var c=function(v){return v?String(v):'<span class="z">0</span>';};
- h+='<div class="card"><table><tr><th>סוכן</th><th>פוסטים</th><th>רילס</th><th>סטורי</th><th>SOLD</th><th>תיקים</th><th>סה״כ</th></tr>'+
-  A.map(function(a){return '<tr><td>'+esc(a.name)+'</td><td>'+c(a.posts)+'</td><td>'+c(a.reels)+'</td><td>'+c(a.stories)+'</td><td>'+c(a.sold)+'</td><td>'+c(a.kits)+'</td><td class="t">'+a.total+'</td></tr>';}).join('')+'</table></div>';
+ if(A.length)h+='<div class="card"><table><tr><th>סוכן</th><th>פוסטים</th><th>רילס</th><th>סטורי</th><th>SOLD</th><th>תיקים</th><th>נכסים בקבוצות</th><th>סה״כ</th></tr>'+
+  A.map(function(a){return '<tr><td>'+esc(a.name)+'</td><td>'+c(a.posts)+'</td><td>'+c(a.reels)+'</td><td>'+c(a.stories)+'</td><td>'+c(a.sold)+'</td><td>'+c(a.kits)+'</td><td>'+c(a.fb)+'</td><td class="t">'+a.total+'</td></tr>';}).join('')+'</table></div>';
+ if(F&&F.accounts&&F.accounts.length){
+  h+='<h2 class="sec">קבוצות פייסבוק ומרקטפלייס — לפי חשבון</h2><div class="card"><table><tr><th>חשבון</th><th>פוסטים בקבוצות</th><th>פורסם</th><th>ממתין לאישור</th><th>מרקטפלייס</th></tr>'+
+   F.accounts.map(function(a){return '<tr><td>'+esc(a.label)+'</td><td class="t">'+a.groups+'</td><td>'+c(a.live)+'</td><td>'+c(a.pending)+'</td><td>'+c(a.marketplace)+'</td></tr>';}).join('')+'</table></div>';}
+ if(F&&F.listings&&F.listings.length){
+  h+='<h2 class="sec">נכסים שהופצו</h2><div class="card"><table><tr><th>נכס</th><th>סוכן</th><th>חשבון</th><th>קבוצות</th><th>מרקטפלייס</th></tr>'+
+   F.listings.map(function(x){var nm=esc(x.note||'—');if(x.url)nm='<a href="'+esc(x.url)+'" target="_blank" rel="noopener">'+nm+'</a>';
+    return '<tr><td>'+nm+'</td><td>'+(x.agent?esc(x.agent):'<span class="z">—</span>')+'</td><td>'+esc(x.account)+'</td><td>'+c(x.groups)+'</td><td>'+(x.marketplace?'כן':'<span class="z">—</span>')+'</td></tr>';}).join('')+'</table></div>';}
  return h;}
 function segs(){[].forEach.call(document.querySelectorAll('#seg button'),function(b){b.classList.toggle('on',b.getAttribute('data-p')===P);});}
 function load(){var t='';try{t=localStorage.getItem('crmTok')||localStorage.getItem('fbTok')||'';}catch(e){}
@@ -16347,6 +16361,7 @@ CRM_FLOW_MAP = [
     ("קונה שמפרסם נכס", "יוצא", "וואטסאפ רשמי"), ("פוש —", "יוצא", "פוש"), ("SMS —", "יוצא", "SMS"),
     ("דוח יומי", "יוצא", "מייל"), ("סיכום שבועי", "יוצא", "מייל"),
     ("בקשת ביקורת", "יוצא", "וואטסאפ רשמי"),
+    ("פרסומי פייסבוק", "נכנס", "פייסבוק"),
 ]
 
 # (key, שם, מה מפעיל, מה עושה, כיוון, (env, 'set'=פעילה אם מוגדר | 'not0'=פעילה אלא אם 0 | None), קידומות ביומן)
@@ -16354,6 +16369,7 @@ CRM_AUTOMATIONS = [
     ("calls_ingest", "קליטת שיחות (Make)", "כל שיחה במרכזיה (Maskyoo)", "סיכום AI + תמלול מלא נכנסים לאפי", "נכנס", ("CALLS_INGEST_KEY", "set"), ("שיחה חדשה (ישירות)",)),
     ("sig_ingest", "חתימות מפיירברי", "חתימה נוצרה או עודכנה בפיירברי", "שורת חתימה באפי + קונה אוטומטי", "נכנס", ("SIGN_INGEST_KEY", "set"), ("חתימה מפיירברי",)),
     ("inv_ingest", "חשבוניות נכנסות", "חשבונית חדשה (פיירברי / תוכנת החשבוניות)", "שמירה במסך החשבוניות", "נכנס", ("INVOICES_INGEST_KEY", "set"), ("חשבונית חדשה",)),
+    ("fb_ingest", "פרסומי פייסבוק (גרוקבוט)", "הבוט פרסם בקבוצות / במרקטפלייס", "נספר במסך השיווק", "נכנס", ("FB_INGEST_KEY", "set"), ("פרסומי פייסבוק",)),
     ("yad2_ingest", "סריקות יד2", "הסורק שולח מנה (כל כמה דקות)", "נכס נולד, שת\"פ ונכסי המשרד מתעדכנים", "נכנס", None, ("סריקת יד2",)),
     ("site_lead", "סוכן AI אישי (אתר)", "גולש שולח בקשה בוואטסאפ", "קונה + דף קונה + תשובה ללקוח", "נכנס", None, ("ליד מהאתר",)),
     ("site_form", "טפסי האתר", "שליחת טופס באתר", "מייל לנמענים", "נכנס", None, ("פנייה מהאתר",)),
@@ -21690,7 +21706,81 @@ def register(app, G):
             except Exception:
                 return " ".join(str(n or "").split())
         out = _mk.count(posts, videos, solds, kits, start, end, amap.get, _canon)
-        return jsonify({"ok": True, "period": period, "from": start, "to": end, "missing": miss, **out})
+        # [30/11 אייל] קבוצות פייסבוק ומרקטפלייס מהגרוקבוט (fb_posts) — ספירה נפרדת, ונכס שפורסם
+        # נזקף לסוכן של הנכס (לפי הפוסט המקורי בדף, אחרת לפי רחוב+עיר).
+        fb = None
+        try:
+            import fb_posts as _fp
+            fbrows = _get("קבוצות פייסבוק", lambda: sb.fb_posts_recent(40))
+            byurl, byid = {}, {}
+            for rec in list(posts) + list(videos):
+                ag = amap.get(str(rec.get("property_key") or ""), "")
+                if not ag:
+                    continue
+                u = _fp.clean_url(rec.get("fb_permalink"))
+                if u:
+                    byurl[u] = ag
+                for idf in ("fb_post_id", "fb_reel_id", "fb_video_id"):
+                    v = str(rec.get(idf) or "").split("_")[-1].strip()
+                    if len(v) >= 8:
+                        byid[v] = ag
+            def _agent_of_url(u):
+                if u in byurl:
+                    return byurl[u]
+                for v, ag in byid.items():
+                    if v in u:
+                        return ag
+                return ""
+            try:
+                aidx = _fp.address_index(_sp.soc_office_rows(G))
+            except Exception:
+                aidx = {}
+            fb = _fp.count(fbrows, start, end, _agent_of_url, aidx)
+            byname = {_canon(a["name"]): a for a in out["agents"]}
+            for name, k in fb["agents"].items():
+                a = byname.get(_canon(name))
+                if not a:
+                    a = dict(name=name, **{c: 0 for c in _mk.KINDS}, total=0)
+                    out["agents"].append(a)
+                    byname[_canon(name)] = a
+                a["fb"] = a.get("fb", 0) + k
+                a["total"] += k
+            out["agents"].sort(key=lambda a: (a["name"] == _mk.NO_AGENT, -a["total"], a["name"]))
+            fb["listings"] = fb["listings"][:60]
+        except Exception as e:
+            if log: log.warning(f"crm marketing: fb: {e}")
+        return jsonify({"ok": True, "period": period, "from": start, "to": end, "missing": miss, "fb": fb, **out})
+
+    @app.route("/v2/api/marketing/fb-ingest", methods=["POST"])
+    def v2_api_marketing_fb_ingest():
+        """[30/11 אייל] הגרוקבוט שולח שורות מ-posts_log.csv (JSON {rows:[...]}, רשימה, או CSV).
+        אימות X-Ingest-Key מול env FB_INGEST_KEY (ריק = כבוי). אותה שורה פעמיים לא נספרת פעמיים."""
+        import hmac as _hmac
+        key = (os.environ.get("FB_INGEST_KEY") or "").strip()
+        k = (request.headers.get("X-Ingest-Key", "") or "").strip()
+        if not key or not k or not _hmac.compare_digest(k, key):
+            return jsonify({"ok": False, "reason": "forbidden"}), 403
+        import fb_posts as _fp
+        body = request.get_json(silent=True)
+        if body is None:
+            body = request.get_data(as_text=True) or ""
+        rows, bad = _fp.parse_payload(body)
+        if not rows:
+            return jsonify({"ok": False, "reason": "empty", "rejected": bad}), 400
+        sb = G.get("_sbdb")
+        if not (sb and sb.enabled()):
+            return jsonify({"ok": False, "reason": "no_supabase"}), 500
+        try:
+            n = sb.fb_posts_upsert(rows)
+        except Exception as e:
+            if log: log.error(f"fb ingest: {e}")
+            return jsonify({"ok": False, "reason": "db"}), 500
+        try:
+            G["_log_activity"]("גרוקבוט", "system", "", "פרסומי פייסבוק (גרוקבוט)",
+                               "%d שורות%s" % (n, (" · %d נדחו" % bad) if bad else ""))
+        except Exception:
+            pass
+        return jsonify({"ok": True, "saved": n, "rejected": bad})
 
     @app.route("/v2/crm/parallel", methods=["GET"])
     def v2_crm_parallel_page():

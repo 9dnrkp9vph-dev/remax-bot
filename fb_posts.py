@@ -1,0 +1,191 @@
+"""[30/11 אייל] פרסומי הגרוקבוט — קבוצות פייסבוק ומרקטפלייס — למסך השיווק ב-CRM.
+
+הבוט שומר כל פרסום ב-posts_log.csv (שורה לכל קבוצה / מודעת מרקטפלייס) ושולח את השורות החדשות
+ל-POST /v2/api/marketing/fb-ingest. כאן: נרמול, מפתח יציב (סטטוס pending→live מעדכן את אותה שורה),
+וספירה לתקופה — לפי חשבון, לפי נכס, ולפי הסוכן של הנכס.
+מודול טהור (stdlib). שיוך לסוכן: קודם לפי הקישור לפוסט בדף (social_posts), אחרת לפי הרחוב והעיר —
+רק כשיש סוכן אחד לרחוב בעיר.
+"""
+import csv
+import datetime as _dt
+import hashlib
+import io
+import re
+
+try:
+    from zoneinfo import ZoneInfo
+    _IL = ZoneInfo("Asia/Jerusalem")
+except Exception:   # pragma: no cover
+    _IL = _dt.timezone(_dt.timedelta(hours=2))
+
+ACCOUNT_LABELS = {"eyal": "אייל", "eli": "אלי", "nadav": "נדב", "irena": "אירנה", "irina": "אירנה",
+                  "revital": "רויטל"}
+PLATFORMS = ("group", "marketplace")
+COUNTED = ("live", "pending")
+MAX_ROWS = 5000
+
+
+def _s(v):
+    return " ".join(str(v if v is not None else "").split())
+
+
+def _ts(v):
+    s = _s(v)
+    if not s:
+        return None
+    try:
+        d = _dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=_IL)
+    return d.timestamp()
+
+
+def clean_url(u):
+    u = _s(u)
+    if not u:
+        return ""
+    u = u.split("#")[0].split("?")[0].rstrip("/")
+    return u.replace("://m.facebook.com", "://www.facebook.com").replace("://facebook.com", "://www.facebook.com")
+
+
+def norm_row(raw):
+    """שורת יומן → dict לטבלה, או None כשחסר זמן/חשבון/פלטפורמה."""
+    if not isinstance(raw, dict):
+        return None
+    ts = _ts(raw.get("timestamp") or raw.get("ts"))
+    acc = _s(raw.get("account")).lower()
+    plat = _s(raw.get("platform")).lower()
+    if ts is None or not acc or plat not in PLATFORMS:
+        return None
+    url = clean_url(raw.get("listing_url"))
+    target = "marketplace" if plat == "marketplace" else _s(raw.get("target")).rstrip("/").split("/")[-1]
+    status = _s(raw.get("status")).lower() or "live"
+    note = _s(raw.get("note"))[:300]
+    ident = "|".join([str(int(ts)), acc, plat, target, url or note])
+    return {"source_key": hashlib.sha1(ident.encode("utf-8")).hexdigest(), "ts": ts, "account": acc,
+            "platform": plat, "listing_url": url, "target": target, "status": status, "note": note}
+
+
+def parse_payload(body):
+    """גוף הבקשה: {"rows":[...]} / רשימה / {"csv":"..."} / טקסט CSV. → (שורות תקינות, מספר שנדחו)."""
+    items = []
+    if isinstance(body, dict):
+        if isinstance(body.get("rows"), list):
+            items = body["rows"]
+        elif isinstance(body.get("csv"), str):
+            body = body["csv"]
+        elif body.get("timestamp"):
+            items = [body]
+    if isinstance(body, list):
+        items = body
+    if isinstance(body, str) and body.strip():
+        items = list(csv.DictReader(io.StringIO(body.strip())))
+    rows, bad = [], 0
+    for it in items[:MAX_ROWS]:
+        r = norm_row(it)
+        if r:
+            rows.append(r)
+        else:
+            bad += 1
+    return rows, bad
+
+
+_CITY_FIX = (("קריית", "קרית"), ("ק.", "קרית "), ("  ", " "))
+
+
+def _norm_city(s):
+    s = _s(s)
+    for a, b in _CITY_FIX:
+        s = s.replace(a, b)
+    return _s(s)
+
+
+def _street(s):
+    """שם הרחוב בלי מספר בית."""
+    s = _s(s)
+    s = re.sub(r"\s*(?:מס['׳]?\s*)?\d+[א-ת]?(?:/\d+)?\s*$", "", s)
+    return _s(re.sub(r"\d+", "", s))
+
+
+def address_index(office_rows):
+    """{(רחוב, עיר): {סוכנים}} מנכסי המשרד."""
+    idx = {}
+    for r in office_rows or []:
+        if not isinstance(r, dict):
+            continue
+        st = _street(r.get("כתובת"))
+        city = _norm_city(r.get("עיר / ישוב") or r.get("עיר"))
+        ag = _s(r.get("סוכן 1") or r.get("סוכן"))
+        if st and city and ag:
+            idx.setdefault((st, city), set()).add(ag)
+    return idx
+
+
+def agent_from_note(note, idx):
+    """'יוספטל 12, קרית ים' → הסוכן, רק כשיש סוכן אחד לרחוב הזה בעיר שמופיעה בהערה."""
+    note = _s(note)
+    if note.lower().startswith("backfill:"):
+        note = _s(note[9:])
+    parts = [p.strip() for p in note.split(",") if p.strip()]
+    if not parts or not idx:
+        return ""
+    st = _street(parts[0])
+    cities = {_norm_city(p) for p in parts[1:]}
+    found = set()
+    for (s2, c2), ags in idx.items():
+        if s2 == st and c2 in cities:
+            found |= ags
+    return next(iter(found)) if len(found) == 1 else ""
+
+
+def count(rows, start, end, agent_of_url=None, addr_idx=None):
+    """→ {'totals': {groups:{n,live,pending}, marketplace, listings}, 'accounts': [...], 'listings': [...],
+    'agents': {סוכן: מספר נכסים שפורסמו}}. נספרים רק live/pending (כמו הדוח היומי של הבוט)."""
+    tot = {"groups": {"n": 0, "live": 0, "pending": 0}, "marketplace": 0, "listings": 0}
+    accs, lst = {}, {}
+    for r in rows or []:
+        if not isinstance(r, dict) or r.get("status") not in COUNTED:
+            continue
+        ts = r.get("ts")
+        try:
+            ts = float(ts)
+        except (TypeError, ValueError):
+            ts = _ts(ts)
+        if ts is None or not (start <= ts <= end):
+            continue
+        acc = r.get("account") or ""
+        a = accs.setdefault(acc, {"key": acc, "label": ACCOUNT_LABELS.get(acc, acc),
+                                  "groups": 0, "live": 0, "pending": 0, "marketplace": 0})
+        lk = r.get("listing_url") or ("note:" + _s(r.get("note")))
+        L = lst.setdefault(lk, {"note": _s(r.get("note")), "url": r.get("listing_url") or "", "account": a["label"],
+                                "groups": 0, "marketplace": False, "last": 0})
+        L["last"] = max(L["last"], ts)
+        if r.get("platform") == "marketplace":
+            tot["marketplace"] += 1
+            a["marketplace"] += 1
+            L["marketplace"] = True
+        else:
+            tot["groups"]["n"] += 1
+            tot["groups"][r["status"]] += 1
+            a["groups"] += 1
+            a[r["status"]] += 1
+            L["groups"] += 1
+    agents = {}
+    for L in lst.values():
+        ag = ""
+        if L["url"] and agent_of_url:
+            try:
+                ag = _s(agent_of_url(L["url"]))
+            except Exception:
+                ag = ""
+        if not ag:
+            ag = agent_from_note(L["note"], addr_idx)
+        L["agent"] = ag
+        if ag:
+            agents[ag] = agents.get(ag, 0) + 1
+    tot["listings"] = len(lst)
+    listings = sorted(lst.values(), key=lambda x: -x["last"])
+    accounts = sorted(accs.values(), key=lambda x: -(x["groups"] + x["marketplace"]))
+    return {"totals": tot, "accounts": accounts, "listings": listings, "agents": agents}

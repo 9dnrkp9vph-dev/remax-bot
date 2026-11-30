@@ -22,6 +22,7 @@ class FakeSB:
         ck(days >= 31, days); return [{"property_key": "k1", "created_at": now_iso, "fb_status": "ok", "ig_status": "ok"}]
     def video_recent(s, days): return [{"property_key": "k1", "created_at": now_iso, "decided_at": now_iso, "ig_reel_status": "ok"}]
     def kit_list(s, agent_phone=None, days=90): raise RuntimeError("supabase down")
+    def fb_posts_recent(s, days): return []
 A._sbdb = FakeSB()
 class FakeSold:
     def all(s): return [{"status": "published", "ts": time.time() - 5, "agents": ["רפי"], "ig_story_status": "ok"}]

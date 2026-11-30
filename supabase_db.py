@@ -1707,6 +1707,26 @@ def social_recent(days):
     return _get_all("social_posts", "*", {"created_at": "gte." + since, "order": "created_at.desc"})
 
 
+# ── [30/11 אייל] פרסומי הגרוקבוט (קבוצות פייסבוק + מרקטפלייס) — טבלת fb_posts ─────────────
+def fb_posts_upsert(rows):
+    """rows = שורות מנורמלות מ-fb_posts.norm_row (ts באפוק). upsert לפי source_key — pending→live מעדכן."""
+    now = _dt.datetime.now(_dt.timezone.utc).isoformat()
+    out = []
+    for r in rows or []:
+        out.append({"office_id": SB_OFFICE_ID, "source_key": r["source_key"],
+                    "ts": _dt.datetime.fromtimestamp(float(r["ts"]), _dt.timezone.utc).isoformat(),
+                    "account": r.get("account") or "", "platform": r.get("platform") or "",
+                    "listing_url": r.get("listing_url") or "", "target": r.get("target") or "",
+                    "status": r.get("status") or "", "note": r.get("note") or "", "received_at": now})
+    return _upsert_bulk("fb_posts", out)
+
+
+def fb_posts_recent(days):
+    """שורות fb_posts מ-days הימים האחרונים (ts נשאר ISO — fb_posts.count מפענח)."""
+    since = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=int(days))).isoformat()
+    return _get_all("fb_posts", "*", {"ts": "gte." + since, "order": "ts.desc,id.asc"})
+
+
 # ── [SOCIAL-VIDEO 02/11] סרטוני סטורי+ריל — social_videos + קישורי וואטסאפ social_links ──
 def _sv_post(table, rec):
     try:
