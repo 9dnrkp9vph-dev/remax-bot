@@ -20394,6 +20394,39 @@ def register(app, G):
                 if log: log.warning(f"crm warm {m}: {e}")
     G["_crm_warm"] = _crm_warm
 
+    # [30/11 אייל: 'למה לוקח המון זמן'] לוח הבקרה נמצא קר 29 דק' אחרי פריסה: החימום רץ בסוף ה-warmer
+    # הכללי, אחרי קריאות שאחת מהן כנראה נתקעה. עכשיו thread משלו — מתחיל בבקשה הראשונה בתהליך ההגשה
+    # (הלקח מ-15/09: thread שנולד בייבוא לא שורד), 15ש' אחרי, ואז כל 5 דק'. כל סבב נרשם בלוג עם משך.
+    import threading as _thw
+    _CW = {"t": None, "pid": None}
+    _CW_LK = _thw.Lock()
+
+    def _crm_warm_loop():
+        time.sleep(15)
+        while True:
+            t0 = time.time()
+            try:
+                G["_crm_warm"]()
+            except Exception as e:
+                if log: log.warning(f"crm warm failed: {e}")
+            if log: log.info(f"crm warm: {time.time() - t0:.1f}s")
+            time.sleep(300)
+
+    @app.before_request
+    def _crm_warm_kick():
+        if os.environ.get("DISABLE_WARMER", "") == "1":
+            return
+        t = _CW["t"]
+        if t is not None and t.is_alive() and _CW["pid"] == os.getpid():
+            return
+        with _CW_LK:
+            t = _CW["t"]
+            if t is not None and t.is_alive() and _CW["pid"] == os.getpid():
+                return
+            _CW["t"] = _thw.Thread(target=_crm_warm_loop, daemon=True, name="crm-warm")
+            _CW["t"].start()
+            _CW["pid"] = os.getpid()
+
     def _crm_read_err(e):
         return jsonify({"ok": False, "reason": "table_error", "detail": str(e)})
 

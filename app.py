@@ -12226,14 +12226,8 @@ def _warm_once():
             _fn()
         except Exception:
             pass
-    # [10/11] מודולי ה-CRM והדשבורד (effie_v2._crm_warm) — מיד אחרי עלייה, ואז לכל היותר פעם ב-5 דק'
-    _cw = globals().get("_crm_warm")
-    if _cw and time.time() - _CRM_WARM_LAST[0] >= 300:
-        _CRM_WARM_LAST[0] = time.time()
-        try:
-            _cw()
-        except Exception as _e:
-            log.warning(f"crm warm failed: {_e}")
+    # [30/11] מודולי ה-CRM והדשבורד מתחממים ב-thread משלהם (effie_v2, 'crm-warm') — כאן הם חיכו
+    # לכל השלבים שלמעלה, ובפריסה של 30/11 לוח הבקרה נשאר קר 29 דקות.
 
 _warmer_started = False
 def _start_warmer():

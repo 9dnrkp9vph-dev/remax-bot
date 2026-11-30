@@ -43,16 +43,14 @@ A._fetch_manual_buyers = lambda: (_ for _ in ()).throw(RuntimeError("slow build 
 j = c.get("/v2/api/crm/buyers/list").get_json()
 ck(j.get("ok") and j["total"] == 1 and j["rows"][0]["name"] == "ישן", ("stale buyers served", j))
 
-# 5. ה-warmer הכללי מפעיל את ה-CRM — מיד בהתחלה, ואז לכל היותר פעם ב-5 דקות
-hits = []
-A._crm_warm = lambda: hits.append(1)
-A._warm_key = lambda *a, **k: None
-for nm in ("_fetch_hidden_calls", "fetch_external_exclusives", "_load_config", "fetch_agents_phones"):
-    setattr(A, nm, lambda *a, **k: None)
-A._CRM_WARM_LAST[0] = 0
-A._warm_once(); A._warm_once()
-ck(len(hits) == 1, ("crm warm throttled", hits))
-A._CRM_WARM_LAST[0] = time.time() - 301
-A._warm_once()
-ck(len(hits) == 2, ("crm warm after 5 min", hits))
+# 5. [30/11 אייל: 'למה לוקח המון זמן' — לוח הבקרה היה קר 29 דק' אחרי פריסה] ה-CRM מתחמם ב-thread משלו,
+#    שמתחיל בבקשה הראשונה (בתהליך ההגשה) ולא אחרי השלבים של ה-warmer הכללי (קריאה תקועה שם עצרה אותו).
+import threading
+src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "app.py"), encoding="utf-8").read()
+ck('globals().get("_crm_warm")' not in src, "general warmer no longer runs the CRM warm")
+names = lambda: [t.name for t in threading.enumerate() if t.name == "crm-warm"]
+ck(names() == [], "disabled → no thread")
+os.environ["DISABLE_WARMER"] = "0"
+c.get("/v2/api/crm/buyers/list"); c.get("/v2/api/crm/buyers/list")
+ck(len(names()) == 1, ("one crm-warm thread", names()))
 print("crm_warm OK", n)
