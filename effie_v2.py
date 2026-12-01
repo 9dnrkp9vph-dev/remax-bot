@@ -2324,15 +2324,16 @@ function homeTiles(){
 }
 function renderDash(){
   homeTiles();
-  var open = M.meetLate + M.meetToday;
-  el('dateTx').textContent = 'יום ' + HDAYS[new Date().getDay()] + ', ' + new Date().getDate() +
-      ' ב' + HMON[new Date().getMonth()] + (open ? ' · ' + open + ' משימות פתוחות' : '');
   // הבאנר מציג "סטורי נכסים חמים" (#33b) — הכותרת מתעדכנת עם מספר הסוכנים כשה-brief נטען.
   // מנהל: נכסי כל המשרד; סוכן: שלו. "בבלעדיות" הישן היה למעשה גיוסי התקופה — עכשיו מפורש
   if (M.role === 'admin') el('propsT').textContent = 'נכסי המשרד';
   el('propsSum').textContent = ((M.role === 'admin' && M.listings) ? M.listings : M.props) + ' פעילים' +
       (M.excl ? ' · ' + M.excl + ' גויסו בבלעדיות ' + (M.repLabel || 'השבוע') : '');
   careRender();
+  // [CARE 02/12] המונה ליד התאריך = מה שב'דורש טיפול' (רק שלי) — היה כל הפגישות במשרד (448 למנהל)
+  var open = CARE_LIST.length;
+  el('dateTx').textContent = 'יום ' + HDAYS[new Date().getDay()] + ', ' + new Date().getDate() +
+      ' ב' + HMON[new Date().getMonth()] + (open ? ' · ' + open + ' משימות פתוחות' : '');
 }
 /* [CARE 02/12 אייל: 'דורש טיפול' כיוון ג' + 'התאמה חדשה ללקוח'] מרכז משימות — רק מה ששייך למשתמש
    (גם מנהל ומתאמת). הדחוף למעלה: באיחור → היום → חתימות שממתינות יותר מיומיים → קונים שסימנו
