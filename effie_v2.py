@@ -15980,6 +15980,30 @@ def review_inv_message(r, office, link, name_idx, agent):
             "אם הייתם מרוצים, נשמח מאוד אם תכתבו עלינו ביקורת קצרה בגוגל — זה עוזר לנו מאוד:\n" + link + "\nתודה רבה!\n" + team)
 
 
+def crm_inv_review(recs, inv_sent, deal_sent, due_keys, now):
+    """[REVIEW-INV 02/12 אייל: 'לסמן ולהוסיף גם ב-CRM אם נשלח'] עמודת 'בקשת ביקורת' במקבלי מסמכים — לפי טלפון הלקוח:
+    'נשלח DD/MM' (מחשבונית) / 'נשלח DD/MM (עסקה)' / 'נכשל' / 'ממתין' (החשבונית בתור) / ריק. משנה במקום ומחזיר."""
+    import datetime as _dir
+    from zoneinfo import ZoneInfo as _ZIR
+    il = _ZIR("Asia/Jerusalem")
+    dd = lambda v: _dir.datetime.fromtimestamp(float((v or {}).get("ts") or now), il).strftime("%d/%m")
+    by_deal = {}
+    for v in (deal_sent or {}).values():
+        p = str((v or {}).get("p9") or "")
+        if p and (v or {}).get("r") == "sent" and (p not in by_deal or float(v.get("ts") or 0) < float(by_deal[p].get("ts") or 0)):
+            by_deal[p] = v
+    for r in recs or []:
+        p9 = review_phone(r.get("phone"))
+        v = (inv_sent or {}).get(p9) if p9 else None
+        if v:
+            r["review"] = ("נשלח " + dd(v)) if v.get("r") == "sent" else "נכשל"
+        elif p9 and p9 in by_deal:
+            r["review"] = "נשלח " + dd(by_deal[p9]) + " (עסקה)"
+        else:
+            r["review"] = "ממתין" if r.get("key") in (due_keys or ()) else ""
+    return recs
+
+
 def review_window(n):
     """[REVIEW 21/10] שולחים רק בשעות שמתאים לפנות ללקוח: א'-ה' 10:00-19:00, ו' 10:00-13:00 (n = datetime בשעון ישראל)."""
     wd = n.weekday()   # Mon=0 … Fri=4, Sat=5, Sun=6
@@ -16392,11 +16416,13 @@ CRM_MODULES = {
         "columns": [("date", "נוצר בתאריך", "date"), ("client", "שם לקוח", "text"), ("phone", "טלפון", "phone"),
                     ("type", "סוג מסמך", "text"), ("num", "מספר מסמך", "text"), ("line", "שורת חיוב", "text"),
                     ("amount", "סכום", "price"), ("agent", "סוכן (לפי הלקוח)", "text"), ("wa", "וואטסאפ ללקוח", "text"),
+                    ("review", "בקשת ביקורת", "text"),
                     ("source", "מקור המסמך", "text"), ("link", "מסמך", "link", "למסמך")],
-        "default_cols": ["date", "client", "phone", "type", "num", "line", "amount", "agent", "wa", "link"],
+        "default_cols": ["date", "client", "phone", "type", "num", "line", "amount", "agent", "wa", "review", "link"],
         "editable": [],
         "views": [("all", "כל המסמכים"), ("today", "היום"), ("tax", "חשבוניות"), ("receipt", "קבלות"),
-                  ("wa_sent", "נשלחו בוואטסאפ"), ("wa_not", "לא נשלחו"), ("no_phone", "בלי טלפון"), ("no_agent", "בלי סוכן")],
+                  ("wa_sent", "נשלחו בוואטסאפ"), ("wa_not", "לא נשלחו"), ("no_phone", "בלי טלפון"), ("no_agent", "בלי סוכן"),
+                  ("review_sent", "נשלחה בקשת ביקורת"), ("review_due", "ממתינות לבקשת ביקורת")],
     },
     "props": {
         "title": "נכסים",
@@ -16771,7 +16797,9 @@ CRM_VIEWS = {
                  "wa_sent": lambda r, t: r.get("wa") == "נשלח",
                  "wa_not": lambda r, t: r.get("wa") == "לא נשלח",
                  "no_phone": lambda r, t: not "".join(ch for ch in str(r.get("phone") or "") if ch.isdigit()),
-                 "no_agent": lambda r, t: not r.get("agent")},
+                 "no_agent": lambda r, t: not r.get("agent"),
+                 "review_sent": lambda r, t: str(r.get("review") or "").startswith("נשלח"),
+                 "review_due": lambda r, t: r.get("review") == "ממתין"},
     "props": {"all": lambda r, t: not r.get("delisted"),
               "private": lambda r, t: r.get("source") == "פרטי" and not r.get("delisted"),
               "new": lambda r, t: bool(r.get("new")) and not r.get("delisted"),
@@ -21304,7 +21332,17 @@ def register(app, G):
                 sbi = G.get("_sbdb")
                 if not (sbi and sbi.enabled()):
                     raise _CrmReadError("supabase disabled")
-                rows = crm_inv_records(sbi.invoices_all() or [], crm_inv_agent_index(buyers, sigs), sent, G["_excl_epoch"])
+                raw_inv = sbi.invoices_all() or []
+                rows = crm_inv_records(raw_inv, crm_inv_agent_index(buyers, sigs), sent, G["_excl_epoch"])
+                try:   # [REVIEW-INV 02/12] עמודת 'בקשת ביקורת' — נשלח / ממתין (התור המלא, בלי תקרה)
+                    import time as _tiv
+                    _c = _load_config() or {}
+                    sp, sn = _rvi_staff()
+                    due = {"iv:" + str(x.get("row_hash") or "") for x in review_inv_queue(
+                        raw_inv, sp, sn, _rvi_done_p9(_c), _tiv.time(), 10 ** 6, min_amount=_rvi_env("REVIEW_INV_MIN_AMOUNT", 10000))}
+                    crm_inv_review(rows, _c.get("v2_review_inv_sent") or {}, _c.get("v2_review_sent") or {}, due, _tiv.time())
+                except Exception as e:
+                    if log: log.warning(f"crm invoices review column: {e}")
                 return crm_unify_agents(rows, lambda n: G["_canon_key"](G["_canon_agent_name"](n)), also=())
             swr = G.get("_swr")
             return swr("crminv", 120, _build_inv, max_stale=_CRM_STALE) if swr else _build_inv()

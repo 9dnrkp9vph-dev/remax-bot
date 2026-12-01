@@ -53,3 +53,20 @@ ns2 = _load.load("review_queue", "review_phone", "crm_ts", "inv_parse_dt", "revi
 dr = [{"id": "1", "client_phone": "0541234567", "side": "קונה", "year": 2026, "deal_date": "2026-10-01", "created_at": iso(NOW - 8 * DAY)}]
 ck(len(ns2["review_queue"](dr, {}, NOW, 10, max_age_days=0)) == 1 and ns2["review_queue"](dr, {}, NOW, 10, max_age_days=0, extra_p9={"541234567"}) == [], "deal skips invoice phones")
 print("ok", _load.n)
+
+# סימון ב-CRM (מקבלי מסמכים): לפי טלפון הלקוח
+ns3 = _load.load("crm_inv_review", "review_phone", "CRM_MODULES", "CRM_VIEWS", extra={"os": os})
+import datetime
+from zoneinfo import ZoneInfo
+dd = lambda ep: datetime.datetime.fromtimestamp(ep, ZoneInfo("Asia/Jerusalem")).strftime("%d/%m")
+recs = [{"key": "iv:a", "phone": "054-1234567"}, {"key": "iv:b", "phone": "0541234567"}, {"key": "iv:c", "phone": "0522222222"},
+        {"key": "iv:d", "phone": "0523333333"}, {"key": "iv:e", "phone": "0524444444"}, {"key": "iv:f", "phone": ""}]
+inv_sent = {"541234567": {"ts": NOW - DAY, "r": "sent"}, "522222222": {"ts": NOW, "r": "fail"}}
+deal_sent = {"d:1": {"p9": "523333333", "ts": NOW - 5 * DAY, "r": "sent"}}
+ns3["crm_inv_review"](recs, inv_sent, deal_sent, {"iv:e"}, NOW)
+ck([r["review"] for r in recs] == ["נשלח " + dd(NOW - DAY)] * 2 + ["נכשל", "נשלח " + dd(NOW - 5 * DAY) + " (עסקה)", "ממתין", ""],
+   [r["review"] for r in recs])
+ck(any(c[0] == "review" for c in ns3["CRM_MODULES"]["invoices"]["columns"]) and "review" in ns3["CRM_MODULES"]["invoices"]["default_cols"], "column")
+V = ns3["CRM_VIEWS"]["invoices"]
+ck(V["review_sent"](recs[3], 0) and V["review_due"](recs[4], 0) and not V["review_sent"](recs[2], 0), "views")
+print("ok2", _load.n)
