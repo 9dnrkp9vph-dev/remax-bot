@@ -19959,7 +19959,7 @@ def register(app, G):
                 return _rv_stop("daily_cap_reached", cap=cap, sent_today=review_sent_today(sent, now))
             office = ((G["_load_config"]() or {}).get("v2_office") or {}).get("name") or ""
             todo = review_queue(fn() or [], sent, now, left, min_year=review_min_year(),
-                                extra_p9=set((G["_load_config"]() or {}).get("v2_review_inv_sent") or {}))
+                                extra_p9=set((G["_load_config"]() or {}).get("v2_review_inv_sent") or {}) | _rvi_staff()[0])   # [02/12] גם לא לאנשי צוות
             if not todo:
                 _rv_stop("queue_empty (אין עסקה חדשה — נכנסה לפני 7 עד %d ימים — עם נייד שטרם קיבלה)" % (review_max_age_days() or 9999), sent_total=len(sent),
                          sent_today=review_sent_today(sent, now))
