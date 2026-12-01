@@ -13,7 +13,7 @@ const today = new Date(), yest = new Date(Date.now() - 86400e3), twoAgo = new Da
 const day0 = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const list = { innerHTML: '' }, hd = { textContent: '' };
 const ctx = {
-  M: {}, el: () => list, esc: s => String(s), document: { querySelector: () => hd },
+  M: {}, el: id => (id === 'careList' ? list : null), window: {}, esc: s => String(s), document: { querySelector: () => hd },
   parseDMY: s => { const m = /(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? new Date(+m[1], m[2] - 1, +m[3]) : null; },
   dayDiff: d => Math.round((day0(d) - day0(new Date())) / 86400e3),
   Date, Math, String, encodeURIComponent, console,
@@ -22,6 +22,8 @@ vm.createContext(ctx); vm.runInContext(code, ctx);
 const now = Date.now() / 1000;
 ctx.M.care = [
   { kind: 'draft', id: 'd1', client: 'טיוטא' },
+  { kind: 'pastsell', key: 'ps:1', name: 'משה', phone: '0523333333', what: 'מפרסם למכירה: הגפן 3', past: 'עסקה: מוכר · 2021', date: now - 86400 },
+  { kind: 'bsell', key: 'bs:1', name: 'יעל', phone: '', what: 'מפרסם: התאנה 2', link: 'https://x', date: now - 3600 },
   { kind: 'newmatch', row: '5', name: 'רון', n: 3 },
   { kind: 'like', row: '4', name: 'דנה', n: 1, phone: '0521111111', ts: now - 60 },
   { kind: 'sig', client: 'ישן', ts: now - 9 * 86400, token: 'T1' },
@@ -34,23 +36,29 @@ ctx.M.care = [
 ];
 const it = vm.runInContext('careItems()', ctx);
 const order = it.map(c => c.it.addr || c.it.client || c.it.name);
-check(JSON.stringify(order) === JSON.stringify(['אתמול', 'לפני יומיים', 'היום בוקר', 'היום אחה"צ', 'ישן', 'פחות ישן', 'דנה', 'רון', 'טיוטא']),
+check(JSON.stringify(order) === JSON.stringify(['אתמול', 'לפני יומיים', 'היום בוקר', 'היום אחה"צ', 'ישן', 'פחות ישן', 'דנה', 'יעל', 'משה', 'רון', 'טיוטא']),
   'סדר: באיחור (האחרון ראשון) → היום לפי שעה → חתימות (הישנה ראשונה) → מתאים → התאמות → טיוטות; מחר לא מוצג — ' + order.join(' | '));
 check(it[0].ic === 'late' && /באיחור/.test(it[0].t) && it[0].btn[1] === '✓ בוצע', 'שורת איחור: אייקון אדום + בוצע');
 check(it[2].ic === 'fu' && /פולו-אפ היום/.test(it[2].t), 'פולו-אפ של היום');
 check(/9 ימים/.test(it[4].t) && it[4].btn[1] === 'תזכורת', 'חתימה: כמה ימים מחכה + תזכורת');
 check(it[6].btn[1] === 'וואטסאפ' && /סימן מתאים/.test(it[6].t), 'מתאים: וואטסאפ לקונה');
-check(/3 התאמות חדשות לרון/.test(it[7].t) && it[7].btn[1] === 'לדף הקונה', 'התאמה חדשה ללקוח: לדף הקונה');
-check(it[8].btn[1] === 'המשך', 'טיוטא: המשך');
+check(/הקונה שלך יעל מפרסם נכס/.test(it[7].t) && it[7].btn[1] === 'למודעה' && it[7].hide, 'קונה שלי מפרסם נכס: בלי טלפון → למודעה');
+check(/לקוח עבר משה מפרסם נכס/.test(it[8].t) && /עסקה: מוכר/.test(it[8].s) && it[8].btn[1] === 'וואטסאפ', 'לקוח עבר מפרסם נכס: וואטסאפ + מה היה');
+check(/3 התאמות חדשות לרון/.test(it[9].t) && it[9].btn[1] === 'לדף הקונה', 'התאמה חדשה ללקוח: לדף הקונה');
+check(it[10].btn[1] === 'המשך', 'טיוטא: המשך');
 
 vm.runInContext('careRender()', ctx);
 check((list.innerHTML.match(/class="row"/g) || []).length === 5, '5 שורות בבית');
-check(/עוד 4/.test(list.innerHTML), "'עוד 4' לשאר");
-check(hd.textContent === 'דורש טיפול · 9', 'כותרת עם המונה');
-vm.runInContext('CARE_ALL=true;careRender()', ctx);
-check((list.innerHTML.match(/class="row"/g) || []).length === 9 && /הצג פחות/.test(list.innerHTML), 'הכל פתוח');
+check(/עוד 6/.test(list.innerHTML) && /\/v2\/care/.test(list.innerHTML), "'עוד 6' מוביל לעמוד דורש טיפול");
+check(hd.textContent === 'דורש טיפול · 11', 'כותרת עם המונה');
+check(!/class="cx"/.test(list.innerHTML), 'בבית בלי כפתור הסתרה');
+ctx.window.CARE_PAGE = true; vm.runInContext('careRender()', ctx);
+check((list.innerHTML.match(/class="row"/g) || []).length === 11, 'בעמוד: הכל');
+check(/careSec red">באיחור/.test(list.innerHTML) && /careSec">מפרסמים נכס/.test(list.innerHTML) && /careSec">טיוטות להחתמה/.test(list.innerHTML), 'בעמוד: כותרות לפי סוג');
+check((list.innerHTML.match(/class="cx"/g) || []).length === 2, 'בעמוד: הסתרה רק לתזכורות');
+ctx.window.CARE_PAGE = false;
 
-ctx.M.care = []; vm.runInContext('CARE_ALL=false;careRender()', ctx);
+ctx.M.care = []; vm.runInContext('careRender()', ctx);
 check(/הכל מטופל/.test(list.innerHTML) && hd.textContent === 'דורש טיפול', 'מצב ריק מעוצב');
 
 ctx.M.care = undefined; ctx.M.meets = [{ status: 'meeting', date: iso(yest, '10:00'), addr: 'מהיומן', skey: 'k' }];

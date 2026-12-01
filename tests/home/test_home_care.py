@@ -38,6 +38,14 @@ SIGS = [{"agent": "נחמי זקס", "client_name": "ישן", "received_at": "ol
         {"agent": "רויטל גל", "client_name": "של אחר", "received_at": "old", "doc_token": "TokOth_aaaaaaaa", "commission_pct": "", "deal_type": "CLIENT_SALE"}]
 EP = {"old": NOW - 4 * 86400, "fresh": NOW - 3600}
 
+AI = [{"type": "לקוח עבר מפרסם נכס", "key": "ps:1", "agent": "נחמי זקס", "name": "משה", "phone": "0523333333", "what": "מפרסם: הגפן 3", "date": NOW - 86400},
+      {"type": "לקוח עבר מפרסם נכס", "key": "ps:2", "agent": "רויטל גל", "name": "של אחר", "date": NOW - 86400},
+      {"type": "לקוח עבר מפרסם נכס", "key": "ps:3", "agent": "נחמי זקס", "name": "ישן מדי", "date": NOW - 40 * 86400},
+      {"type": "קונה שמפרסם נכס", "key": "bs:1", "agent": "נחמי זקס", "name": "יעל", "status": "נשלח לסוכן", "date": NOW - 3600},
+      {"type": "קונה שמפרסם נכס", "key": "bs:2", "agent": "נחמי זקס", "name": "סגר", "status": "הקונה סגר", "date": NOW - 3600},
+      {"type": "לקוח עבר נוסף כקונה", "key": "pb:1", "agent": "נחמי זקס", "name": "לא תזכורת", "date": NOW}]
+CFG = {}
+
 class AutoG(dict):
     def __missing__(self, k):
         return lambda *a, **kw: None
@@ -49,9 +57,12 @@ def client(sess):
               _display_name_for=lambda n, p: "נחמי זקס" if n == "מנהל" else n,
               _nb_statuses=lambda: NB, get_signings=lambda *a: SIGS, _excl_epoch=lambda s: EP.get(s, 0),
               _sign_row_token=lambda g: g.get("doc_token", ""), _deal_label=lambda d: "קונים",
-              _load_config=lambda: {"v2_sign_drafts": [{"id": "d1", "phone": "501111111", "client": "שלי"},
-                                                       {"id": "d2", "phone": "502222222", "client": "לא שלי"}]})
+              _crm_ai_rows=lambda: AI, _canon_agent_name=lambda n: n,
+              _config_mutate=lambda fn: fn(CFG),
+              _load_config=lambda: dict(CFG, **{"v2_sign_drafts": [{"id": "d1", "phone": "501111111", "client": "שלי"},
+                                                       {"id": "d2", "phone": "502222222", "client": "לא שלי"}]}))
     app = Flask(__name__); E.register(app, G)
+    G["_crm_ai_rows"] = lambda: AI   # register מגדיר את האמיתי (CRM) — כאן נתונים מדומים
     E._BP_SB = SB()
     return app.test_client()
 
@@ -71,5 +82,14 @@ for who, sess in (("סוכן", {"name": "נחמי זקס", "role": "agent", "pho
           "מתאים: רק סימון חדש (אחרי שנצפה) של הקונה שלי — %s" % likes)
     drafts = [i for i in its if i["kind"] == "draft"]
     check([d["client"] for d in drafts] == ["שלי"], "טיוטות: רק שלי")
+    rem = sorted((i["kind"], i["name"]) for i in its if i["kind"] in ("pastsell", "bsell"))
+    check(rem == [("bsell", "יעל"), ("pastsell", "משה")], "תזכורות: לקוח עבר / קונה שלי מפרסם, 30 יום, בלי קונה שסגר — %s" % rem)
+
+print("הסתרה")
+c = client({"name": "נחמי זקס", "role": "agent", "phone": "0501111111"})
+check(c.post("/v2/api/home/care/hide", json={"key": "ps:1"}).get_json().get("ok"), "נשמר")
+its = c.get("/v2/api/home/care").get_json()["items"]
+check([i["name"] for i in its if i["kind"] == "pastsell"] == [], "תזכורת שהוסתרה לא חוזרת")
+check([i["name"] for i in its if i["kind"] == "bsell"] == ["יעל"], "האחרות נשארות")
 print("FAIL" if fails else "OK", len(fails))
 sys.exit(1 if fails else 0)

@@ -1555,6 +1555,10 @@ V2_HOME_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset=
   .care .cbt.gd{background:#C29435;color:#231700}
   .care .row{cursor:pointer}
   .care .more{text-align:center;font-size:13px;font-weight:700;color:#2E6BD6;cursor:pointer;padding:4px 0}
+  .care .cx{width:30px;height:36px;border:0;background:none;cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;margin-inline-start:-4px}
+  .careSec{font-size:13px;font-weight:800;color:#7A5E1C;padding:12px 2px 4px}
+  .careSec.red{color:#C24040}
+  .care .careSec:first-child{padding-top:2px}
   .careEmpty .ic{width:56px;height:56px;border-radius:50%;background:#F6EEDB;display:flex;align-items:center;justify-content:center}
   .careEmpty .t{font-size:13.5px;font-weight:700}
   .careEmpty .s{font-size:12px;color:#6B7280}
@@ -1822,7 +1826,7 @@ V2_HOME_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset=
     <span id="meetsSum" style="display:none"></span>
 
     <div class="care">
-      <div class="hd"><div class="t">דורש טיפול</div><div class="all" onclick="location.href='/v2/meets'">הכל</div></div>
+      <div class="hd"><div class="t">דורש טיפול</div><div class="all" onclick="location.href='/v2/care'">הכל</div></div>
       <div id="careList"><div class="careEmpty" style="padding:6px 0"><div class="s">מתעדכן…</div></div></div>
     </div>
 
@@ -2335,118 +2339,7 @@ function renderDash(){
   el('dateTx').textContent = 'יום ' + HDAYS[new Date().getDay()] + ', ' + new Date().getDate() +
       ' ב' + HMON[new Date().getMonth()] + (open ? ' · ' + open + ' משימות פתוחות' : '');
 }
-/* [CARE 02/12 אייל: 'דורש טיפול' כיוון ג' + 'התאמה חדשה ללקוח'] מרכז משימות — רק מה ששייך למשתמש
-   (גם מנהל ומתאמת). הדחוף למעלה: באיחור → היום → חתימות שממתינות יותר מיומיים → קונים שסימנו
-   'מתאים' → התאמות חדשות לדף הקונה → טיוטות. 5 שורות, 'הכל' פותח את כולן. כפתור פעולה אחד לכל שורה. */
-var CARE_ALL = false, CARE_LIST = [];
-var CARE_IC = {
-  meet: '<svg width="15" height="15" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="#2E6BD6" stroke-width="1.6"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="#2E6BD6" stroke-width="1.6" stroke-linecap="round"/></svg>',
-  fu: '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M3 6.5a5 5 0 0 1 9-2M13 9.5a5 5 0 0 1-9 2" fill="none" stroke="#7A5E1C" stroke-width="1.6" stroke-linecap="round"/><path d="M12 1.5v3h-3M4 14.5v-3h3" fill="none" stroke="#7A5E1C" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  late: '<svg width="15" height="15" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="#C24040" stroke-width="1.6"/><path d="M8 4.5V8l2.5 1.5" fill="none" stroke="#C24040" stroke-width="1.6" stroke-linecap="round"/></svg>',
-  sig: '<svg width="15" height="15" viewBox="0 0 22 22"><path d="M14 3l4 4L8 17l-4.8 1L4 13z" fill="none" stroke="#7A5E1C" stroke-width="1.8" stroke-linejoin="round"/></svg>',
-  like: '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M2.5 8.5l3.5 3.5 7-8" fill="none" stroke="#157A43" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  match: '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M2 8L8 3l6 5v5a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H2.8A.8.8 0 0 1 2 13z" fill="none" stroke="#2E6BD6" stroke-width="1.5" stroke-linejoin="round"/></svg>'
-};
-function careItems(){
-  var out = [];
-  if (M.care === undefined){   // השרת עוד לא ענה / גרסה ישנה — מהפגישות והטיוטות שכבר נטענו
-    (M.meets || []).forEach(function(m){ out.push({kind: 'meet', status: m.status, date: m.date, addr: m.addr, owner: m.owner, tag: m.tag, skey: m.skey}); });
-    (M.drafts || []).forEach(function(d){ out.push({kind: 'draft', id: d.id, client: d.client, addr: d.addr, dkind: d.kind}); });
-  } else out = M.care.slice();
-  var now = Date.now() / 1000, res = [];
-  out.forEach(function(it){
-    var c = {it: it};
-    if (it.kind === 'meet'){
-      var d = parseDMY(it.date); if (!d) return;
-      var dd = dayDiff(d); if (dd > 0) return;   // רק באיחור והיום
-      var tm = (/(\d{1,2}):(\d{2})/.exec(String(it.date || '')) || [])[0] || '';
-      var fu = it.status !== 'meeting';
-      c.late = dd < 0;
-      c.ord = c.late ? 0 : 1;
-      c.k = c.late ? -d.getTime() : (tm || '99');
-      c.ic = c.late ? 'late' : (fu ? 'fu' : 'meet');
-      c.t = (fu ? 'פולו-אפ' : 'פגישה') + (c.late ? ' באיחור: ' : ' היום: ') + (it.addr || '');
-      c.s = [c.late ? (('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + (tm ? ' ' + tm : '')) : tm,
-             it.owner ? 'בעל הנכס: ' + it.owner : ''].filter(Boolean).join(' · ');
-      c.btn = ['ok', '✓ בוצע'];
-    } else if (it.kind === 'sig'){
-      var days = Math.floor((now - (it.ts || now)) / 86400);
-      c.ord = 2; c.k = it.ts || 0; c.ic = 'sig';
-      c.t = 'חתימה ממתינה ' + days + ' ימים: ' + (it.client || '');
-      c.s = [it.type, it.addr].filter(Boolean).join(' · ');
-      c.btn = ['ok', 'תזכורת'];
-    } else if (it.kind === 'like'){
-      c.ord = 3; c.k = -(it.ts || 0); c.ic = 'like';
-      c.t = (it.name || 'הקונה') + ' סימן מתאים ' + (it.n > 1 ? 'ל-' + it.n + ' נכסים' : 'לנכס');
-      c.s = 'בדף הקונה';
-      c.btn = ['ok', 'וואטסאפ'];
-      if (!it.phone) c.btn = ['bl', 'לדף הקונה'];
-    } else if (it.kind === 'newmatch'){
-      c.ord = 4; c.k = -(it.n || 0); c.ic = 'match';
-      c.t = (it.n > 1 ? it.n + ' התאמות חדשות' : 'התאמה חדשה') + ' ל' + (it.name || 'קונה');
-      c.s = 'נכסים שמתאימים למה שהוא מחפש ועוד לא בדף';
-      c.btn = ['bl', 'לדף הקונה'];
-    } else if (it.kind === 'draft'){
-      c.ord = 5; c.k = 0; c.ic = 'sig';
-      c.t = 'טיוטא להחתמה: ' + (it.client || '');
-      c.s = it.addr || (it.dkind === 'buyer' ? 'מתעניין' : 'בעל נכס');
-      c.btn = ['gd', 'המשך'];
-    } else return;
-    res.push(c);
-  });
-  res.sort(function(a, b){ return (a.ord - b.ord) || (a.k < b.k ? -1 : a.k > b.k ? 1 : 0); });
-  return res;
-}
-function careRender(){
-  CARE_LIST = careItems();
-  var hd = document.querySelector('.care .hd .t');
-  if (hd) hd.textContent = 'דורש טיפול' + (CARE_LIST.length ? ' · ' + CARE_LIST.length : '');
-  var shown = CARE_ALL ? CARE_LIST : CARE_LIST.slice(0, 5), h = '';
-  shown.forEach(function(c, i){
-    var bg = c.ic === 'late' ? '#FBEDED' : c.ic === 'like' ? '#E8F5EE' : (c.ic === 'meet' || c.ic === 'match') ? '#EAF0FA' : '#F6EEDB';
-    h += (i ? '<div class="sep"></div>' : '') +
-      '<div class="row" onclick="careOpen(' + i + ')">' +
-      '<div class="ic" style="background:' + bg + '">' + CARE_IC[c.ic] + '</div>' +
-      '<div class="mid"><div class="t">' + esc(c.t) + '</div><div class="s">' + esc(c.s || '') + '</div></div>' +
-      '<button class="cbt ' + c.btn[0] + '" onclick="event.stopPropagation();careAct(' + i + ')">' + esc(c.btn[1]) + '</button></div>';
-  });
-  if (CARE_LIST.length > 5)
-    h += '<div class="more" onclick="CARE_ALL=!CARE_ALL;careRender()">' + (CARE_ALL ? 'הצג פחות ▴' : 'עוד ' + (CARE_LIST.length - 5) + ' ▾') + '</div>';
-  el('careList').innerHTML = h ||
-    '<div class="careEmpty"><div class="ic"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5" fill="none" stroke="#C29435" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>' +
-    '<div class="t">הכל מטופל</div><div class="s">אין פגישות באיחור, חתימות שממתינות או קונים שמחכים לך</div></div>';
-}
-function careOpen(i){   // לחיצה על השורה — המסך המתאים
-  var c = CARE_LIST[i]; if (!c) return; var it = c.it;
-  if (it.kind === 'meet') location.href = '/v2/meets';
-  else if (it.kind === 'sig') location.href = '/v2/sigs?q=' + encodeURIComponent(it.client || '');
-  else if (it.kind === 'like' || it.kind === 'newmatch') location.href = '/v2/buyers?row=' + encodeURIComponent(it.row || '') + '&open=bp';
-  else if (it.kind === 'draft') careDraft(it.id);
-}
-function careAct(i){   // הכפתור — הפעולה עצמה
-  var c = CARE_LIST[i]; if (!c) return; var it = c.it;
-  if (it.kind === 'meet'){
-    POST('/api/newborn/status/done', {skey: it.skey || '', done: true}).then(function(j){
-      if (!j || !j.ok){ toast(j && j.reason === 'forbidden' ? 'אין הרשאה' : 'שגיאה — נסה שוב'); return; }
-      toast('סומן כבוצע');
-      M.care = (M.care || []).filter(function(x){ return !(x.kind === 'meet' && x.skey === it.skey); });
-      M.meets = (M.meets || []).filter(function(x){ return x.skey !== it.skey; });
-      careRender();
-    }).catch(function(){ toast('שגיאה — נסה שוב'); });
-  } else if (it.kind === 'sig'){
-    var link = location.origin + '/s/' + encodeURIComponent(it.token || '');
-    var msg = 'שלום ' + (it.client || '') + ',\nתזכורת — ממתין לחתימתך על מסמך מטעם ' + (M.office || 'המשרד') + '.\nלצפייה וחתימה:\n' + link;
-    window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
-  } else if (it.kind === 'like' && it.phone){
-    var d = String(it.phone).replace(/\D/g, '');
-    window.open('https://wa.me/' + (d.indexOf('972') === 0 ? d : '972' + d.replace(/^0/, '')), '_blank');
-  } else careOpen(i);
-}
-function careDraft(id){
-  var ds = M.drafts || [], ix = -1;
-  for (var k = 0; k < ds.length; k++) if (ds[k].id === id){ ix = k; break; }
-  if (ix >= 0) goDraft(ix); else location.href = '/v2/sigs';
-}
+/*CARE_KIT*/
 function goDraft(di){   // המשך טיוטא מ"דורש טיפול" — ישר לטופס ההחתמה
   var d = (M.drafts || [])[di]; if (!d) return;
   try{ localStorage.setItem('v2signDraft', JSON.stringify(d)); }catch(e){}
@@ -6481,6 +6374,151 @@ render = function(){
 # ── מסך נכס נולד (עיצוב 19a) — מונה חי, צ'יפי ותק, בעל הנכס, סטטוסים, פגישות ──
 # ── [NB-KIT 30/09] כרטיס נכס נולד משותף (מסך נכס נולד + טאב נכס נולד בחיפוש הנכסים) ──────────
 # CSS תחום ב-.nbk (אותן הצהרות בדיוק כמו במסך נכס נולד) + הגיליון; JS: הכרטיס והפעולות.
+# [CARE-PAGE 02/12] הלוגיקה של 'דורש טיפול' — משותפת לבית ולעמוד /v2/care
+V2_CARE_KIT = r"""/* [CARE 02/12 אייל: 'דורש טיפול' כיוון ג' + 'התאמה חדשה ללקוח'] מרכז משימות — רק מה ששייך למשתמש
+   (גם מנהל ומתאמת). הדחוף למעלה: באיחור → היום → חתימות שממתינות יותר מיומיים → קונים שסימנו
+   'מתאים' → התאמות חדשות לדף הקונה → טיוטות. 5 שורות, 'הכל' פותח את כולן. כפתור פעולה אחד לכל שורה. */
+var CARE_ALL = false, CARE_LIST = [];
+var CARE_IC = {
+  meet: '<svg width="15" height="15" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="#2E6BD6" stroke-width="1.6"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="#2E6BD6" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  fu: '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M3 6.5a5 5 0 0 1 9-2M13 9.5a5 5 0 0 1-9 2" fill="none" stroke="#7A5E1C" stroke-width="1.6" stroke-linecap="round"/><path d="M12 1.5v3h-3M4 14.5v-3h3" fill="none" stroke="#7A5E1C" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  late: '<svg width="15" height="15" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="#C24040" stroke-width="1.6"/><path d="M8 4.5V8l2.5 1.5" fill="none" stroke="#C24040" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  sig: '<svg width="15" height="15" viewBox="0 0 22 22"><path d="M14 3l4 4L8 17l-4.8 1L4 13z" fill="none" stroke="#7A5E1C" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+  like: '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M2.5 8.5l3.5 3.5 7-8" fill="none" stroke="#157A43" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  match: '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M2 8L8 3l6 5v5a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H2.8A.8.8 0 0 1 2 13z" fill="none" stroke="#2E6BD6" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+  sell: '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M8 1.5l1.7 3.6 3.8.5-2.8 2.6.7 3.8L8 10.2 4.6 12l.7-3.8L2.5 5.6l3.8-.5z" fill="none" stroke="#7A5E1C" stroke-width="1.5" stroke-linejoin="round"/></svg>'
+};
+/* [CARE-PAGE 02/12] בעמוד /v2/care מוצג הכל עם כותרות לפי סוג; בבית 5 שורות */
+var CARE_SEC = {0: 'באיחור', 1: 'היום', 2: 'חתימות שממתינות', 3: 'קונים שסימנו מתאים', 4: 'מפרסמים נכס', 6: 'התאמות חדשות', 7: 'טיוטות להחתמה'};
+function careWa(phone){
+  var d = String(phone || '').replace(/\D/g, '');
+  window.open('https://wa.me/' + (d.indexOf('972') === 0 ? d : '972' + d.replace(/^0/, '')), '_blank');
+}
+function careItems(){
+  var out = [];
+  if (M.care === undefined){   // השרת עוד לא ענה / גרסה ישנה — מהפגישות והטיוטות שכבר נטענו
+    (M.meets || []).forEach(function(m){ out.push({kind: 'meet', status: m.status, date: m.date, addr: m.addr, owner: m.owner, tag: m.tag, skey: m.skey}); });
+    (M.drafts || []).forEach(function(d){ out.push({kind: 'draft', id: d.id, client: d.client, addr: d.addr, dkind: d.kind}); });
+  } else out = M.care.slice();
+  var now = Date.now() / 1000, res = [];
+  out.forEach(function(it){
+    var c = {it: it};
+    if (it.kind === 'meet'){
+      var d = parseDMY(it.date); if (!d) return;
+      var dd = dayDiff(d); if (dd > 0) return;   // רק באיחור והיום
+      var tm = (/(\d{1,2}):(\d{2})/.exec(String(it.date || '')) || [])[0] || '';
+      var fu = it.status !== 'meeting';
+      c.late = dd < 0;
+      c.ord = c.late ? 0 : 1;
+      c.k = c.late ? -d.getTime() : (tm || '99');
+      c.ic = c.late ? 'late' : (fu ? 'fu' : 'meet');
+      c.t = (fu ? 'פולו-אפ' : 'פגישה') + (c.late ? ' באיחור: ' : ' היום: ') + (it.addr || '');
+      c.s = [c.late ? (('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + (tm ? ' ' + tm : '')) : tm,
+             it.owner ? 'בעל הנכס: ' + it.owner : ''].filter(Boolean).join(' · ');
+      c.btn = ['ok', '✓ בוצע'];
+    } else if (it.kind === 'sig'){
+      var days = Math.floor((now - (it.ts || now)) / 86400);
+      c.ord = 2; c.k = it.ts || 0; c.ic = 'sig';
+      c.t = 'חתימה ממתינה ' + days + ' ימים: ' + (it.client || '');
+      c.s = [it.type, it.addr].filter(Boolean).join(' · ');
+      c.btn = ['ok', 'תזכורת'];
+    } else if (it.kind === 'like'){
+      c.ord = 3; c.k = -(it.ts || 0); c.ic = 'like';
+      c.t = (it.name || 'הקונה') + ' סימן מתאים ' + (it.n > 1 ? 'ל-' + it.n + ' נכסים' : 'לנכס');
+      c.s = 'בדף הקונה';
+      c.btn = ['ok', 'וואטסאפ'];
+      if (!it.phone) c.btn = ['bl', 'לדף הקונה'];
+    } else if (it.kind === 'bsell' || it.kind === 'pastsell'){
+      // [CARE-REM 02/12 אייל] תזכורות: לקוח עבר של המשרד / קונה שלי — מפרסם נכס (מטאב ה-AI ב-CRM)
+      c.ord = 4; c.k = -(it.date || 0); c.ic = 'sell';
+      c.t = (it.kind === 'bsell' ? 'הקונה שלך ' : 'לקוח עבר ') + (it.name || '') + ' מפרסם נכס';
+      c.s = [it.what, it.kind === 'pastsell' ? it.past : ''].filter(Boolean).join(' · ');
+      c.btn = it.phone ? ['ok', 'וואטסאפ'] : ['bl', 'למודעה'];
+      c.hide = true;
+    } else if (it.kind === 'newmatch'){
+      c.ord = 6; c.k = -(it.n || 0); c.ic = 'match';
+      c.t = (it.n > 1 ? it.n + ' התאמות חדשות' : 'התאמה חדשה') + ' ל' + (it.name || 'קונה');
+      c.s = 'נכסים שמתאימים למה שהוא מחפש ועוד לא בדף';
+      c.btn = ['bl', 'לדף הקונה'];
+    } else if (it.kind === 'draft'){
+      c.ord = 7; c.k = 0; c.ic = 'sig';
+      c.t = 'טיוטא להחתמה: ' + (it.client || '');
+      c.s = it.addr || (it.dkind === 'buyer' ? 'מתעניין' : 'בעל נכס');
+      c.btn = ['gd', 'המשך'];
+    } else return;
+    res.push(c);
+  });
+  res.sort(function(a, b){ return (a.ord - b.ord) || (a.k < b.k ? -1 : a.k > b.k ? 1 : 0); });
+  return res;
+}
+function careRender(){
+  CARE_LIST = careItems();
+  var page = !!window.CARE_PAGE;
+  var hd = el('careHd') || document.querySelector('.care .hd .t');
+  if (hd) hd.textContent = 'דורש טיפול' + (CARE_LIST.length ? ' · ' + CARE_LIST.length : '');
+  var shown = page ? CARE_LIST : CARE_LIST.slice(0, 5), h = '', lastSec = null;
+  shown.forEach(function(c, i){
+    var bg = c.ic === 'late' ? '#FBEDED' : c.ic === 'like' ? '#E8F5EE' : (c.ic === 'meet' || c.ic === 'match') ? '#EAF0FA' : '#F6EEDB';
+    if (page && CARE_SEC[c.ord] !== lastSec){
+      lastSec = CARE_SEC[c.ord];
+      h += '<div class="careSec' + (c.ord === 0 ? ' red' : '') + '">' + esc(lastSec) + '</div>';
+    } else if (i) h += '<div class="sep"></div>';
+    h += '<div class="row" onclick="careOpen(' + i + ')">' +
+      '<div class="ic" style="background:' + bg + '">' + CARE_IC[c.ic] + '</div>' +
+      '<div class="mid"><div class="t">' + esc(c.t) + '</div><div class="s">' + esc(c.s || '') + '</div></div>' +
+      '<button class="cbt ' + c.btn[0] + '" onclick="event.stopPropagation();careAct(' + i + ')">' + esc(c.btn[1]) + '</button>' +
+      (page && c.hide ? '<button class="cx" aria-label="הסתר" onclick="event.stopPropagation();careHide(' + i + ')"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="#6B7280" stroke-width="1.6" stroke-linecap="round"/></svg></button>' : '') +
+      '</div>';
+  });
+  if (!page && CARE_LIST.length > 5)
+    h += '<div class="more" onclick="location.href=\'/v2/care\'">' + 'עוד ' + (CARE_LIST.length - 5) + ' ←</div>';
+  el('careList').innerHTML = h ||
+    '<div class="careEmpty"><div class="ic"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5" fill="none" stroke="#C29435" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>' +
+    '<div class="t">הכל מטופל</div><div class="s">אין פגישות באיחור, חתימות שממתינות או קונים שמחכים לך</div></div>';
+}
+function careHide(i){   // [CARE-REM] תזכורת שטופלה — לא תופיע שוב
+  var c = CARE_LIST[i]; if (!c) return; var it = c.it;
+  POST('/v2/api/home/care/hide', {key: it.key || ''}).then(function(j){
+    if (!j || !j.ok){ toast('שגיאה — נסה שוב'); return; }
+    M.care = (M.care || []).filter(function(x){ return x.key !== it.key; });
+    careRender(); toast('הוסתר');
+  }).catch(function(){ toast('שגיאה — נסה שוב'); });
+}
+function careOpen(i){   // לחיצה על השורה — המסך המתאים
+  var c = CARE_LIST[i]; if (!c) return; var it = c.it;
+  if (it.kind === 'meet') location.href = '/v2/meets';
+  else if (it.kind === 'sig') location.href = '/v2/sigs?q=' + encodeURIComponent(it.client || '');
+  else if (it.kind === 'like' || it.kind === 'newmatch') location.href = '/v2/buyers?row=' + encodeURIComponent(it.row || '') + '&open=bp';
+  else if (it.kind === 'draft') careDraft(it.id);
+  else if ((it.kind === 'bsell' || it.kind === 'pastsell') && it.link) window.open(it.link, '_blank');
+}
+function careAct(i){   // הכפתור — הפעולה עצמה
+  var c = CARE_LIST[i]; if (!c) return; var it = c.it;
+  if (it.kind === 'meet'){
+    POST('/api/newborn/status/done', {skey: it.skey || '', done: true}).then(function(j){
+      if (!j || !j.ok){ toast(j && j.reason === 'forbidden' ? 'אין הרשאה' : 'שגיאה — נסה שוב'); return; }
+      toast('סומן כבוצע');
+      M.care = (M.care || []).filter(function(x){ return !(x.kind === 'meet' && x.skey === it.skey); });
+      M.meets = (M.meets || []).filter(function(x){ return x.skey !== it.skey; });
+      careRender();
+    }).catch(function(){ toast('שגיאה — נסה שוב'); });
+  } else if (it.kind === 'sig'){
+    var link = location.origin + '/s/' + encodeURIComponent(it.token || '');
+    var msg = 'שלום ' + (it.client || '') + ',\nתזכורת — ממתין לחתימתך על מסמך מטעם ' + (M.office || 'המשרד') + '.\nלצפייה וחתימה:\n' + link;
+    window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+  } else if ((it.kind === 'like' || it.kind === 'bsell' || it.kind === 'pastsell') && it.phone){
+    careWa(it.phone);
+  } else careOpen(i);
+}
+function careDraft(id){
+  var ds = M.drafts || [], ix = -1;
+  for (var k = 0; k < ds.length; k++) if (ds[k].id === id){ ix = k; break; }
+  if (ix < 0){ location.href = '/v2/sigs'; return; }
+  try{ localStorage.setItem('v2signDraft', JSON.stringify(ds[ix])); }catch(e){}
+  location.href = '/v2/sign?type=' + (ds[ix].kind === 'buyer' ? 'buyer' : 'owner');
+}
+"""
+
 V2_NB_KIT = r"""<style>
   .nbk .nb{background:#fff;border-radius:22px;box-shadow:0 6px 20px rgba(30,58,95,.06);padding:15px 18px;
       display:flex;flex-direction:column;gap:9px;margin-bottom:12px}
@@ -11644,6 +11682,169 @@ function submitSign(){
 
 
 # ── פגישות ופולו-אפ (עיצוב 21a) — על /api/newborn/meetings הקיים ────────────────
+V2_CARE_HTML = r"""<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>דורש טיפול</title>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  /* גלילה: נשען על V2_BOOST/V2_DESKTOP_CSS המשותפים — בדיוק כמו מסך הבית (בלי html,body{height/overflow} מקומי שמתנגש). */
+  body{font-family:'Heebo',sans-serif;background:#F2EFE7;color:#1E3A5F;display:flex;flex-direction:column;max-width:100vw}
+  header{display:flex;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top,0px) + 10px) 16px 6px}
+  header .av{width:42px;height:42px;border-radius:50%;background:#1E3A5F;color:#fff;display:flex;
+      align-items:center;justify-content:center;font-size:16px;font-weight:700}
+  header .lg{height:44px;max-width:150px;object-fit:contain}
+  header .bk{width:42px;height:42px;border-radius:14px;background:#fff;border:1px solid #E9E4D8;display:flex;
+      align-items:center;justify-content:center;cursor:pointer}
+  @media (min-width:700px){
+    header,main,nav,#impBar{width:100%;max-width:600px;margin-left:auto;margin-right:auto}
+    nav{border:1px solid #E9E4D8;border-bottom:0;border-radius:22px 22px 0 0}
+  }
+  /* main גולל במובייל; בדסקטופ V2_DESKTOP_CSS הופך אותו ל-overflow:visible והחלון גולל — כמו מסך הבית. */
+  main{flex:1;padding:4px 16px 14px;display:flex;flex-direction:column;gap:13px;overflow:auto;padding-bottom:124px;-webkit-overflow-scrolling:touch}
+  .hd2{display:flex;align-items:center;gap:10px}
+  .hd2 .ic{width:36px;height:36px;border-radius:11px;background:#F6EEDB;display:flex;align-items:center;justify-content:center}
+  .hd2 h1{font-size:19px;font-weight:800}
+  .hd2 .sub{font-size:12.5px;color:#6B7280}
+  .care{background:#fff;border-radius:22px;box-shadow:0 6px 20px rgba(30,58,95,.06);padding:15px 18px;
+      display:flex;flex-direction:column;gap:11px}
+  .care .hd{display:flex;align-items:center;justify-content:space-between}
+  .care .hd .t{font-size:15.5px;font-weight:800}
+  .care .hd .all{font-size:12.5px;font-weight:700;color:#2E6BD6;cursor:pointer}
+  .care .row{display:flex;align-items:center;gap:11px;min-height:40px}
+  .care .row .ic{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+  .care .row .t{font-size:13.5px;font-weight:700}
+  .care .row .s{font-size:12px;color:#6B7280}
+  .care .row .mid{flex:1;min-width:0}
+  .care .row .mid div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chip{font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap;flex-shrink:0}
+  .chip.today{color:#7A5E1C;background:#F6EEDB}
+  .chip.late{color:#C24040;background:#FBEDED}
+  .chip.soon{color:#5B6472;background:#F0EDE3}
+  .sep{height:1px;background:#F0EDE3}
+  .careEmpty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 0 6px;text-align:center}
+  /* [CARE 02/12] כפתור פעולה אחד לכל שורה */
+  .care .cbt{height:36px;min-width:44px;border-radius:11px;padding:0 11px;font-size:12.5px;font-weight:800;border:0;cursor:pointer;font-family:inherit;white-space:nowrap;flex-shrink:0;display:inline-flex;align-items:center;gap:4px}
+  .care .cbt.ok{background:#157A43;color:#fff}
+  .care .cbt.bl{background:#2E6BD6;color:#fff}
+  .care .cbt.gd{background:#C29435;color:#231700}
+  .care .row{cursor:pointer}
+  .care .more{text-align:center;font-size:13px;font-weight:700;color:#2E6BD6;cursor:pointer;padding:4px 0}
+  .care .cx{width:30px;height:36px;border:0;background:none;cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;margin-inline-start:-4px}
+  .careSec{font-size:13px;font-weight:800;color:#7A5E1C;padding:12px 2px 4px}
+  .careSec.red{color:#C24040}
+  .care .careSec:first-child{padding-top:2px}
+  .careEmpty .ic{width:56px;height:56px;border-radius:50%;background:#F6EEDB;display:flex;align-items:center;justify-content:center}
+  .careEmpty .t{font-size:13.5px;font-weight:700}
+  .careEmpty .s{font-size:12px;color:#6B7280}
+  .care .cx{width:30px;height:36px;border:0;background:none;cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;margin-inline-start:-4px}
+  .care .sep{height:1px;background:#F0EDE3;margin:6px 0}
+  .careSec{font-size:13px;font-weight:800;color:#7A5E1C;padding:12px 2px 4px}
+  .careSec.red{color:#C24040}
+  .care .careSec:first-child{padding-top:2px}
+  nav{position:fixed;bottom:0;left:0;right:0;z-index:40;background:#fff;border-top:1px solid #E9E4D8;padding:10px 6px calc(env(safe-area-inset-bottom,0px) + 12px);
+      display:flex;justify-content:space-around;align-items:flex-end}
+  nav .it{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:52px;font-size:12px;
+      font-weight:600;color:#6E7683;cursor:pointer;position:relative}
+  nav .home{width:44px;height:44px;margin-top:-18px;border-radius:15px;background:#1E3A5F;
+      box-shadow:0 6px 14px rgba(30,58,95,.3);display:flex;align-items:center;justify-content:center}
+  nav .badge{position:absolute;top:-13px;z-index:2;background:#C29435;color:#231700;font-size:12px;font-weight:800;
+      padding:1px 8px;border-radius:999px;display:none}
+  #toast{position:fixed;bottom:110px;left:50%;transform:translateX(-50%);background:#1E3A5F;color:#fff;
+      font-size:13px;font-weight:600;padding:10px 18px;border-radius:12px;opacity:0;transition:opacity .25s;
+      pointer-events:none;z-index:100;white-space:nowrap}
+</style></head><body>
+
+  <header>
+    <div class="bk" onclick="history.length > 1 ? history.back() : location.href='/v2/home'" aria-label="חזרה">
+      <svg width="16" height="16" viewBox="0 0 16 16"><path d="M6 3l5 5-5 5" fill="none" stroke="#1E3A5F" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <img class="lg" src="/assets/logo" alt="" onerror="this.style.display='none'">
+    <div class="av" id="avatarTx"></div>
+  </header>
+
+  <main>
+    <div class="hd2">
+      <div class="ic"><svg width="18" height="18" viewBox="0 0 16 16"><path d="M8 2.5l5.5 10h-11z" fill="none" stroke="#7A5E1C" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6.5v3M8 11.2v.1" stroke="#7A5E1C" stroke-width="1.6" stroke-linecap="round"/></svg></div>
+      <div><h1 id="careHd">דורש טיפול</h1><div class="sub">רק מה ששלך · הדחוף למעלה</div></div>
+    </div>
+    <div class="care">
+      <div id="careList"><div class="careEmpty" style="padding:6px 0"><div class="s">מתעדכן…</div></div></div>
+    </div>
+  </main>
+
+  <nav>
+    <div class="it" onclick="location.href='/v2/calls'"><svg width="21" height="21" viewBox="0 0 22 22"><path d="M5 3.5C4 4.5 3.5 6 4 7.5c1.2 4 5.5 8.5 9.5 10 1.5.6 3 .1 4-1l-2.6-2.9-2.2 1c-1.8-1-3.8-3-4.8-4.8l1-2.2z" fill="none" stroke="#6E7683" stroke-width="1.8" stroke-linejoin="round"/></svg>שיחות</div>
+    <div class="it" onclick="location.href='/v2/buyers'"><svg width="21" height="21" viewBox="0 0 22 22"><circle cx="11" cy="7.5" r="3.5" fill="none" stroke="#6E7683" stroke-width="1.8"/><path d="M4.5 19c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5" fill="none" stroke="#6E7683" stroke-width="1.8" stroke-linecap="round"/></svg>קונים</div>
+    <div class="it" onclick="location.href='/v2/home'"><svg width="21" height="21" viewBox="0 0 22 22"><path d="M3 10.5L11 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H4a1 1 0 0 1-1-1z" fill="none" stroke="#6E7683" stroke-width="1.8" stroke-linejoin="round"/></svg>בית</div>
+    <div class="it" onclick="location.href='/v2/sigs'"><svg width="21" height="21" viewBox="0 0 22 22"><path d="M14 3l4 4L8 17l-4.8 1L4 13z" fill="none" stroke="#6E7683" stroke-width="1.8" stroke-linejoin="round"/></svg>חתימות</div>
+    <div class="it" onclick="location.href='/v2/newborn'"><svg width="24" height="21" viewBox="0 0 118 106"><path d="M58 8L20 44l14 54h48l14-54z" fill="#E4C56B"/><path d="M58 8L20 44h38z" fill="#C29435"/><path d="M58 8l38 36H58z" fill="#EED9A0"/><path d="M58 44L34 98h24z" fill="#D8AC4E"/><path d="M20 44l-14 8 14 6z" fill="#1E3A5F"/><circle cx="40" cy="34" r="4.2" fill="#1E3A5F"/></svg>נכס נולד</div>
+    <div class="it dk" onclick="location.href='/v2/deals'"><svg width="21" height="21" viewBox="0 0 16 16"><rect x="2" y="1.5" width="12" height="13" rx="2.5" fill="none" stroke="#6E7683" stroke-width="1.5"/><path d="M5.5 5.5h5M5.5 8.5h5M5.5 11.5h3" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round"/></svg>תהליכים ועסקאות</div>
+    <div class="it dk" onclick="location.href='/v2/meets'"><svg width="21" height="21" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="#6E7683" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round"/></svg>יומן ופולו-אפ</div>
+    <div class="it dk" onclick="location.href='/v2/props?tab=office'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M2 8L8 3l6 5v5a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H2.8A.8.8 0 0 1 2 13z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסי המשרד</div>
+    <div class="it dk" onclick="location.href='/v2/props?mine=1'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M8 1.800l1.900 3.900 4.300.600-3.100 3 .700 4.300L8 11.600l-3.800 2 .700-4.300-3.100-3 4.300-.600z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסים שלי</div>
+  </nav>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+var TOK = null;
+try{ TOK = localStorage.getItem('fbTok'); }catch(e){}
+if (!TOK) location.replace('/v2');
+function GET(u){ return fetch(u, {headers:{'X-Auth-Token': TOK}}).then(function(r){ return r.json(); }); }
+function POST(u, d){
+  return fetch(u, {method:'POST', headers:{'X-Auth-Token': TOK, 'Content-Type':'application/json'},
+    body: JSON.stringify(d)}).then(function(r){ return r.json(); });
+}
+function el(id){ return document.getElementById(id); }
+function esc(s){
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+  });
+}
+function toast(msg){
+  var t = el('toast'); t.textContent = msg; t.style.opacity = '1';
+  clearTimeout(t._h); t._h = setTimeout(function(){ t.style.opacity = '0'; }, 1800);
+}
+
+function parseDMY(s){
+  // 20/10: פגישות שמורות 'YYYY-MM-DDTHH:MM' — בלי זה כל הפגישות נחשבו 'בלי תאריך' (צ'יפ ריק, סדר שרירותי ב'דורש טיפול')
+  var iso = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(s || '').trim());
+  if (iso) return new Date(+iso[1], +iso[2] - 1, +iso[3]);
+  var m = /(\d{1,2})[\/.](\d{1,2})[\/.](\d{2,4})/.exec(String(s || ''));
+  if (!m) return null;
+  var y = +m[3]; if (y < 100) y += 2000;
+  return new Date(y, +m[2] - 1, +m[1]);
+}
+function dayDiff(d){
+  var t = new Date(); t.setHours(0,0,0,0);
+  var x = new Date(d); x.setHours(0,0,0,0);
+  return Math.round((x - t) / 86400000);
+}
+
+var M = {}, CARE_PAGE = true;
+/*CARE_KIT*/
+(function(){
+  try{ var c = JSON.parse(localStorage.getItem('v2c:care') || 'null'); if (c){ M.care = c; careRender(); } }catch(e){}
+  GET('/api/auth/whoami').then(function(j){
+    if (!j.ok){ location.replace('/v2'); return; }
+    el('avatarTx').textContent = j.name ? j.name.trim()[0] : '';
+  }).catch(function(){});
+  GET('/v2/api/sign/drafts').then(function(j){ M.drafts = (j && j.drafts) || []; }).catch(function(){});
+  fetch('/v2/api/office').then(function(r){ return r.json(); }).then(function(o){
+    M.office = o.name || ''; document.title = 'דורש טיפול · ' + (o.name || '');
+  }).catch(function(){});
+  GET('/v2/api/home/care').then(function(j){
+    if (!j || !j.ok){ if (j && j.auth === false) location.replace('/v2'); return; }
+    M.care = j.items || [];
+    try{ localStorage.setItem('v2c:care', JSON.stringify(M.care)); }catch(e){}
+    careRender();
+  }).catch(function(){ if (M.care === undefined){ M.care = []; careRender(); toast('שגיאה בטעינה — נסה שוב'); } });
+})();
+</script></body></html>"""
+
+
 V2_MEETS_HTML = r"""<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>פגישות ופולו-אפ</title>
@@ -18540,7 +18741,8 @@ def register(app, G):
             _ck = _contest.V2_CONTEST_KIT
         except Exception as e:
             if log: log.warning(f"contest kit unavailable: {e}")
-        return _page(V2_HOME_HTML.replace("<!--GOALS_KIT-->", V2_GOALS_KIT, 1).replace("<!--CONTEST_KIT-->", _ck, 1))
+        return _page(V2_HOME_HTML.replace("<!--GOALS_KIT-->", V2_GOALS_KIT, 1).replace("<!--CONTEST_KIT-->", _ck, 1)
+                     .replace("/*CARE_KIT*/", V2_CARE_KIT, 1))
 
     @app.route("/v2/onboard", methods=["GET"])
     def v2_onboard():
@@ -18631,6 +18833,10 @@ def register(app, G):
     @app.route("/v2/meets", methods=["GET"])
     def v2_meets():
         return _page(V2_MEETS_HTML)
+
+    @app.route("/v2/care", methods=["GET"])
+    def v2_care_page():   # [CARE-PAGE 02/12 אייל: 'דף לדורש טיפול כשלוחצים על הכל']
+        return _page(V2_CARE_HTML.replace("/*CARE_KIT*/", V2_CARE_KIT, 1))
 
     @app.route("/v2/kits", methods=["GET"])
     def v2_kits():
@@ -19585,14 +19791,64 @@ def register(app, G):
                         items.append(dict(base, kind="newmatch", n=nm[p["id"]]))
         except Exception as e:
             if log: log.warning(f"home care bpage: {e}")
+        try:   # [CARE-REM 02/12 אייל] תזכורות מטאב ה-AI ב-CRM: לקוח עבר של המשרד / קונה שלי — מפרסם נכס
+            now = time.time()
+            cn = G.get("_canon_agent_name") or (lambda n: n)
+            for r in (G["_crm_ai_rows"]() or []):
+                typ = r.get("type")
+                kind = "pastsell" if typ == "לקוח עבר מפרסם נכס" else ("bsell" if typ == "קונה שמפרסם נכס" else "")
+                if not kind:
+                    continue
+                ag = r.get("agent", "")
+                if ck(ag) not in keys and ck(cn(ag)) not in keys:
+                    continue
+                st = str(r.get("status") or "")
+                if kind == "bsell" and ("ירדה" in st or "סגר" in st):
+                    continue
+                ep = float(r.get("date") or 0)
+                if not ep or now - ep > 30 * 86400:   # רק מודעות מ-30 הימים האחרונים
+                    continue
+                items.append({"kind": kind, "key": str(r.get("key") or ""), "name": r.get("name", ""),
+                              "phone": r.get("phone", ""), "what": r.get("what", ""), "past": r.get("past", ""),
+                              "link": r.get("link", ""), "date": ep})
+        except Exception as e:
+            if log: log.warning(f"home care reminders: {e}")
         try:   # טיוטות החתמה שלי
-            for di, d in enumerate(_load_config().get("v2_sign_drafts") or []):
+            cfg = _load_config()
+            for di, d in enumerate(cfg.get("v2_sign_drafts") or []):
                 if d.get("phone") == me9:
                     items.append({"kind": "draft", "id": d.get("id"), "client": d.get("client", ""),
                                   "addr": d.get("addr", ""), "dkind": d.get("kind", "")})
+            hid = ((cfg.get("v2_care_hidden") or {}).get(me9) or {}) if me9 else {}
+            if hid:
+                items = [i for i in items if not (i.get("key") and i["key"] in hid)]
         except Exception as e:
             if log: log.warning(f"home care drafts: {e}")
         return jsonify({"ok": True, "items": items, "me": real})
+
+    @app.route("/v2/api/home/care/hide", methods=["POST"])
+    def v2_api_home_care_hide():
+        """[CARE-REM 02/12] תזכורת שהסוכן טיפל בה — לא תחזור אליו (נשמר 60 יום)."""
+        s = _web_auth()
+        if not s:
+            return jsonify({"ok": False, "auth": False}), 401
+        me9 = G["_last9"](s.get("phone", ""))
+        key = str((request.get_json(silent=True) or {}).get("key") or "").strip()[:300]
+        if not me9 or not key:
+            return jsonify({"ok": False, "reason": "bad"}), 400
+        now = time.time()
+
+        def _mut(cfg):
+            allh = cfg.setdefault("v2_care_hidden", {})
+            mine = {k: v for k, v in (allh.get(me9) or {}).items() if now - float(v or 0) < 60 * 86400}
+            mine[key] = now
+            allh[me9] = mine
+        try:
+            G["_config_mutate"](_mut)
+        except Exception as e:
+            if log: log.warning(f"home care hide: {e}")
+            return jsonify({"ok": False}), 500
+        return jsonify({"ok": True})
 
     # [BP-ADD 15/11] (אייל: "כפתור להוסיף נכס לדף קונה מתוך החיפוש — בנכס נולד, במשרד ובשת"פ;
     # כל סוכן רק לקונה שלו שיש לו דף קונה"). הוספה שקטה: בלי וואטסאפ אוטומטי, בלי לשנות את
