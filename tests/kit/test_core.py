@@ -136,3 +136,15 @@ def test_sent_blockers_three():
     assert K.sent_blockers(S[:3]) == S[:3]         # תיק חדש אחרי 3 — חסום
     assert K.sent_blockers([], None) == []
     assert K.agents_of(S[:3]) == "דנה, רון"
+
+
+def test_owner_message_assistant():
+    """[01/12] מתאמת שולחת בשם הסוכן — 'העוזרת האישית של'."""
+    s = {"owner_first": "משה", "agent": {"name": "עוז דנילוב"}, "office": {"office": "רימקס פמילי"},
+         "street": "הנוטר 12", "meet_at": "2026-12-02T17:00"}
+    t = K.owner_message(s, sender="נוי רבן")
+    assert t == ("היי משה, אני נוי רבן, העוזרת האישית של עוז דנילוב מרימקס פמילי. "
+                 "מצרפת לך הכנה לפגישה שלכם ביום ד׳ 02/12 בשעה 17:00 — תיק אישי על הנכס שלך בהנוטר 12."), t
+    s.pop("meet_at")
+    assert K.owner_message(s, sender="נוי רבן").endswith("מצרפת לך הכנה לפגישה — תיק אישי על הנכס שלך בהנוטר 12.")
+    assert K.owner_message(s).startswith("שלום משה, כאן עוז דנילוב")   # בלי שולח — כמו קודם

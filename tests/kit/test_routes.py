@@ -437,7 +437,28 @@ def test_taken():
         ck(c.post("/v2/api/kit/create", json=dict(MT, phone="0527776665")).json["ok"], "other owner")
 
 
+def test_coord_sends_for_agent():
+    """[01/12] מתאמת פותחת תיק לסוכן מהצוות — רואה אותו ב'שלי' ושולחת בשמה כעוזרת האישית."""
+    with patched():
+        CO = {"name": "מנהל", "role": "admin", "drole": "manager", "phone": "503333333"}   # מתאמת רשומה כמנהלת
+        SESS["t"] = CO
+        MT = {"source": "manual", "owner": "שרה לוי", "phone": "0527771111", "street": "הגפן 9", "city": "קרית ים",
+              "rooms": "4", "price": "1700000", "agent": "רון לוי"}
+        k = sb.kit_get(c.post("/v2/api/kit/create", json=MT).json["id"])
+        ck(k and k["agent_name"] == "רון לוי" and k["created_by_phone"] == "503333333", k)
+        sb.kit_update(k["id"], {"status": "approved"})
+        m = next((x for x in c.get("/v2/api/kit/mine").json["kits"] if x["id"] == k["id"]), None)
+        ck(m and m["agent"] == "רון לוי", m)
+        ck(m["text"].startswith("היי שרה, אני נוי רבן, העוזרת האישית של רון לוי מרימקס פמילי. מצרפת לך הכנה לפגישה"), m["text"])
+        ck(c.post("/v2/api/kit/sent", json={"id": k["id"]}).json["ok"], "coord sent")
+        # הסוכן עצמו — הנוסח הרגיל
+        SESS["t"] = {"name": "רון לוי", "role": "agent", "drole": "agent", "phone": "502222222"}
+        sb.kit_update(k["id"], {"status": "approved", "sent_at": None})
+        m2 = next((x for x in c.get("/v2/api/kit/mine").json["kits"] if x["id"] == k["id"]), None)
+        ck(m2 and m2["text"].startswith("שלום שרה, כאן רון לוי") and "agent" not in m2, m2)
+
+
 if __name__ == "__main__":
-    for _f in (test_binding, test_unauth, test_create_nb, test_manual_and_agent_choice, test_meet, test_mine, test_resend, test_sent, test_settings, test_review_fixes, test_meet_generic_agent, test_taken):
+    for _f in (test_binding, test_unauth, test_create_nb, test_manual_and_agent_choice, test_meet, test_mine, test_resend, test_sent, test_settings, test_review_fixes, test_meet_generic_agent, test_taken, test_coord_sends_for_agent):
         _f()
     print("OK", n)

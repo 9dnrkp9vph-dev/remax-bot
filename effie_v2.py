@@ -12173,7 +12173,7 @@ function kitCard(k, i){
   try{ var d = new Date(k.created_at); if (!isNaN(d)) created = 'הוכן ' + kitPad(d.getDate()) + '/' + kitPad(d.getMonth() + 1); }catch(e){}
   return '<div class="kc" id="kit-' + esc(k.id) + '">' +
     '<div class="top"><div style="min-width:0"><div class="tt">' + esc([k.owner, place].filter(Boolean).join(' · ')) + '</div>' +
-    '<div class="sb">' + esc([SCOPE === 'all' ? k.agent : '', created].filter(Boolean).join(' · ')) + '</div></div>' +
+    '<div class="sb">' + esc([k.agent ? 'לסוכן: ' + k.agent : '', created].filter(Boolean).join(' · ')) + '</div></div>' +
     kitStatusChip(k) + '</div>' +
     (showViews ? '<div class="vw"><svg width="14" height="14" viewBox="0 0 16 16"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" fill="none" stroke="#5B6472" stroke-width="1.4"/><circle cx="8" cy="8" r="2" fill="none" stroke="#5B6472" stroke-width="1.4"/></svg>' +
       esc(kitViews(k.views)) + '</div>' : '') +
@@ -12326,6 +12326,10 @@ function kitManualGo(){
     ME = j;
     el('avatarTx').textContent = j.name ? j.name.trim()[0] : '';
     if (j.dev || j.drole === 'manager' || j.drole === 'developer') el('scope').style.display = 'flex';
+    else if (j.role === 'coordinator' || j.drole === 'coordinator'){   // [01/12] מתאמת — 'שלי' + התיקים של הצוות שלה
+      el('scope').style.display = 'flex';
+      var sa = document.querySelector('#scope [data-s="all"]'); if (sa) sa.textContent = 'הצוות שלי';
+    }
     PICK = j.role === 'admin' || j.role === 'coordinator';
     if (PICK) GET('/api/my/agents').then(function(d){
       AGENTS = ((d && d.agents) || []).map(function(a){ return a.name; }).filter(function(a){ return a && a !== j.name; });

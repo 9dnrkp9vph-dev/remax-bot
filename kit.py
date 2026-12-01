@@ -266,6 +266,15 @@ def register(app, G):
             rec = {}
         return {norm(x) for x in (rec.get("names") or set()) if norm(x)}
 
+    def is_coord(s):
+        """[01/12] מתאמת — לפי התפקיד או לפי רשימת המתאמות (חלקן רשומות כמנהלות)."""
+        if s.get("role") == "coordinator" or s.get("drole") == "coordinator":
+            return True
+        try:
+            return G["_last9"](s.get("phone", "")) in (G["_coordinators_all"]() or {})
+        except Exception:
+            return False
+
     def may_pick(s, name):
         """מנהל/בעל המשרד — כל סוכן; מתאמת — רק סוכן מהצוות שלה; סוכן — אף אחד."""
         if is_admin(s):
@@ -562,10 +571,14 @@ def register(app, G):
         allp = wide and (is_admin(s) or team is not None)
         me9 = kc.phone9(s.get("phone"))
         try:
-            rows = sb().kit_list(None if allp else me9) or []
+            rows = sb().kit_list(None) or []
         except Exception as e:
             log.warning("kit_list failed: %s", e)
             rows = []
+        if not allp:   # [01/12] 'שלי' = התיקים שלי + תיקים שפתחתי לסוכן אחר (מתאמת)
+            rows = [r for r in rows if me9 and me9 in (kc.phone9(r.get("agent_phone")), kc.phone9(r.get("created_by_phone")))]
+        coord = is_coord(s)
+        sender = real_name(s) if coord else ""
         if team is not None:   # מתאמת — הצוות שלה והתיקים שלה, לא כל המשרד
             rows = [r for r in rows if kc.phone9(r.get("agent_phone")) == me9 or norm(r.get("agent_name")) in team]
         now, base, out, tk = _t.time(), _base(), [], {}
@@ -592,7 +605,7 @@ def register(app, G):
                     it["cma_q"] = cma_query(src_from_rec(r))
                 except Exception:
                     pass
-            if allp:
+            if allp or kc.phone9(r.get("agent_phone")) != me9:
                 it["agent"] = r.get("agent_name") or ""
             preparing = bool(snap.get("_building") or snap.get("_cma_wait"))
             if preparing:
@@ -601,7 +614,7 @@ def register(app, G):
                 it["pick_url"] = "/v2/cma?kit=" + str(r.get("id") or "")
             if st in _SHOW_LINK and r.get("view_token"):
                 url = base + "/k/" + r["view_token"]
-                it.update(wa=kc.wa972(r.get("owner_phone")), url=url, text=kc.owner_message(snap) + "\n" + url)
+                it.update(wa=kc.wa972(r.get("owner_phone")), url=url, text=kc.owner_message(snap, sender if (coord and kc.phone9(r.get("agent_phone")) != me9) else None) + "\n" + url)
             out.append(it)
         return jsonify({"ok": True, "kits": out})
 

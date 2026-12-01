@@ -95,25 +95,30 @@ def agents_of(rows):
     return ", ".join(out)
 
 
-def owner_message(snap):
+def owner_message(snap, sender=None):
+    """sender = מתאמת ששולחת בשם הסוכן (01/12) — 'אני X, העוזרת האישית של <סוכן>'."""
     s = snap or {}
     ag, of = s.get("agent"), s.get("office")
     ag = (ag.get("name") or "") if isinstance(ag, dict) else (ag or "")   # בצילום האמיתי — agent_block / office_numbers
     of = (of.get("office") or "") if isinstance(of, dict) else (of or "")
-    head = "שלום %s, כאן %s מ%s." % (s.get("owner_first") or "", ag, of)
-    meet = ""
+    when = ""
     m = str(s.get("meet_at") or "").strip()
     if m:
         try:
             d = _dt.datetime.fromisoformat(m)
-            meet = " לקראת הפגישה שלנו ביום %s %s" % (_DAYS[d.weekday()], d.strftime("%d/%m"))
+            when = " ביום %s %s" % (_DAYS[d.weekday()], d.strftime("%d/%m"))
             if "T" in m or " " in m:   # שעה רק כשנקבעה
-                meet += " בשעה %s" % d.strftime("%H:%M")
+                when += " בשעה %s" % d.strftime("%H:%M")
         except Exception:
-            meet = ""
-    body = "הכנתי לך תיק אישי על הנכס שלך ב%s." % (s.get("street") or "")
-    if meet:
-        return "%s%s %s אשמח שתעיף מבט לפני שנפגש." % (head, meet, body)
+            when = ""
+    street = s.get("street") or ""
+    if sender:
+        return "היי %s, אני %s, העוזרת האישית של %s מ%s. מצרפת לך הכנה לפגישה%s — תיק אישי על הנכס שלך ב%s." % (
+            s.get("owner_first") or "", sender, ag, of, (" שלכם" + when) if when else "", street)
+    head = "שלום %s, כאן %s מ%s." % (s.get("owner_first") or "", ag, of)
+    body = "הכנתי לך תיק אישי על הנכס שלך ב%s." % street
+    if when:
+        return "%s לקראת הפגישה שלנו%s %s אשמח שתעיף מבט לפני שנפגש." % (head, when, body)
     return "%s %s אשמח שתעיף מבט לפני שנפגש." % (head, body)
 
 
