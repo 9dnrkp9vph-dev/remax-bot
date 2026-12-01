@@ -2346,6 +2346,15 @@ def get_signings(frm="01/01/2020", to="31/12/2099"):
         allsig = _sign_edits_apply(allsig, _load_config().get("v2_sign_edits") or {})
     except Exception as _se:
         log.warning(f"sign edits overlay: {_se}")
+    try:   # 02/12: מסמך שנחתם ב-sign_docs → השורה 'נחתם' גם אם עדכון השורה לא הגיע
+        _sdt = _cache_get("signdoc_times", 60)
+        if _sdt is None:
+            _sdt = (_sbdb.signdoc_times() if (_sbdb and _sbdb.enabled()) else {})
+            _cache_put("signdoc_times", _sdt)
+        allsig = _sign_mark_signed(allsig, _sdt,
+                                   (os.environ.get("APP_BASE_URL") or "https://remax-bot.onrender.com").rstrip("/"))
+    except Exception as _se2:
+        log.warning(f"sign signed-from-docs: {_se2}")
     # דדופ יציב אחד (13/08) במקום שתי השכבות הישנות: המפתח הישן של המיזוג
     # (סוכן+לקוח+יום+תווית, בלי כתובת) בלע נכס שני של אותו לקוח באותו יום,
     # וההשוואה המדויקת פספסה את אותה החתמה משני מקורות בהבדלי פורמט ("2 נכסים").
@@ -7290,6 +7299,21 @@ def _sign_edits_apply(rows, edits):
         if e:
             g = dict(g)
             g.update({k: v for k, v in e.items() if k in _SIGN_EDIT_FIELDS})
+        out.append(g)
+    return out
+
+def _sign_mark_signed(rows, signed, base):
+    """[02/12 אייל, צילום 'בר אוסתר': ממתין בכרטיס אבל הלקוח חתם ב-27/11] שורה בלי קישור חתום שהמסמך
+    שלה חתום ב-sign_docs → מקבלת את הקישור (= 'נחתם'). מכסה כשל עדכון השורה אחרי החתימה / סנכרון שהחזיר אותה."""
+    if not signed:
+        return rows
+    out = []
+    for g in rows:
+        if not re.search(r"https?://", str(g.get("commission_pct") or "")):
+            t = _sign_row_token(g)
+            if t and t in signed:
+                g = dict(g)
+                g["commission_pct"] = base + "/s/" + t
         out.append(g)
     return out
 

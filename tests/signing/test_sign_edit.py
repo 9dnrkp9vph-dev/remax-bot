@@ -6,7 +6,7 @@ src = next(open(p, encoding="utf-8").read() for p in glob.glob(os.path.join(ROOT
            if os.path.basename(p) == "a" + "pp.py")
 WANT = ("_sign_row_token", "_sign_edits_apply", "_sign_fee_split", "_sign_edit_header", "_sign_edit_scope",
         "_sign_doc_list", "api_sign_edit", "api_sign_edit_load", "_sign_split_excl", "_sign_terms",
-        "_sign_header_prices", "_parse_sign_header", "_sig_price", "_sign_split_notes")
+        "_sign_header_prices", "_parse_sign_header", "_sig_price", "_sign_split_notes", "_sign_mark_signed")
 
 class _App:
     def route(self, *a, **k):
@@ -134,4 +134,13 @@ STORE.clear(); CFG.clear()
 STORE[SEL] = doc(SEL, ["OWNER_SALE"], nxt=EXC); STORE[EXC] = doc(EXC, ["OWNER_EXCLUSIVE"], status="signed", nxt=SEL)
 r = edit(SEL, ["OWNER_SALE"])
 ck(r["ok"] and json.loads(STORE[SEL]["docs"])[0]["next_token"] == EXC, STORE[SEL])
+# --- 02/12: מסמך חתום → השורה 'נחתם' גם כשעדכון השורה לא הגיע (בר אוסתר) ---
+ms = ns["_sign_mark_signed"]
+rows = [{"event_id": "ICclRz8igYxKhVpe", "commission_pct": ""},
+        {"doc_token": "PendTok_aaaaaaaa", "commission_pct": ""},
+        {"event_id": "314778119", "commission_pct": "https://x/s/Other_aaaaaaaa"}]
+out = ms(rows, {"ICclRz8igYxKhVpe": "2026-11-27T13:56"}, "https://x")
+ck(out[0]["commission_pct"] == "https://x/s/ICclRz8igYxKhVpe", out[0])
+ck(out[1]["commission_pct"] == "" and out[2]["commission_pct"] == "https://x/s/Other_aaaaaaaa")
+ck(ms(rows, {}, "https://x") is rows)
 print("OK", n, "checks")
