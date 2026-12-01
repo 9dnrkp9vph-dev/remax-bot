@@ -235,11 +235,11 @@ def bot_rows(deals, address, known, stored):
     return rows, st
 
 
-def yad2_rows(deals, known):
+def yad2_rows(deals, known, since=None):
     """[13/11] 'נכסים שנמכרו באזור' מדף מודעה ביד2 (gw.yad2.co.il/latest-deals-completed, כמו שהגיע מהסורק)
     → (שורות ל-market_upsert, סטטיסטיקה). השכונה — כמו שיד2 כותב; בלי שכונה — העיר."""
-    empty = {"n": 0, "dups": 0, "bad": 0, "min_date": None, "max_date": None, "streets": 0}
-    groups = {}
+    empty = {"n": 0, "dups": 0, "bad": 0, "min_date": None, "max_date": None, "streets": 0, "old": 0}
+    groups, old = {}, 0
     for d in deals or []:
         if not isinstance(d, dict):
             continue
@@ -247,6 +247,9 @@ def yad2_rows(deals, known):
         tx = lambda k: _norm((a.get(k) or {}).get("text") if isinstance(a.get(k), dict) else a.get(k))
         st, city, hn = tx("street"), tx("city"), a.get("houseNumber")
         if not st or not d.get("price") or not d.get("saleDate"):
+            continue
+        if since and (_date(d.get("saleDate")) or "") < since:   # [01/12] 200 למודעה (סורק v16.0) — גם עסקאות מ-2015
+            old += 1
             continue
         fl = d.get("floor")
         nbn = tx("neighborhood")
@@ -273,6 +276,7 @@ def yad2_rows(deals, known):
             if st.get(k):
                 tot[k] = f(tot[k], st[k]) if tot[k] else st[k]
     tot["streets"] = len({x["street"] for x in rows if x.get("street")})
+    tot["old"] = old
     return rows, tot
 
 
@@ -728,7 +732,9 @@ def ingest_yad2(G, deals):
         dh = G["_deal_history_linked"]() or []
     except Exception:
         dh = []
-    rows, st = yad2_rows(deals, _known_streets(G, dh))
+    today = _today_il()   # אותו חלון של market_all ב-_inputs: YEARS+1 שנים אחורה
+    since = today.replace(year=today.year - YEARS - 1, day=min(today.day, 28)).isoformat()
+    rows, st = yad2_rows(deals, _known_streets(G, dh), since=since)
     if rows:
         sb.market_upsert(rows)
         clear_cache(G)

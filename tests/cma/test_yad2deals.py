@@ -46,8 +46,9 @@ def test_route_key_and_save():
     try:
         assert c.post("/v2/api/cma/yad2_deals", json={"deals": Y}).status_code == 403
         r = c.post("/v2/api/cma/yad2_deals", json={"deals": Y, "token": "abc"}, headers={"X-CMA-Key": "k1"})
-        assert r.status_code == 200 and r.get_json()["n"] == 2
-        assert len(saved) == 2 and all(x["source"] == "yad2" for x in saved) and logs
+        # [01/12] עסקה מלפני 4 שנים (04/2022) לא נשמרת — החלון של ה-CMA
+        assert r.status_code == 200 and r.get_json()["n"] == 1
+        assert len(saved) == 1 and all(x["source"] == "yad2" for x in saved) and logs
     finally:
         cma_bot._key = orig
 
@@ -66,3 +67,10 @@ def test_same_nb_name_other_city_not_mixed():
 def test_nb_gets_city_suffix():
     rows, _ = cma.yad2_rows(Y, set())
     assert {r["nb"] for r in rows} == {"נאות אפק, אפקה, קרית ביאליק", "משכנות האומנים, קרית מוצקין"}
+
+
+def test_old_deals_skipped():
+    """[01/12] סורק v16.0 — 200 עסקאות למודעה, גם ישנות (עד 2015): לא נשמרות מעבר לחלון של ה-CMA."""
+    rows, st = cma.yad2_rows(Y, set(), since="2023-01-01")
+    assert [r["street"] for r in rows] == ["שושנה דמארי"] and st["n"] == 1 and st["old"] == 1
+    assert cma.yad2_rows(Y, set())[1]["n"] == 2   # בלי since — כמו קודם
