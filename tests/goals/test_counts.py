@@ -194,6 +194,23 @@ def test_month_period():
     assert p["week"]["rows"][0]["counts"]["listings"] == 1      # השבוע לא השתנה
     ok()
 
+def test_prev_month_period():
+    """[01/12 אייל: 'אפשרות של חודש שעבר'] החודש הקודם כולו; יעד לפי כל ימי העבודה בו; בלי מגמה."""
+    day = datetime.date(2026, 10, 30)    # 'חודש שעבר' = ספטמבר 2026 (30 יום)
+    sigs = [{"agent": A, "address": "ויצמן 1", "type": "בלעדיות", "signed": True, "ts": "30/09/2026 09:00"},
+            {"agent": A, "address": "הרצל 5", "type": "בלעדיות", "signed": True, "ts": "02/10/2026 09:00"},
+            {"agent": A, "address": "סוקולוב 2", "type": "בלעדיות", "signed": True, "ts": "01/09/2026 09:00"}]
+    s = src(roster=[A], cfg={"v2_goals": {"office": {"meetings": 47, "listings": 31}}}, seen=[], sigs=sigs)
+    m = g.build_periods(s, day, canon)["prev_month"]
+    assert m["day"] == "2026-09-01" and m["to"] == "2026-09-30", m
+    sept = sum(g.workday_weight(datetime.date(2026, 9, i)) for i in range(1, 31))
+    assert m["workdays"] == sept, (m["workdays"], sept)
+    r = m["rows"][0]
+    assert r["counts"]["listings"] == 2, r["counts"]           # 01/09 + 30/09, בלי 02/10
+    assert r["targets"]["listings"] > 0 and r["targets"]["meetings"] > 0, r["targets"]
+    assert all(v is None for v in r["trend"].values()), r["trend"]
+    ok()
+
 for name, fn in list(globals().items()):
     if name.startswith("test_"):
         fn()

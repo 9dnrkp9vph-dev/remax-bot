@@ -3,7 +3,7 @@ import sys, os
 sys.path.insert(0, os.path.dirname(__file__))
 import _load
 from _load import ck
-ns = _load.load("crm_story_stats", "story_detail")
+ns = _load.load("crm_in_bound", "crm_bound_start", "crm_story_stats", "story_detail")
 F, D = ns["crm_story_stats"], ns["story_detail"]
 ck(D(3, 8) == "ראה 3/8" and D(0, 0) == "ראה 0/0" and D(99, 4) == "ראה 4/4", "detail clamps")
 NOW = 1_800_000_000.0

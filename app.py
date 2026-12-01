@@ -8756,6 +8756,11 @@ def _usage_periods(now):
         out[k] = rows
         # [22/10 אייל: 'סה"כ של כל המשתמשים'] — כל מי שהשתמש בתקופה
         tot[k] = {"users": len(rows), "min": sum(int(r.get("min") or 0) for r in rows)}
+    # [01/12 אייל: 'חודש שעבר'] החודש הקודם כולו (בתוך 60 ימי השמירה)
+    pm = max((month - _dtp.timedelta(days=1)).replace(day=1), keep)
+    rows = _usage_rows(pm, month, pings=pings) if pm < month else []
+    out["prev_month"] = rows
+    tot["prev_month"] = {"users": len(rows), "min": sum(int(r.get("min") or 0) for r in rows)}
     out["totals"] = tot
     out["year_from"] = year.date().isoformat()
     # [04/11 אייל: 'גרף לפי שימוש כללי במערכת לפי שבועות והיסטוריה של חודשיים אחורה'] — שבועות מיום ראשון,
@@ -12779,8 +12784,10 @@ def _rep_periods(day):
     """יומי / מתחילת השבוע (ראשון) / מתחילת החודש / מתחילת השנה — כולם עד היום המבוקש כולל."""
     import datetime as _dt
     wk = day - _dt.timedelta(days=(day.weekday() + 1) % 7)   # weekday: שני=0 … ראשון=6
-    return {"day": (day, day), "week": (wk, day), "month": (day.replace(day=1), day),
-            "year": (day.replace(month=1, day=1), day)}
+    m1 = day.replace(day=1)
+    pm_end = m1 - _dt.timedelta(days=1)                      # [01/12 אייל] 'חודש שעבר' — החודש הקודם כולו
+    return {"day": (day, day), "week": (wk, day), "month": (m1, day),
+            "year": (day.replace(month=1, day=1), day), "prev_month": (pm_end.replace(day=1), pm_end)}
 
 _REP_PERIOD_HE = (("day", "אתמול"), ("week", "השבוע"), ("month", "החודש"), ("year", "השנה"))
 

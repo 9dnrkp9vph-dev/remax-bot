@@ -14854,7 +14854,7 @@ table.ag tr.tot td{background:#FBF6E8;font-weight:700}table.ag tr.z td{color:#6B
 <div id="app"><div class="card ld">טוען… (בפעם הראשונה עד כחצי דקה)</div></div></div>
 <script>
 var P='month', D=null, CH={};
-var PL={day:'היום',week:'השבוע',month:'החודש',year:'השנה'};
+var PL={day:'היום',week:'השבוע',month:'החודש',prev_month:'חודש שעבר',year:'השנה'};
 var ST={ok:'תקין',warn:'איטי מהרגיל',bad:'תקלה',quiet:'שבת/חג',none:'אין נתון'};
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function ago(ts){if(ts&&typeof ts==='string'&&isNaN(+ts))ts=Date.parse(ts)/1000;if(!ts||!isFinite(ts))return '—';var m=Math.round((Date.now()/1000-ts)/60);if(m<1)return 'עכשיו';if(m<60)return 'לפני '+m+' דק׳';var h=Math.round(m/60);if(h<48)return 'לפני '+h+' שע׳';return 'לפני '+Math.round(h/24)+' ימים';}
@@ -14895,9 +14895,9 @@ function inboxCard(){var T=D.todo;if(!T)return '';
   col('',T.pending_n||0,'חתימות ממתינות',s,'<a href="/v2/crm/signatures?view=pending">לכל הממתינות</a>','אין חתימות תקועות')+
   col('',nb.n||0,'נכס נולד שאף סוכן לא פנה',l,'<a href="/v2/newborn">לנכס נולד</a>','פנו לכל המודעות החדשות')+
   (lk.length?col('',lk.length,'סימנו "מתאים" בדף קונה',lk,'','') :'')+'</div></section>';}
-function gTot(){var k={day:'today',week:'week',month:'month'}[P],G=k&&D.goals&&D.goals[k];return G&&G.total?G.total:null;}
+function gTot(){var k={day:'today',week:'week',month:'month',prev_month:'prev_month'}[P],G=k&&D.goals&&D.goals[k];return G&&G.total?G.total:null;}
 function gBar(c,t,lb){if(t==null||!t)return '';var p=Math.min(100,Math.round(c*100/t)),miss=t-c;
- return '<div class="gb"><i style="width:'+p+'%"></i></div><div class="gt">'+lb+' '+n(c)+' · יעד '+(P==='day'?'להיום':'עד היום')+' '+n(t)+(miss>0?' · חסרים '+n(miss):' · הושג')+'</div>';}
+ return '<div class="gb"><i style="width:'+p+'%"></i></div><div class="gt">'+lb+' '+n(c)+' · יעד '+(P==='day'?'להיום':P==='prev_month'?'לחודש':'עד היום')+' '+n(t)+(miss>0?' · חסרים '+n(miss):' · הושג')+'</div>';}
 function ledger(){var p=D.periods,ca=pv(p.calls),an=pv(p.calls_answered),ex=pv((p.signings_by_label||{})['בלעדיות']),gt=gTot(),gc=gt&&gt.counts||{},tg=gt&&gt.targets||{};
  var k=[['שיחות נכנסות',n(ca),ca?('<b>'+Math.round(an*100/ca)+'%</b> נענו'):'—',''],
   ['החתמות',n(pv(p.signings)),'מתוכן בלעדיות <b>'+n(ex)+'</b>',gt?gBar(gc.listings||0,tg.listings,'גיוס נכסים'):''],
@@ -14930,7 +14930,7 @@ function waKinds(){var wo=(D.wa_official||{})[P];if(!wo||!wo.kinds)return '';
  var ks=Object.keys(wo.kinds).sort(function(a,b){return wo.kinds[b]-wo.kinds[a];});
  if(!ks.length)return '';
  return '<div class="mut" style="margin-top:8px">לפי סוג · '+PL[P]+'</div><table>'+ks.map(function(k){return '<tr><td>'+esc(k)+'</td><td>'+n(wo.kinds[k])+'</td></tr>';}).join('')+'</table>';}
-var GP='today',GPL={today:'היום',yesterday:'אתמול',week:'השבוע',month:'החודש'},GKEYS=['listings','meetings','nb_wa','buyers','past_clients','reviews'];
+var GP='today',GPL={today:'היום',yesterday:'אתמול',week:'השבוע',month:'החודש',prev_month:'חודש שעבר'},GKEYS=['listings','meetings','nb_wa','buyers','past_clients','reviews'];
 var GDAYS=['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת'];
 function gNum(v){return v==null?'—':(+v).toLocaleString('he-IL');}
 function gCell(c,t){if(c==null)return '—';if(!t)return '<span class="gc full">'+gNum(c)+'/—</span>';var p=Math.min(100,Math.round(c*100/t));
@@ -14946,11 +14946,11 @@ function gRow(x,G,tot){var c=x.counts||{},t=x.targets||{},fu=c.followups,ina=!to
   '<td><b>'+(x.goals_n?gNum(x.met)+'/'+gNum(x.goals_n):'—')+'</b></td></tr>';}
 function goalsCard(){var A=D.goals;if(!A)return '';var G=A[GP]||{rows:[],total:{}},rows=G.rows||[];
  var seen=(A.today&&A.today.rows||[]).filter(function(r){return r.seen_today;}).length;
- var meta=GP==='month'?('1–'+(+G.to.split('-')[2])+' לחודש · '+gNum(G.workdays)+' ימי עבודה · היעד = לפי ימי העבודה שעברו בחודש'):GP==='week'?('א׳–'+GDAYS[new Date(G.to+'T12:00:00').getDay()]+' · '+gNum(G.workdays)+' ימי עבודה · היעד = היעד היומי × ימי העבודה (שישי חצי)')
+ var meta=GP==='prev_month'?(G.day.split('-').reverse().join('/')+'–'+G.to.split('-').reverse().join('/')+' · '+gNum(G.workdays)+' ימי עבודה · היעד = כל ימי העבודה בחודש'):GP==='month'?('1–'+(+G.to.split('-')[2])+' לחודש · '+gNum(G.workdays)+' ימי עבודה · היעד = לפי ימי העבודה שעברו בחודש'):GP==='week'?('א׳–'+GDAYS[new Date(G.to+'T12:00:00').getDay()]+' · '+gNum(G.workdays)+' ימי עבודה · היעד = היעד היומי × ימי העבודה (שישי חצי)')
    :(GP==='today'?(seen===1?'סוכן אחד נכנס היום':gNum(seen)+' סוכנים נכנסו היום'):G.day.split('-').reverse().join('/'));
  return '<div class="card"><div class="gh"><h2>יעדי היום · '+GPL[GP]+' <span class="mut" style="font-size:13px;font-weight:400">'+esc(meta)+'</span></h2>'+
-  '<div class="seg gseg" id="gseg">'+['today','yesterday','week','month'].map(function(k){return '<button data-g="'+k+'" class="'+(k===GP?'on':'')+'">'+GPL[k]+'</button>';}).join('')+'</div></div>'+
-  '<div class="tw"><table class="ag"><tr><th>סוכן</th><th>גיוס נכסים · '+(GP==='month'?'החודש':'השבוע')+'</th><th>פגישות נכס נולד</th><th>פניות נכס נולד</th><th>קונים חדשים</th><th>דף קונה</th><th>לקוחות עבר</th><th>המלצות</th><th>פולו-אפ</th><th>שיחות פתוחות</th><th>עמידה</th></tr>'+
+  '<div class="seg gseg" id="gseg">'+['today','yesterday','week','month','prev_month'].map(function(k){return '<button data-g="'+k+'" class="'+(k===GP?'on':'')+'">'+GPL[k]+'</button>';}).join('')+'</div></div>'+
+  '<div class="tw"><table class="ag"><tr><th>סוכן</th><th>גיוס נכסים · '+(GP==='month'||GP==='prev_month'?'החודש':'השבוע')+'</th><th>פגישות נכס נולד</th><th>פניות נכס נולד</th><th>קונים חדשים</th><th>דף קונה</th><th>לקוחות עבר</th><th>המלצות</th><th>פולו-אפ</th><th>שיחות פתוחות</th><th>עמידה</th></tr>'+
   gRow(G.total||{},G,true)+(rows.map(function(x){return gRow(x,G,false);}).join('')||'<tr><td class="mut" colspan="11">אין סוכנים להצגה</td></tr>')+'</table></div>'+
   '<div class="mut">עמידה = כמה משישת היעדים הושלמו במלואם. גיוס נכסים = הסכמי בלעדיות שנחתמו מתחילת השבוע, מול יעד שבועי. יעד המשרד = היעד החודשי שנקבע, לתקופה, ומתחלק בין הסוכנים הפעילים — לפחות 10 דקות באפי ב-10 הימים האחרונים, בלי מנהלים ומתאמות'+(G.total&&G.total.agents!=null?' ('+gNum(G.total.agents)+')':'')+'; היעד של כל סוכן מעוגל למעלה. מי שלא פעיל מוצג רק אם נספר לו משהו, בלי יעד. הקונים כוללים את מי שנכנס אוטומטית מהחתמה. המגמה = סכום היעדים מול אותה תקופה לפני שבוע. "—" = הנתון לא זמין כרגע. שיחות פתוחות = מצב נוכחי.</div></div>';}
 function siteCt(){var c=D.site_contacts;if(!c||!c.periods)return '';var P4=['day','week','month','year'],L={day:'היום',week:'השבוע',month:'החודש',year:'השנה'};
@@ -14973,8 +14973,8 @@ function render(){
  var uT='הכי פעילים באפי · '+PL[P]+(P==='year'&&UB.year_from?' <span class="mut">(מ-'+UB.year_from.split('-').reverse().join('/')+' — הנתונים נשמרים 60 יום)</span>':'');
  document.getElementById('app').innerHTML=
   healthLine(D.health)+'<div class="health" id="hgrid">'+h+'</div>'+inboxCard()+
-  '<div class="hd"><h2>'+({day:'היום',week:'השבוע',month:'החודש',year:'השנה'})[P]+' במספרים</h2>'+
-  '<div class="seg" id="seg">'+['day','week','month','year'].map(function(k){return '<button data-p="'+k+'" class="'+(k===P?'on':'')+'">'+PL[k]+'</button>';}).join('')+'</div></div>'+
+  '<div class="hd"><h2>'+PL[P]+' במספרים</h2>'+
+  '<div class="seg" id="seg">'+['day','week','month','prev_month','year'].map(function(k){return '<button data-p="'+k+'" class="'+(k===P?'on':'')+'">'+PL[k]+'</button>';}).join('')+'</div></div>'+
   ledger()+'<div class="kpis sm">'+kpis()+'</div>'+goalsCard()+
   '<div class="ctl"><div class="card"><h2>באתר עכשיו <span class="mut" id="slN"></span></h2><div class="on-list" id="slList"><span class="mut">טוען…</span></div><div id="slStats"></div>'+siteCt()+
   '<h2 style="margin-top:14px">מחוברים לאפי עכשיו <span class="mut" id="onN"></span></h2><div class="on-list" id="onList"><span class="mut">טוען…</span></div></div>'+
@@ -15240,8 +15240,22 @@ def crm_period_bounds(now):
     from zoneinfo import ZoneInfo as _ZPB
     d = _dpb.datetime.fromtimestamp(now, _ZPB("Asia/Jerusalem")).replace(hour=0, minute=0, second=0, microsecond=0)
     week = d - _dpb.timedelta(days=(d.weekday() + 1) % 7)
-    return {"day": d.timestamp(), "week": week.timestamp(), "month": d.replace(day=1).timestamp(),
-            "year": d.replace(month=1, day=1).timestamp()}
+    m1 = d.replace(day=1)
+    pm = (m1 - _dpb.timedelta(days=1)).replace(day=1)
+    # [01/12 אייל: 'חודש שעבר'] תקופה סגורה (התחלה, סוף) — שאר התקופות פתוחות עד עכשיו
+    return {"day": d.timestamp(), "week": week.timestamp(), "month": m1.timestamp(),
+            "year": d.replace(month=1, day=1).timestamp(), "prev_month": (pm.timestamp(), m1.timestamp())}
+
+
+def crm_in_bound(ts, b):
+    """b = התחלה (עד עכשיו) או (התחלה, סוף) לתקופה סגורה."""
+    if isinstance(b, tuple):
+        return b[0] <= ts < b[1]
+    return ts >= b
+
+
+def crm_bound_start(b):
+    return b[0] if isinstance(b, tuple) else b
 
 
 _CRM_WA_OFFICIAL = "וואטסאפ רשמי — "
@@ -15263,7 +15277,7 @@ def crm_wa_official(act, bounds):
         k = parts[1] if len(parts) > 1 else ""
         kind = k if _re.fullmatch(r"[a-z0-9_]+", k) else ("מסמך" if k.startswith("מסמך") else "הודעה חופשית")
         for p, t0 in bounds.items():
-            if (a.get("ts") or 0) >= t0:
+            if crm_in_bound(a.get("ts") or 0, t0):
                 out[p][col] += 1
                 if col == "sent":
                     out[p]["kinds"][kind] = out[p]["kinds"].get(kind, 0) + 1
@@ -15304,7 +15318,7 @@ def crm_site_contacts(rows, bounds):
         else:
             continue
         for p, t0 in bounds.items():
-            if ts >= t0:
+            if crm_in_bound(ts, t0):
                 out[p][kind] += 1
         if kind in ("wa", "tel") and ts >= bounds.get("month", 0):
             parts = [x.strip() for x in str(a.get("detail") or "").split(" · ")] + ["", "", ""]
@@ -15329,7 +15343,7 @@ def crm_story_stats(act, bounds):
         seen, tot = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
         nm = str(a.get("name") or "").strip()
         for p, t0 in bounds.items():
-            if (a.get("ts") or 0) < t0:
+            if not crm_in_bound(a.get("ts") or 0, t0):
                 continue
             o, (taps, autos) = out[p], who[p]
             if kind == "לחיצה":
@@ -15367,7 +15381,7 @@ def crm_agent_table(calls, sigs, buyers, act, usage_by, bounds, h):
         if ts is None:
             return
         for p, t0 in bounds.items():
-            if ts >= t0:
+            if crm_in_bound(ts, t0):
                 r = row(p, nm)
                 if r is not None:
                     fn(r)
@@ -17273,7 +17287,7 @@ def crm_dashboard_data(src, now, quiet, today_iso):
     usage = [{"name": r.get("name", ""), "min": r.get("min", 0)} for r in (get("usage", t0, default=[]) or [])][:10]
     ub = get("usage_periods", default={}) or {}
     usage_by = {k: [{"name": r.get("name", ""), "min": r.get("min", 0)} for r in (ub.get(k) or [])]
-                for k in ("day", "week", "month", "year") if k in ub}   # [04/11 אייל] כל המשתמשים
+                for k in ("day", "week", "month", "prev_month", "year") if k in ub}   # [04/11 אייל] כל המשתמשים
     if usage_by:
         usage_by["year_from"] = ub.get("year_from", "")
         usage_by["totals"] = ub.get("totals") or {}
@@ -17284,14 +17298,15 @@ def crm_dashboard_data(src, now, quiet, today_iso):
     hp.setdefault("nb_key", lambda r: "")
     hp["ts"] = crm_ts
     bounds = crm_period_bounds(now)
-    aact = get("agent_act", bounds["year"], default=[]) or []
-    agents = crm_agent_table(calls, sigs, buyers, aact, {k: ub.get(k) for k in ("day", "week", "month", "year") if k in ub},
+    since = min(crm_bound_start(v) for v in bounds.values())   # [01/12] 'חודש שעבר' בינואר = השנה הקודמת
+    aact = get("agent_act", since, default=[]) or []
+    agents = crm_agent_table(calls, sigs, buyers, aact, {k: ub.get(k) for k in ("day", "week", "month", "prev_month", "year") if k in ub},
                              bounds, hp)
     todo = crm_todo(calls, get("sig_recs", sigs, default=[]) or [], aact, newborn, get("nb_contacts", default={}) or {}, now, hp)
     return {"ok": True, "built_at": now, "health": health, "periods": periods, "series": series, "ai": ai,
             "usage_today": usage, "usage_by": usage_by, "usage_weeks": ub.get("weeks") or [], "scans": scans, "wa": wa,
             "agents": {k: v[:40] for k, v in agents.items()}, "todo": todo, "wa_official": crm_wa_official(aact, bounds), "story": crm_story_stats(aact, bounds),
-            "site_contacts": crm_site_contacts(get("site_contacts", bounds["year"], default=[]) or [], bounds),
+            "site_contacts": crm_site_contacts(get("site_contacts", since, default=[]) or [], bounds),
             "listings": get("agent_listings", default=None), "searches": get("searches", default=None),
             "meetings_today": get("meetings_today", default=None),
             "goals": get("goals", default=None)}   # [GOALS 28/10] יעדי היום — היום / אתמול / השבוע

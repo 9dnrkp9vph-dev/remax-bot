@@ -640,6 +640,10 @@ def build_periods(src, today, canon):
                "yesterday": ([yday], workday_weight(yday), 1.0, _wk([yday]), False),
                "week": (week, workdays_elapsed(today), 1.0, _wk(week), False),
                "month": (month, sum(workday_weight(d) for d in month), len(month) / 7.0, pmonth, True)}
+    # [01/12 אייל: 'אני רוצה גם אפשרות של חודש שעבר'] החודש הקודם כולו; יעד = קצב × כל ימי העבודה בו.
+    # בלי מגמה — אין נתונים מהחודש שלפניו (הנתונים נשלפים מה-1 בחודש הקודם).
+    full_pm = [pms + _dt.timedelta(days=i) for i in range((pml - pms).days + 1)]
+    periods["prev_month"] = (full_pm, sum(workday_weight(d) for d in full_pm), len(full_pm) / 7.0, [], True)
 
     def _cnt(n, days, span):
         c = count_days(n, days, src, canon)
@@ -663,7 +667,7 @@ def build_periods(src, today, canon):
         total["met"], total["goals_n"] = _met(total["counts"], total["targets"])
         total["trend"] = _trend(total["counts"], rollup(prev_per, tg)["counts"])
         out[pk] = {"day": days[0].isoformat(), "to": days[-1].isoformat(), "rows": rows, "total": total,
-                   "workdays": _num(scale) if pk in ("week", "month") else None}
+                   "workdays": _num(scale) if pk in ("week", "month", "prev_month") else None}
     return out
 
 

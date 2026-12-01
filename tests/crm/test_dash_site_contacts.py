@@ -3,7 +3,7 @@ import sys, os
 sys.path.insert(0, os.path.dirname(__file__))
 import _load
 from _load import ck
-ns = _load.load("crm_site_contacts")
+ns = _load.load("crm_in_bound", "crm_bound_start", "crm_site_contacts")
 F = ns["crm_site_contacts"]
 NOW = 1_800_000_000.0
 b = {"day": NOW - 3600, "week": NOW - 3 * 86400, "month": NOW - 20 * 86400, "year": NOW - 200 * 86400}

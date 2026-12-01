@@ -4,7 +4,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 import _load
 from _load import ck
 from zoneinfo import ZoneInfo
-ns = _load.load("crm_agent_table", "crm_todo", "crm_period_bounds", "crm_ts", "inv_parse_dt", "bs_p9", "_CRM_NB_CONTACT", "_CRM_BPAGE_SEND")
+ns = _load.load("crm_in_bound", "crm_bound_start", "crm_agent_table", "crm_todo", "crm_period_bounds", "crm_ts", "inv_parse_dt", "bs_p9", "_CRM_NB_CONTACT", "_CRM_BPAGE_SEND")
 IL = ZoneInfo("Asia/Jerusalem")
 now = datetime.datetime(2026, 10, 20, 15, 0, tzinfo=IL).timestamp()           # שלישי
 B = ns["crm_period_bounds"](now)

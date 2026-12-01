@@ -51,7 +51,7 @@ src = {"nb": nb, "buyers": buyers, "bpages": [{"row": 1, "last_sent_at": dmy(WED
                                                  "reviews": 47, "listings": 31}
                                              for n in ("רון לוי", "דנה כהן", "מיכל בר")}}}}
 o = goals.build_periods(src, WED, canon)
-ck(set(o) == {"today", "yesterday", "week", "month"}, o.keys())
+ck(set(o) == {"today", "yesterday", "week", "month", "prev_month"}, o.keys())
 T = o["today"]
 ck(T["day"] == WED.isoformat(), T["day"])
 names = [r["name"] for r in T["rows"]]
@@ -95,7 +95,7 @@ ck(br["counts"]["past_clients"] is None and br["trend"]["past_clients"] is None 
 ck(goals.build_periods(dict(src, roster=RuntimeError("x")), WED, canon)["today"]["rows"] == [], "roster down → no rows")
 
 # ── crm_dashboard_data מעביר את מקור היעדים ────────────────────────────────────
-ns = _load.load("crm_dashboard_data", "_CRM_EFFIE_AI", "CRM_STREAMS", "crm_health", "_work_hours_between", "crm_daily_series", "crm_ts",
+ns = _load.load("crm_in_bound", "crm_bound_start", "crm_dashboard_data", "_CRM_EFFIE_AI", "CRM_STREAMS", "crm_health", "_work_hours_between", "crm_daily_series", "crm_ts",
                 "inv_parse_dt", "crm_nb_area_last", "crm_period_bounds", "crm_agent_table", "crm_todo", "bs_p9", "_CRM_NB_CONTACT",
                 "_CRM_BPAGE_SEND", "crm_wa_official", "crm_story_stats", "_CRM_WA_OFFICIAL", "_CRM_DASH_HTML", "crm_site_contacts")
 now = at(WED, 15)
