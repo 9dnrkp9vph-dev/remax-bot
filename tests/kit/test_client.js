@@ -126,7 +126,7 @@ ck(T.kitManualErr('db') === '', 'db → no field');
   const nbjs = scripts(NBKIT).join('\n');
   async function nb(reply){
     const P = [], Ts = [];
-    const f = new Function('POST', 'toast', 'nbKitRows', fn(nbjs, 'kitFromNb') + '\nreturn kitFromNb;')(
+    const f = new Function('POST', 'toast', 'nbKitRows', fn(nbjs, 'kitFromNb') + '\n' + fn(nbjs, 'kitNbGo') + '\nreturn kitFromNb;')(
       (u, d) => { P.push([u, d]); return Promise.resolve(reply); }, m => Ts.push(m), () => [{key: 'nbk1'}]);
     f(0); await new Promise(r => setTimeout(r, 5));
     return {P, Ts};
@@ -147,7 +147,7 @@ ck(T.kitManualErr('db') === '', 'db → no field');
   // בזמן שהבקשה בדרך — לחיצה נוספת לא שולחת שוב; אחרי התשובה אפשר שוב
   {
     const P = []; let res;
-    const f = new Function('POST', 'toast', 'nbKitRows', fn(nbjs, 'kitFromNb') + '\nreturn kitFromNb;')(
+    const f = new Function('POST', 'toast', 'nbKitRows', fn(nbjs, 'kitFromNb') + '\n' + fn(nbjs, 'kitNbGo') + '\nreturn kitFromNb;')(
       (u, d) => { P.push(u); return new Promise(x => { res = x; }); }, () => {}, () => [{key: 'k'}]);
     f(0); f(0);
     ck(P.length === 1, 'nb in-flight guard');
@@ -156,6 +156,20 @@ ck(T.kitManualErr('db') === '', 'db → no field');
     ck(P.length === 2, 'nb guard released');
   }
 
+  // [01/12] מנהל/מתאמת — חלון בחירת סוכן לפני התיק
+  {
+    const P = [], Sh = [];
+    const f = new Function('POST', 'toast', 'nbKitRows', 'openSheet', 'closeSheet', 'esc', 'agOpts', 'el',
+      'var AG_OPTS = ["רון לוי"], IS_COORD = true;\n' + fn(nbjs, 'kitFromNb') + '\n' + fn(nbjs, 'kitNbGo') + '\nreturn {kitFromNb, kitNbGo};')(
+      (u, d) => { P.push(d); return Promise.resolve({ok: true}); }, () => {}, () => [{key: 'nk', address: 'הנוטר 12'}],
+      h => Sh.push(h), () => {}, esc, () => '<option value="">עליי</option><option>רון לוי</option>', () => ({value: 'רון לוי'}));
+    f.kitFromNb(0);
+    ck(Sh.length === 1 && Sh[0].includes('לאיזה סוכן התיק?') && P.length === 0, 'picker opens, no POST yet');
+    f.kitNbGo(0, 'רון לוי'); await new Promise(x => setTimeout(x, 5));
+    ck(P.length === 1 && P[0].agent === 'רון לוי' && P[0].source === 'nb', 'POST with agent');
+    f.kitNbGo(0, '__more');
+    ck(P.length === 1, '__more not sent');
+  }
   // ── יומן: כפתור רק לפגישה שאינה ידנית, לפני המחיקה ───────────────────────
   const mjs = scripts(MEETS).join('\n');
   const row = new Function('esc', 'parseWhen', 'dayDiff', 'whoLine', 'LATE_SVG', 'CAL_SVG', 'FU_SVG',

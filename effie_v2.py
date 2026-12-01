@@ -6531,13 +6531,33 @@ function nbCard(r, i){
 // [KIT 09/11] תיק פרזנטציה לבעל הנכס — נשלח לאישור; הרשימה והשליחה במסך /v2/kits
 function kitFromNb(i){
   var r = nbKitRows()[i]; if (!r || kitFromNb._busy) return;   // עד שהשרת עונה — לא שולחים שוב
+  /* [01/12] מנהל/מתאמת — קודם בוחרים לאיזה סוכן התיק (כמו בקביעת פגישה) */
+  if (typeof AG_OPTS !== 'undefined' && AG_OPTS.length){
+    openSheet('<h3>תיק לפני פגישה</h3>' +
+      '<div style="font-size:12px;color:#6B7280">' + esc([r.address, r.city].filter(Boolean).join(', ')) + '</div>' +
+      '<div class="fld"><span>לאיזה סוכן התיק?</span><select id="kitAg" onchange="agOther(this)" style="width:100%;padding:12px 13px;' +
+      'border:1.5px solid #DCD6C8;border-radius:13px;font-size:16px;font-family:inherit;background:#fff;color:#1E3A5F">' +
+      agOpts(AG_OPTS, IS_COORD) + '</select></div>' +
+      '<button class="btn btn-pri" onclick="kitNbGo(' + i + ', (el(\'kitAg\') || {}).value || \'\')">הכן תיק</button>' +
+      '<button class="btn btn-sec" onclick="closeSheet()">ביטול</button>');
+    return;
+  }
+  kitNbGo(i, '');
+}
+function kitNbGo(i, agent){
+  var r = nbKitRows()[i]; if (!r || kitFromNb._busy) return;
+  if (agent === '__more') return;   // 'אחר במשרד…' — עוד לא נבחר שם
   kitFromNb._busy = true;
-  POST('/v2/api/kit/create', {source: 'nb', key: r.key}).then(function(j){
+  if (typeof closeSheet === 'function' && typeof AG_OPTS !== 'undefined' && AG_OPTS.length) closeSheet();
+  var body = {source: 'nb', key: r.key};
+  if (agent) body.agent = agent;
+  POST('/v2/api/kit/create', body).then(function(j){
     kitFromNb._busy = false;
-    if (j && j.ok){ toast('מכינים את התיק — תקבל הודעה לבחור עסקאות'); return; }
+    if (j && j.ok){ toast(agent ? 'מכינים את התיק ל' + agent : 'מכינים את התיק — תקבל הודעה לבחור עסקאות'); return; }
     var why = j && j.reason;
     toast(why === 'owner' || why === 'phone' ? 'חסרים שם או טלפון של בעל הנכס — פתח תיק ידני'
       : why === 'not_found' ? 'הנכס לא נמצא' : why === 'forbidden' ? 'אין הרשאה לנכס הזה'
+      : why === 'agent' ? 'הסוכן לא מוכר במשרד'
       : why === 'taken' ? 'לבעל הנכס הזה כבר נשלחו ' + (j.max || 3) + ' תיקים' + (j.by ? ' (' + j.by + ')' : '')
       : why === 'exists' ? 'לנכס הזה כבר יש ' + (j.max || 3) + ' תיקים' + (j.by ? ' (' + j.by + ')' : '') : 'לא הצלחנו להכין את התיק');
   }).catch(function(){ kitFromNb._busy = false; toast('שגיאה'); });

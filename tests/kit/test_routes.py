@@ -165,12 +165,12 @@ def test_manual_and_agent_choice():
         k3 = sb.kit_get(r.json["id"])
         ck(r.json["ok"] and k3["agent_name"] == "רון לוי" and k3["agent_phone"] == "502222222"
            and k3["created_by"] == "נוי רבן" and k3["created_by_phone"] == "503333333", k3)
-        # [R6] מתאמת — רק סוכן מהצוות שלה; סוכן מבחוץ → היא עצמה
+        # [01/12] מתאמת — כל סוכן במשרד (כמו 'אחר במשרד…' בקביעת פגישה)
         r = c.post("/v2/api/kit/create", json=dict(MAN, price="1200000", agent="  רון   לוי "))
         ck(r.json["ok"] and sb.kit_get(r.json["id"])["agent_name"] == "רון לוי", r.json)
         r = c.post("/v2/api/kit/create", json=dict(MAN, price="1200000", agent="דנה כהן"))
         kx = sb.kit_get(r.json["id"])
-        ck(r.json["ok"] and kx["agent_name"] == "נוי רבן" and kx["agent_phone"] == "503333333", kx)
+        ck(r.json["ok"] and kx["agent_name"] == "דנה כהן" and kx["agent_phone"] == "501111111", kx)
         # admin — כל סוכן
         SESS["t"] = DEV
         r = c.post("/v2/api/kit/create", json=dict(MAN, price="1200000", agent="דנה כהן"))
@@ -232,7 +232,7 @@ def test_mine():
         SESS["t"] = CO
         ks = c.get("/v2/api/kit/mine?all=1").json["kits"]
         names = {x["agent"] for x in ks}
-        ck("k3" in [x["id"] for x in ks] and names <= {"רון לוי", "נוי רבן"} and "נוי רבן" in names, ks)
+        ck("k3" in [x["id"] for x in ks] and names <= {"רון לוי", "נוי רבן", "דנה כהן"} and "דנה כהן" in names, ks)   # [01/12] + מה שהיא פתחה לסוכן מחוץ לצוות
         ck("k1" not in [x["id"] for x in c.get("/v2/api/kit/mine").json["kits"]], "coord mine own only")
         SESS["t"] = AG
 
@@ -458,7 +458,20 @@ def test_coord_sends_for_agent():
         ck(m2 and m2["text"].startswith("שלום שרה, כאן רון לוי") and "agent" not in m2, m2)
 
 
+def test_coord_nb_any_agent():
+    """[01/12] מתאמת בוחרת סוכן לתיק מנכס נולד — גם סוכן מחוץ לצוות שלה."""
+    with patched():
+        SESS["t"] = CO
+        j = c.post("/v2/api/kit/create", json={"source": "nb", "key": "id:77", "agent": "דנה כהן"}).json
+        k = sb.kit_get(j.get("id"))
+        ck(k and k["agent_name"] == "דנה כהן" and k["created_by_phone"] == "503333333", (j, k))
+        SESS["t"] = AG   # סוכן רגיל שמבקש סוכן אחר — נשאר על שמו
+        j = c.post("/v2/api/kit/create", json={"source": "nb", "key": "id:77", "agent": "רון לוי"}).json
+        k = sb.kit_get(j.get("id"))
+        ck(not k or k["agent_name"] == "דנה כהן", (j, k))
+
+
 if __name__ == "__main__":
-    for _f in (test_binding, test_unauth, test_create_nb, test_manual_and_agent_choice, test_meet, test_mine, test_resend, test_sent, test_settings, test_review_fixes, test_meet_generic_agent, test_taken, test_coord_sends_for_agent):
+    for _f in (test_binding, test_unauth, test_create_nb, test_manual_and_agent_choice, test_meet, test_mine, test_resend, test_sent, test_settings, test_review_fixes, test_meet_generic_agent, test_taken, test_coord_sends_for_agent, test_coord_nb_any_agent):
         _f()
     print("OK", n)

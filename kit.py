@@ -532,7 +532,7 @@ def register(app, G):
             return jsonify({"ok": False, "reason": "source"})
         want = _s(j.get("agent"))
         if want and canon(norm(want)) != canon(norm(agent_name)):
-            if may_pick(s, want):
+            if may_pick(s, want) or is_coord(s):   # [01/12] מתאמת — גם 'אחר במשרד', כמו בקביעת פגישה
                 ph = phone_of(norm(want))
                 if not ph:
                     return jsonify({"ok": False, "reason": "agent"})   # סוכן לא מוכר — בלי תיק
@@ -580,7 +580,8 @@ def register(app, G):
         coord = is_coord(s)
         sender = real_name(s) if coord else ""
         if team is not None:   # מתאמת — הצוות שלה והתיקים שלה, לא כל המשרד
-            rows = [r for r in rows if kc.phone9(r.get("agent_phone")) == me9 or norm(r.get("agent_name")) in team]
+            rows = [r for r in rows if me9 in (kc.phone9(r.get("agent_phone")), kc.phone9(r.get("created_by_phone")))
+                    or norm(r.get("agent_name")) in team]
         now, base, out, tk = _t.time(), _base(), [], {}
         for r in rows:
             snap = r.get("snapshot") or {}
