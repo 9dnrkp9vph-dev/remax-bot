@@ -15853,12 +15853,12 @@ def review_max_age_days():
         return 30
 
 
-def review_queue(rows, sent, now, max_n, wait_days=7, min_year=2026, max_age_days=None):
+def review_queue(rows, sent, now, max_n, wait_days=7, min_year=2026, max_age_days=None, extra_p9=None):
     """[REVIEW 21/10 אייל: 'וואטסאפ מה-360 לכל לקוח אחרי שבוע שהוא נכנס עם המספר טלפון'] עסקאות שמגיעה להן
     בקשת ביקורת: מ-2026, נכנסו לאפי (created_at) לפני wait_days+, עם נייד, לא הפנייה, לא נעלמו מהקובץ,
     בלי תאריך עתידי, טרם נשלח לעסקה ולא לאותו טלפון. טלפון אחד = הודעה אחת. החדשות (לפי תאריך העסקה) קודם."""
     done_keys = set(sent or {})
-    done_p9 = {str((v or {}).get("p9") or "") for v in (sent or {}).values()}
+    done_p9 = {str((v or {}).get("p9") or "") for v in (sent or {}).values()} | set(extra_p9 or ())   # [02/12] + חשבוניות
     age = review_max_age_days() if max_age_days is None else max_age_days
     cand = []
     for r in rows or []:
@@ -15902,6 +15902,82 @@ def review_message(r, office, link):
     return ("שלום" + (" " + first if first else "") + ", כאן " + agent + (" מ" + office if office else "") + ". "
             "היה לי תענוג ללוות אתכם " + act + ". "
             "אם הייתם מרוצים, אשמח מאוד אם תכתבו עלינו ביקורת קצרה בגוגל — זה עוזר לנו מאוד:\n" + link + "\nתודה רבה!\n" + agent)
+
+
+def review_inv_act(line):
+    """[REVIEW-INV 02/12] הצד בעסקה מתוך שורת החיוב של החשבונית ('שכ"ט מתווך קונה …')."""
+    t = str(line or "")
+    for w, a in (("משכיר", "בהשכרת הנכס"), ("שוכר", "בשכירת הדירה"), ("מוכר", "במכירת הנכס"), ("קונה", "בקניית הנכס")):
+        if w in t:
+            return a
+    return 'בעסקת הנדל"ן'
+
+
+def review_inv_name_index(buyers, sigs, deals):
+    """[REVIEW-INV 02/12] בחשבונית השם לפעמים הפוך ('כהן דנה'). שם פרטי רק כשהשם המלא מופיע בקונים / בחתימות /
+    בעסקאות — משם לוקחים את הסדר הנכון. מפתח = inv_name_key (מילים ממוינות) → השם בסדר המקורי."""
+    out = {}
+    for rows, k in ((buyers, "name"), (sigs, "client_name"), (deals, "client_name")):
+        for r in rows or []:
+            nm = str((r or {}).get(k) or "").strip()
+            if len(nm.split()) >= 2:
+                out.setdefault(inv_name_key(nm), nm)
+    return out
+
+
+def review_inv_queue(rows, staff_p9, staff_names, done_p9, now, max_n, min_amount=10000, wait_days=7):
+    """[REVIEW-INV 02/12 אייל: 'לכל מי שיצאה לו חשבונית מעל 10 אלף ש"ח… 7 ימים אחרי… לבדוק שזה לא סוכן שלנו או איש צוות
+    או מנהל… שלא יהיו כפילויות'] חשבוניות (טבלת invoices) שמגיעה להן בקשת ביקורת: סכום מעל min_amount, לא זיכוי,
+    לפני wait_days+, נייד ישראלי, לא טלפון/שם של איש צוות, לא חברת המשרד, לא טלפון ששייך ליותר מ-3 לקוחות שונים
+    (טלפון של המשרד/סוכן שהוקלד במקום הלקוח), ולא טלפון שכבר קיבל בקשה. החדשות קודם, טלפון אחד = הודעה אחת."""
+    names_by_p9 = {}
+    for r in rows or []:
+        p9 = review_phone(r.get("phone9") or r.get("phone"))
+        if p9:
+            names_by_p9.setdefault(p9, set()).add(inv_name_key(r.get("client_name")))
+    cand = []
+    for r in rows or []:
+        if "זיכוי" in str(r.get("doc_type") or ""):
+            continue
+        amt = _crm_int(r.get("amount"))
+        if not isinstance(amt, (int, float)) or amt <= min_amount:
+            continue
+        p9 = review_phone(r.get("phone9") or r.get("phone"))
+        if not p9 or p9 in (staff_p9 or ()) or p9 in (done_p9 or ()) or len(names_by_p9.get(p9) or ()) > 3:
+            continue
+        nm = str(r.get("client_name") or "")
+        if inv_name_key(nm) in (staff_names or ()) or any(w in nm.lower() for w in ("פמילי", "רימקס", "remax", "family")):
+            continue
+        ts = crm_ts(r.get("created_at")) or 0
+        if not ts or ts > now - wait_days * 86400:
+            continue
+        cand.append((ts, r, p9))
+    cand.sort(key=lambda x: -x[0])
+    out, seen = [], set()
+    for _ts, r, p9 in cand:
+        if p9 in seen:
+            continue
+        seen.add(p9)
+        out.append(r)
+        if len(out) >= max_n:
+            break
+    return out
+
+
+def review_inv_message(r, office, link, name_idx, agent):
+    """[REVIEW-INV 02/12] אותו נוסח של בקשת הביקורת מהעסקאות. סוכן ידוע (לפי הלקוח בקונים/חתימות/עסקאות) — בשמו;
+    אחרת בשם 'צוות <המשרד>' ובלשון רבים. שם פרטי רק כשהשם נמצא אצלנו בסדר הנכון."""
+    full = (name_idx or {}).get(inv_name_key(r.get("client_name")))
+    first = (full.split() or [""])[0] if full else ""
+    act = review_inv_act(r.get("charge_line"))
+    ag = _re.split(r"\+| ו", str(agent or ""))[0].strip()
+    hi = "שלום" + (" " + first if first else "") + ", "
+    if ag:
+        return (hi + "כאן " + ag + (" מ" + office if office else "") + ". היה לי תענוג ללוות אתכם " + act + ". "
+                "אם הייתם מרוצים, אשמח מאוד אם תכתבו עלינו ביקורת קצרה בגוגל — זה עוזר לנו מאוד:\n" + link + "\nתודה רבה!\n" + ag)
+    team = "צוות " + office if office else "הצוות"
+    return (hi + "כאן " + team + ". היה לנו תענוג ללוות אתכם " + act + ". "
+            "אם הייתם מרוצים, נשמח מאוד אם תכתבו עלינו ביקורת קצרה בגוגל — זה עוזר לנו מאוד:\n" + link + "\nתודה רבה!\n" + team)
 
 
 def review_window(n):
@@ -16746,6 +16822,7 @@ CRM_AUTOMATIONS = [
     ("bpage_digest", "התאמות חדשות — פוש יומי", "כל יום ב-10:00", "פוש לסוכנים על התאמות חדשות לדפי קונה", "יוצא", ("BPAGE_DIGEST", "not0"), ()),
     ("wa_click", "וואטסאפ מהטלפון", "סוכן פותח וואטסאפ מאפי", "נספר ביומן לפי מסך", "יוצא", None, ("וואטסאפ מהטלפון —",)),
     ("review_req", "בקשת ביקורת בגוגל", "שבוע אחרי שעסקה נכנסה עם נייד (עד 30 ביום, שעות עבודה)", "וואטסאפ רשמי ללקוח בשם הסוכן + סימון בעסקאות ב-CRM", "יוצא", ("REVIEW_REQUESTS", "not0"), ("בקשת ביקורת",)),
+    ("review_inv", "בקשת ביקורת בגוגל — חשבוניות", "שבוע אחרי חשבונית מעל 10,000 ₪ ללקוח שאינו איש צוות (עד 20 ביום, כולל היסטוריה)", "וואטסאפ רשמי ללקוח בשם הסוכן (או צוות המשרד), טלפון אחד = הודעה אחת", "יוצא", ("REVIEW_INV", "not0"), ("בקשת ביקורת (חשבונית)",)),
     ("shabbat", "השתקה בשבת וחג", "שעה לפני כניסת שבת/חג", "עוצר פוש ווואטסאפ עד שעה אחרי היציאה", "מערכת", ("SHABBAT_AUTO", "not0"), ()),
 ]
 
@@ -19853,7 +19930,8 @@ def register(app, G):
             if left <= 0:
                 return _rv_stop("daily_cap_reached", cap=cap, sent_today=review_sent_today(sent, now))
             office = ((G["_load_config"]() or {}).get("v2_office") or {}).get("name") or ""
-            todo = review_queue(fn() or [], sent, now, left, min_year=review_min_year())
+            todo = review_queue(fn() or [], sent, now, left, min_year=review_min_year(),
+                                extra_p9=set((G["_load_config"]() or {}).get("v2_review_inv_sent") or {}))
             if not todo:
                 _rv_stop("queue_empty (אין עסקה חדשה — נכנסה לפני 7 עד %d ימים — עם נייד שטרם קיבלה)" % (review_max_age_days() or 9999), sent_total=len(sent),
                          sent_today=review_sent_today(sent, now))
@@ -19881,6 +19959,180 @@ def register(app, G):
 
     G["_review_run"] = _review_run   # לבדיקות ולהפעלה ידנית
 
+    # [REVIEW-INV 02/12 אייל: 'אותו נוסח לכל מי שיצאה לו חשבונית מעל 10 אלף ש"ח (לא סוכן / איש צוות / מנהל), 7 ימים אחרי
+    # החשבונית; ההיסטוריה — 20 הודעות ביום, בלי כפילויות למספר'] זרם שני של בקשות ביקורת, מהחשבוניות (טבלת invoices).
+    # תקרה נפרדת REVIEW_INV_DAILY_MAX (20), אותן שעות ואותו קישור. רישום: v2_review_inv_sent {p9: {ts, r, k}} —
+    # טלפון שקיבל בקשה (מכאן או מהעסקאות) לא מקבל עוד אחת. כיבוי: REVIEW_INV=0. סף: REVIEW_INV_MIN_AMOUNT (10000).
+    _rvi_lock = _bpthr.Lock()
+    _rvi_last = {}
+    _rvi_cache = {"ts": 0, "data": None}
+
+    def _rvi_stop(reason, **kw):
+        try:
+            _rvi_last.clear()
+            _rvi_last.update(dict(kw, at=__import__("datetime").datetime.now(__import__("zoneinfo").ZoneInfo("Asia/Jerusalem")).strftime("%d/%m %H:%M"), reason=reason))
+        except Exception:
+            pass
+        return 0
+
+    def _rvi_staff():
+        """טלפונים ושמות של כל אנשי הצוות — טבלת הצוות (גם מושבתים, כולל וירטואלי), הניהול, התפקידים, המתאמות, המפתח."""
+        p9s, names = set(), set()
+        def addp(x):
+            d = review_phone(x)
+            if d:
+                p9s.add(d)
+        def addn(x):
+            k = inv_name_key(x)
+            if len(k.split()) >= 2:
+                names.add(k)
+        sbi = G.get("_sbdb")
+        try:
+            for t in (sbi.team_fetch(active_only=False) if sbi and sbi.enabled() else []) or []:
+                addp(t.get("phone")); addp(t.get("vphone")); addn(t.get("name"))
+        except Exception as e:
+            if log: log.warning(f"review inv: team read failed: {e}")
+        try:
+            for r in G["_contacts_rows"]() or []:
+                addn(r[0] if r else ""); [addp(x) for x in r[1:3]]
+        except Exception:
+            pass
+        cfg = G["_load_config"]() or {}
+        for a in cfg.get("agents") or []:
+            if isinstance(a, dict):
+                addp(a.get("phone")); addn(a.get("name"))
+        for ph in (cfg.get("roles") or {}):
+            addp(ph)
+        try:
+            for ph, c in (G["_coordinators_all"]() or {}).items():
+                addp(ph); addn((c or {}).get("name"))
+        except Exception:
+            pass
+        for ph in G.get("DEV_PHONES") or ():
+            addp(ph)
+        return p9s, names
+
+    def _rvi_sources():
+        """חשבוניות + מקורות לשם הפרטי ולסוכן — נבנה פעם ב-30 דק' (הסבב רץ כל 10)."""
+        if _rvi_cache["data"] is not None and time.time() - _rvi_cache["ts"] < 1800:
+            return _rvi_cache["data"]
+        sbi = G.get("_sbdb")
+        invs = sbi.invoices_all() or []
+        try:
+            buyers = G["_fetch_manual_buyers"]() or []
+        except Exception:
+            buyers = []
+        try:
+            sigs = G["get_signings"]() or []
+        except Exception:
+            sigs = []
+        try:
+            fn = G.get("_deal_history_linked")
+            deals = (fn() if fn else []) or []
+        except Exception:
+            deals = []
+        agi = crm_inv_agent_index(buyers, sigs)
+        for d in deals:   # עסקה עם הנייד של הלקוח — גם מקור לסוכן
+            p9 = bs_p9(d.get("client_phone"))
+            a = str(d.get("agent") or "").strip()
+            if p9 and a:
+                agi["phone"].setdefault(p9, []).append(a)
+        data = {"invs": invs, "names": review_inv_name_index(buyers, sigs, deals), "agents": agi}
+        _rvi_cache.update(ts=time.time(), data=data)
+        return data
+
+    def _rvi_agent(r, agi):
+        p9 = bs_p9(r.get("phone9") or r.get("phone"))
+        ags = ((agi.get("phone") or {}).get(p9) if p9 else None) or (agi.get("name") or {}).get(inv_name_key(r.get("client_name"))) or []
+        return ags[0] if ags else ""
+
+    def _rvi_env(name, dflt):
+        try:
+            return int(os.environ.get(name, str(dflt)) or dflt)
+        except ValueError:
+            return dflt
+
+    def _rvi_done_p9(cfg):
+        return set((cfg.get("v2_review_inv_sent") or {})) | {str((v or {}).get("p9") or "") for v in (cfg.get("v2_review_sent") or {}).values()}
+
+    def _review_inv_run(now=None):
+        """סבב אחד של בקשות ביקורת מחשבוניות: עד 5 בסבב, עד REVIEW_INV_DAILY_MAX ביום."""
+        from zoneinfo import ZoneInfo as _ZRI
+        import datetime as _dri
+        now = now or time.time()
+        if os.environ.get("REVIEW_INV", "1") == "0" or os.environ.get("REVIEW_REQUESTS", "1") == "0" or not G["_d360_on"]():
+            return _rvi_stop("off: REVIEW_INV=0 / REVIEW_REQUESTS=0 / not 360dialog")
+        if G["_quiet_hours"]() or G["_quiet_mode"]() or G["_switch_off"]("wa_official_off"):
+            return _rvi_stop("quiet_hours / quiet_mode / wa_official_off")
+        if not review_window(_dri.datetime.fromtimestamp(now, _ZRI("Asia/Jerusalem"))):
+            return _rvi_stop("outside_window (Sun-Thu 10-19, Fri 10-13)")
+        link = _review_link()
+        sbi = G.get("_sbdb")
+        if not link or not (sbi and sbi.enabled()):
+            return _rvi_stop("no_review_link (v2_office.review)" if not link else "supabase disabled")
+        if not _rvi_lock.acquire(blocking=False):
+            return 0
+        try:
+            cfg = G["_load_config"]() or {}
+            sent = cfg.get("v2_review_inv_sent") or {}
+            cap = _rvi_env("REVIEW_INV_DAILY_MAX", 20)
+            left = min(5, cap - review_sent_today(sent, now))
+            if left <= 0:
+                return _rvi_stop("daily_cap_reached", cap=cap, sent_today=review_sent_today(sent, now))
+            src = _rvi_sources()
+            staff_p9, staff_names = _rvi_staff()
+            todo = review_inv_queue(src["invs"], staff_p9, staff_names, _rvi_done_p9(cfg), now, left,
+                                    min_amount=_rvi_env("REVIEW_INV_MIN_AMOUNT", 10000))
+            if not todo:
+                return _rvi_stop("queue_empty", sent_total=len(sent), sent_today=review_sent_today(sent, now))
+            office = (cfg.get("v2_office") or {}).get("name") or ""
+            done = {}
+            for r in todo:
+                p9 = review_phone(r.get("phone9") or r.get("phone"))
+                ag = _rvi_agent(r, src["agents"])
+                ok = bool(G["send_text"]("972" + p9, review_inv_message(r, office, link, src["names"], ag)))
+                done[p9] = {"ts": time.time(), "r": "sent" if ok else "fail", "k": str(r.get("row_hash") or "")[:16]}
+                G["_log_activity"]("אפי", "system", "", "בקשת ביקורת (חשבונית) — " + ("נשלחה" if ok else "נכשלה"),
+                                   ((ag or "צוות") + " · " + str(r.get("client_name") or ""))[:60])
+            def _mark(c):
+                c.setdefault("v2_review_inv_sent", {}).update(done)
+            G["_config_mutate"](_mark)
+            ns = sum(1 for v in done.values() if v["r"] == "sent")
+            if log: log.info(f"review requests (invoices): sent={ns} failed={len(done) - ns}")
+            _rvi_stop("ran", sent=ns, failed=len(done) - ns, sent_total=len(sent) + len(done))
+            return len(done)
+        except Exception as e:
+            if log: log.error(f"review requests (invoices): {e}", exc_info=True)
+            return _rvi_stop("error: " + str(e)[:160])
+        finally:
+            _rvi_lock.release()
+
+    G["_review_inv_run"] = _review_inv_run
+
+    @app.route("/v2/api/review/inv_diag", methods=["GET"])
+    def v2_api_review_inv_diag():
+        """[02/12] אבחון ותצוגה מקדימה (מפתח בלבד): כמה בתור, למי הבאים, ואיך ההודעה תיראה — בלי לשלוח."""
+        s = G["_web_auth"]()
+        if not s or not G["_is_dev"](s.get("phone", "")):
+            return jsonify({"ok": False, "reason": "forbidden"}), 403
+        now = time.time()
+        cfg = G["_load_config"]() or {}
+        sent = cfg.get("v2_review_inv_sent") or {}
+        try:
+            src = _rvi_sources()
+            sp, sn = _rvi_staff()
+            q = review_inv_queue(src["invs"], sp, sn, _rvi_done_p9(cfg), now, 10 ** 6,
+                                 min_amount=_rvi_env("REVIEW_INV_MIN_AMOUNT", 10000))
+            office = (cfg.get("v2_office") or {}).get("name") or ""
+            link = _review_link() or "<קישור הביקורת>"
+            nxt = [{"client": r.get("client_name"), "phone": r.get("phone"), "amount": r.get("amount"), "date": r.get("created_at"),
+                    "msg": review_inv_message(r, office, link, src["names"], _rvi_agent(r, src["agents"]))} for r in q[:10]]
+            qn, staff_n = len(q), len(sp)
+        except Exception as e:
+            nxt, qn, staff_n = [], "error: " + str(e)[:120], 0
+        return jsonify({"ok": True, "last_run": dict(_rvi_last), "queue": qn, "staff_phones": staff_n,
+                        "sent_total": len(sent), "sent_today": review_sent_today(sent, now), "next": nxt})
+
     @app.route("/v2/api/review/diag", methods=["GET"])
     def v2_api_review_diag():
         """[28/10] אבחון בקשות ביקורת (מפתח בלבד, טוקן האפליקציה): סבב אחרון, תור, נשלחו היום, אחרונות."""
@@ -19906,6 +20158,10 @@ def register(app, G):
     def _review_loop():
         while True:
             _review_run()
+            try:
+                _review_inv_run()
+            except Exception as e:
+                if log: log.error(f"review inv loop: {e}")
             time.sleep(600)
 
     @app.before_request
