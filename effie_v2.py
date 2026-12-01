@@ -22106,7 +22106,7 @@ def register(app, G):
             r = _rq.post("https://api.anthropic.com/v1/messages",
                          headers={"anthropic-version": "2023-06-01", "x-api-key": G["CLAUDE_API_KEY"],
                                   "content-type": "application/json"},
-                         json={"model": "claude-sonnet-4-5", "max_tokens": 700,
+                         json={"model": (os.environ.get("CLAUDE_MODEL", "").strip() or "claude-sonnet-5-5"), "max_tokens": 700,
                                "messages": [{"role": "user", "content": prompt}]},
                          timeout=30)
             r.raise_for_status()

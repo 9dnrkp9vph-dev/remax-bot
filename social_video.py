@@ -756,7 +756,7 @@ def vid_ai_clip(fal, jpeg, room):
 
 # ── בחירת תמונות (Claude vision) ─────────────────────────────────────────────────
 WM_DEFAULT = (0.02, 0.02, 0.18, 0.14)   # הפינה השמאלית-העליונה — המקום הנפוץ של "Yad2"
-CLAUDE_MODEL = "claude-sonnet-4-5"
+CLAUDE_MODEL = __import__("os").environ.get("CLAUDE_MODEL", "").strip() or "claude-sonnet-5-5"
 _PICK_PROMPT = """These are photos of one apartment for sale (numbered from 0).
 Return ONLY a JSON object, no prose:
 {"ai": <index of the single best photo for a slow cinematic camera move: bright living room or building front, no people, no text>,

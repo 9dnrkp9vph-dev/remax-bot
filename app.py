@@ -44,6 +44,9 @@ D360_BASE    = (os.environ.get("D360_BASE") or "https://waba-v2.360dialog.io").s
 WA_TPL_NAME  = os.environ.get("WA_TPL_NAME", "").strip()
 WA_TPL_LANG  = (os.environ.get("WA_TPL_LANG") or "he").strip()
 CLAUDE_API_KEY   = os.environ["CLAUDE_API_KEY"]
+# [MODEL 01/12] claude-sonnet-4-5 הוצא משימוש ב-30/11 וכל חיפושי ה-AI החזירו 0. מעכשיו המודל במקום אחד,
+# ואפשר להחליף ב-Render (CLAUDE_MODEL) בלי פריסה של קוד.
+CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "").strip() or "claude-sonnet-5-5"
 TRIGGER_WORD     = os.environ.get("TRIGGER_WORD", "מצגת")
 GOOGLE_SHEETS_API_KEY  = os.environ.get("GOOGLE_SHEETS_API_KEY", "")
 PROPERTIES_SHEET_ID    = os.environ.get("PROPERTIES_SHEET_ID", "1PnQm-ifyLrh6sBbNNQbNlAHmJWeBnbzXJJERmTuaAVM")
@@ -789,7 +792,7 @@ def parse_listing_text(raw_text: str) -> dict:
             "content-type": "application/json"
         },
         json={
-            "model": "claude-sonnet-4-5",
+            "model": CLAUDE_MODEL,
             "max_tokens": 1500,
             "messages": [{"role": "user", "content": prompt}]
         })
@@ -864,7 +867,7 @@ def get_area_info(city: str, neighborhood: str) -> list:
     r = requests.post("https://api.anthropic.com/v1/messages",
         headers={"anthropic-version":"2023-06-01","x-api-key":CLAUDE_API_KEY,"content-type":"application/json"},
         json={
-            "model": "claude-sonnet-4-5",
+            "model": CLAUDE_MODEL,
             "max_tokens": 2000,
             "tools": [{"type": "web_search_20250305", "name": "web_search"}],
             "messages": [{"role": "user", "content": prompt}]
@@ -905,7 +908,7 @@ def get_transactions(city: str, neighborhood: str, rooms: str, address: str) -> 
     r = requests.post("https://api.anthropic.com/v1/messages",
         headers={"anthropic-version":"2023-06-01","x-api-key":CLAUDE_API_KEY,"content-type":"application/json"},
         json={
-            "model": "claude-sonnet-4-5",
+            "model": CLAUDE_MODEL,
             "max_tokens": 2000,
             "tools": [{"type": "web_search_20250305", "name": "web_search"}],
             "messages": [{"role": "user", "content": prompt}]
@@ -1727,7 +1730,7 @@ def parse_property_for_buyers(text):
 {text}"""
     r = requests.post("https://api.anthropic.com/v1/messages",
         headers={"anthropic-version": "2023-06-01", "x-api-key": CLAUDE_API_KEY, "content-type": "application/json"},
-        json={"model": "claude-sonnet-4-5", "max_tokens": 600, "messages": [{"role": "user", "content": prompt}]},
+        json={"model": CLAUDE_MODEL, "max_tokens": 600, "messages": [{"role": "user", "content": prompt}]},
         timeout=20)
     if r.status_code != 200:
         log.error(f"buyer-ai parse error: {r.text[:200]}")
@@ -1896,7 +1899,7 @@ def parse_search_query(text: str) -> dict:
             "content-type": "application/json"
         },
         json={
-            "model": "claude-sonnet-4-5",
+            "model": CLAUDE_MODEL,
             "max_tokens": 800,
             "messages": [{"role": "user", "content": prompt}]
         }, timeout=20)
@@ -3256,7 +3259,7 @@ def parse_buyer_search_query(text: str) -> dict:
     try:
         r = requests.post("https://api.anthropic.com/v1/messages",
             headers={"anthropic-version":"2023-06-01","x-api-key":CLAUDE_API_KEY,"content-type":"application/json"},
-            json={"model":"claude-sonnet-4-5","max_tokens":400,
+            json={"model":CLAUDE_MODEL,"max_tokens":400,
                   "messages":[{"role":"user","content":prompt}]}, timeout=15)
         if r.status_code != 200:
             return {"query_text": cleaned, "keywords": cleaned.split(), "summary_he": cleaned, "budget": None}
@@ -3502,7 +3505,7 @@ def parse_exclusivity_search_query(text: str) -> dict:
     try:
         r = requests.post("https://api.anthropic.com/v1/messages",
             headers={"anthropic-version":"2023-06-01","x-api-key":CLAUDE_API_KEY,"content-type":"application/json"},
-            json={"model":"claude-sonnet-4-5","max_tokens":500,
+            json={"model":CLAUDE_MODEL,"max_tokens":500,
                   "messages":[{"role":"user","content":prompt}]}, timeout=15)
         if r.status_code != 200:
             return {"query_text": cleaned, "keywords": cleaned.split(), "summary_he": cleaned, "budget_max": None, "city": None, "neighborhood": None, "rooms": None}

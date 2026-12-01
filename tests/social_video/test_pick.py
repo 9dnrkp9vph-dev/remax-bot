@@ -29,7 +29,7 @@ p = V.vid_pick(h, KEY, IMGS, DESC, ["מעלית"])
 ck(p["ai"] == 2 and p["room"] == "living room" and p["slides"] == [0, 3, 4] and p["highlight"] == "משופצת מהיסוד", p)
 ck(p["wm"][0] == (0.03, 0.03, 0.17, 0.13) and p["wm"][2] is None and p["skip"] == [1], p)
 url, hd, body = h.log[0]
-ck(url == "https://api.anthropic.com/v1/messages" and hd["x-api-key"] == KEY and body["model"] == "claude-sonnet-4-5", (url, body.get("model")))
+ck(url == "https://api.anthropic.com/v1/messages" and hd["x-api-key"] == KEY and body["model"] == "claude-sonnet-5-5", (url, body.get("model")))
 imgs = [c for c in body["messages"][0]["content"] if c["type"] == "image"]
 ck(len(imgs) == 5 and imgs[0]["source"]["media_type"] == "image/jpeg", len(imgs))
 
