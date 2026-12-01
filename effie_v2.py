@@ -6271,7 +6271,13 @@ function render(){
       ? '<button class="a del" onclick="delSig(' + gi + ')" aria-label="מחיקת חתימה">' +
         '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.6a1 1 0 0 0 1 .9h3.6a1 1 0 0 0 1-.9l.7-8.6M6.7 7v4M9.3 7v4" fill="none" stroke="#C24040" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>'
       : '';
-    var acts = (snd || vw || dl) ? '<div class="acts">' + snd + vw + dl + '</div>' : '';
+    // [01/12 אייל] עריכת טופס שעוד לא נחתם — רק לסוכן שהטופס על שמו (השרת מחזיר etok רק לו)
+    var ed = (!signed && g.etok)
+      ? '<button class="a sec" onclick="editSig(' + gi + ')">' +
+        '<svg width="13" height="13" viewBox="0 0 22 22"><path d="M14 3l4 4L8 17l-4.8 1L4 13z" fill="none" stroke="#1E3A5F" stroke-width="1.8" stroke-linejoin="round"/></svg>' +
+        'עריכה</button>'
+      : '';
+    var acts = (snd || ed || vw || dl) ? '<div class="acts">' + snd + ed + vw + dl + '</div>' : '';
     h += '<div class="sig">' +
       '<div class="top"><div><div class="ad">' + esc(g.address || g.client || '') + '</div>' +
       '<div class="sb">' + esc(sub) + '</div></div>' + chip + '</div>' +
@@ -6301,6 +6307,20 @@ function sendSig(i){
     : 'שלום ' + (g.client || '') + ',\nתזכורת — ממתין לחתימתך על מסמך מטעם RE/MAX Family.\nלצפייה וחתימה:\n' + link;
   // אין טלפון בשורות החתימה — וואטסאפ נפתח עם ההודעה לבחירת איש הקשר
   window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+}
+function editSig(i){
+  var g = (el('list')._shown || [])[i]; if (!g || !g.etok) return;
+  toast('טוען את הטופס…');
+  GET('/api/sign/edit_load?token=' + encodeURIComponent(g.etok)).then(function(j){
+    if (!j || !j.ok){
+      toast(j && j.reason === 'signed' ? 'הלקוח כבר חתם — אי אפשר לערוך'
+          : j && j.reason === 'not_owner' ? 'רק הסוכן שהטופס על שמו יכול לערוך'
+          : 'לא הצלחנו לפתוח את הטופס');
+      return;
+    }
+    try{ localStorage.setItem('v2signEdit', JSON.stringify(j)); }catch(e){}
+    location.href = '/v2/sign?type=' + (j.kind === 'buyer' ? 'buyer' : 'owner') + '&edit=1';
+  }).catch(function(){ toast('שגיאה — נסה שוב'); });
 }
 function delSig(i){
   var g = (el('list')._shown || [])[i]; if (!g) return;
@@ -10973,6 +10993,7 @@ function closeSheet(){ el('sheet').style.display = 'none'; el('ovl').style.displ
 var KIND = (location.search.indexOf('type=owner') >= 0 || location.search.indexOf('type=seller') >= 0) ? 'owner' : 'buyer';
 var AGENT = '', MODE = 'remote', PROPS = [], BUSY = false;
 var DRAFT_ID = null;   // טופס שנפתח מטיוטא — יימחק מהטיוטות אחרי חתימה/שליחה אמיתית
+var EDIT = null;       // [01/12 אייל] עריכת טופס שנשלח ועוד לא נחתם — תשובת /api/sign/edit_load
 function clearDraft(){
   if (!DRAFT_ID) return;
   POST('/v2/api/sign/draft_delete', {id: DRAFT_ID}).catch(function(){});
@@ -11012,8 +11033,13 @@ function feeInp(inp, i){
   if (v !== inp.value) inp.value = v;
   DEALS_DEF[i].val = v;
 }
+function togDeal(i){
+  if (EDIT){ toast('בעריכה אי אפשר לשנות את סוג ההסכם — לשינוי שלח טופס חדש'); return; }
+  DEALS_DEF[i].on = !DEALS_DEF[i].on; renderDeals();
+}
 function renderDeals(){
   el('dealRows').innerHTML = DEALS_DEF.map(function(d, i){
+    if (d.hide) return '';
     var inputs = d.k === 'excl'
       ? '<div class="in" style="flex-direction:column;align-items:flex-end;gap:6px">' +
         '<div style="display:flex;gap:5px">' + [3, 6].map(function(m){
@@ -11027,7 +11053,7 @@ function renderDeals(){
            d.units.map(function(u){ return '<option' + (u === d.un ? ' selected' : '') + '>' + u + '</option>'; }).join('') + '</select>'
          : '<span class="un">' + d.un + '</span>') + '</div>';
     return '<div class="dRow' + (d.on ? ' on' : ' off') + '" style="' + (i ? 'margin-top:9px' : '') + '">' +
-      '<div class="r" onclick="DEALS_DEF[' + i + '].on=!DEALS_DEF[' + i + '].on;renderDeals()">' +
+      '<div class="r" onclick="togDeal(' + i + ')">' +
       '<div class="cb"><svg width="12" height="10" viewBox="0 0 12 10"><path d="M1.5 5l3 3 6-6.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></div>' +
       '<span class="lb">' + d.lb + '</span></div>' + inputs + '</div>';
   }).join('');
@@ -11036,8 +11062,9 @@ function renderProps(){
   el('propList').innerHTML = PROPS.map(function(p, i){
     return '<div class="propRow" style="' + (i ? 'margin-top:8px' : '') + '"><div class="mid2"><div class="a">' + esc(p.addr) + '</div>' +
       (p.price ? '<div class="p">₪' + esc(p.price) + '</div>' : '') + '</div>' +
+      ((EDIT && EDIT.lock_props) ? '' :
       '<button class="x" onclick="PROPS.splice(' + i + ',1);renderProps()">' +
-      '<svg width="10" height="10" viewBox="0 0 14 14"><path d="M2.5 2.5l9 9M11.5 2.5l-9 9" stroke="#C24040" stroke-width="1.8" stroke-linecap="round"/></svg></button></div>';
+      '<svg width="10" height="10" viewBox="0 0 14 14"><path d="M2.5 2.5l9 9M11.5 2.5l-9 9" stroke="#C24040" stroke-width="1.8" stroke-linecap="round"/></svg></button>') + '</div>';
   }).join('') || '<div style="font-size:12px;color:#6B7280">עוד לא נבחר נכס</div>';
 }
 /* לקוחות שמורים — מהחתמות/קונים קודמים של הסוכן (פר-סוכן, מ-/api/my/buyers).
@@ -11252,6 +11279,57 @@ function selectedDocs(){
   }
   return picks;
 }
+/* [01/12 אייל] עריכת טופס ממתין: הכל ממולא; פרטי הלקוח וסוג ההסכם נעולים; בזוג שחציו נחתם — גם הנכס */
+function signEditBoot(ed){
+  EDIT = ed;
+  var dts = ed.deal_types || [], tts = ed.titles || [];
+  var has = function(t){ return dts.indexOf(t) >= 0; };
+  var both = function(t){ var i = dts.indexOf(t); return i >= 0 && /\/|ו\/או/.test(tts[i] || ''); };
+  var fee = function(t){ return (ed.fees || {})[t] || null; };
+  var setRow = function(k, on, f){
+    DEALS_DEF.forEach(function(d){
+      if (d.k !== k) return;
+      d.on = on;
+      if (f && f[0]){ d.val = f[0]; if (f[1] && d.units && d.units.indexOf(f[1]) >= 0) d.un = f[1]; }
+    });
+  };
+  if (KIND === 'buyer'){
+    setRow('buy', has('CLIENT_SALE'), fee('CLIENT_SALE'));
+    setRow('rent', has('CLIENT_RENT') || both('CLIENT_SALE'), fee('CLIENT_RENT'));
+  } else {
+    var exOnly = has('OWNER_EXCLUSIVE') && !has('OWNER_SALE') && !has('OWNER_RENT');
+    setRow('sale', has('OWNER_SALE') || exOnly, fee('OWNER_SALE') || fee('OWNER_EXCLUSIVE'));
+    setRow('rent', has('OWNER_RENT') || both('OWNER_SALE'), fee('OWNER_RENT'));
+    DEALS_DEF.forEach(function(d){
+      if (d.k !== 'excl') return;
+      d.on = has('OWNER_EXCLUSIVE');
+      d.hide = !d.on;                       // הבלעדיות כבר נחתמה — עורכים רק את המוכר
+      if (ed.excl_from) d.from = ed.excl_from;
+      if (ed.excl_to) d.to = ed.excl_to;
+      d.mo = 0;
+    });
+  }
+  renderDeals();
+  el('cName').value = ed.client || ''; el('cPhone').value = ed.phone || '';
+  el('cId').value = ed.cid || ''; el('cAddr').value = ed.caddr || ''; el('cMail').value = ed.cmail || '';
+  ['cName', 'cPhone', 'cId', 'cAddr', 'cMail'].forEach(function(id){
+    var x = el(id); if (!x) return;
+    x.readOnly = true; x.style.background = '#F2EFE7'; x.style.color = '#6B7280';
+  });
+  if (el('cNotes')) el('cNotes').value = ed.notes || '';
+  PROPS = (ed.props || []).map(function(p){ return {addr: p.addr || '', price: p.price || ''}; });
+  renderProps();
+  var pb = document.querySelector('.pBtns'); if (pb && ed.lock_props) pb.style.display = 'none';
+  if (ed.lock_props) el('propNote').textContent = 'נעול — מצורף להסכם שכבר נחתם';
+  if (el('rRemote')) el('rRemote').parentNode.style.display = 'none';   // אין בחירת אופן החתמה — אותו קישור
+  MODE = 'remote';
+  el('pgT').textContent = 'עריכת טופס';
+  el('pgS').textContent = ed.client || '';
+  el('preTx').textContent = 'עריכת טופס שנשלח · ' + (ed.client || '') + ' · פרטי הלקוח נעולים';
+  el('preChip').style.display = 'flex';
+  el('go').textContent = 'שמור שינויים';
+  el('go').dataset.t = 'שמור שינויים';
+}
 function submitSign(){
   if (BUSY) return;
   var cname = el('cName').value.trim(), cphone = el('cPhone').value.trim(), cid = el('cId').value.trim();
@@ -11289,6 +11367,7 @@ function submitSign(){
     toast('מחיר מבוקש — חובה בהחתמת בעל נכס'); return;
   }
   var picks = selectedDocs();
+  if (EDIT) picks = picks.filter(function(pk){ return EDIT.deal_types.indexOf(pk[1]) >= 0; });   // רק הטפסים שעדיין לא נחתמו
   if (!picks.length){ toast('בחר סוג עסקה'); return; }
   var exclRow = null, feeRow = null, mRow = null;
   DEALS_DEF.forEach(function(d){
@@ -11345,6 +11424,34 @@ function submitSign(){
       toast(txt);
       setTimeout(function(){ location.href = '/v2/sigs'; }, 1200);
     };
+    if (EDIT)
+      return POST('/api/sign/edit', {token: EDIT.token, docs: docs, header: header,
+        address: addr, notes: cnotes, terms: TERMS}).then(function(j){
+          BUSY = false; el('go').disabled = false;
+          el('go').textContent = el('go').dataset.t || el('go').textContent;
+          if (!j.ok){
+            toast(j.reason === 'signed' ? 'הלקוח כבר חתם — השינויים לא נשמרו'
+                : j.reason === 'type_changed' ? 'אי אפשר לשנות את סוג ההסכם — שלח טופס חדש'
+                : j.reason === 'not_owner' ? 'רק הסוכן שהטופס על שמו יכול לערוך'
+                : 'שגיאה — נסה שוב');
+            return;
+          }
+          var _lks = j.links || [], _wp = j.waPhone || '';
+          var _wmsg = 'שלום ' + cname + ',\nהמסמך מטעם RE/MAX Family עודכן.\n' +
+            (_lks.length > 1 ? 'לצפייה וחתימה:\n' + _lks.join('\n') : 'לצפייה וחתימה:\n' + (_lks[0] || ''));
+          var _wurl = (_wp ? ('https://wa.me/' + _wp) : 'https://wa.me/') + '?text=' + encodeURIComponent(_wmsg);
+          if (el('go').parentNode) el('go').parentNode.style.display = 'none';
+          document.querySelector('main').innerHTML =
+            '<div class="sec" style="text-align:center">' +
+              '<div style="width:64px;height:64px;margin:0 auto;border-radius:50%;background:#F6EEDB;display:flex;align-items:center;justify-content:center"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#7A5E1C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>' +
+              '<div style="font-weight:800;font-size:18px;margin-top:6px">המסמך עודכן</div>' +
+              '<div style="color:#5B6472;font-size:14px;line-height:1.6;margin:8px 0 14px">הקישור שהלקוח קיבל נשאר אותו קישור ומציג עכשיו את הגרסה המעודכנת.</div>' +
+              '<a href="' + _wurl + '" target="_blank" rel="noopener" style="display:block;box-sizing:border-box;width:100%;padding:15px;background:#157A43;color:#fff;font-weight:800;border-radius:14px;text-decoration:none">שלח שוב ללקוח בוואטסאפ</a>' +
+              '<button style="width:100%;margin-top:10px;box-sizing:border-box;padding:15px;background:#fff;' +
+              'border:1.5px solid #1E3A5F;border-radius:14px;color:#1E3A5F;font-size:15px;font-weight:800;' +
+              'font-family:inherit;cursor:pointer" onclick="location.href=\'/v2/sigs\'">חזרה לטאב החתימות</button>' +
+            '</div>';
+        });
     if (MODE === 'remote')
       return POST('/api/sign/send_remote', {docs: docs, client: cname, phone: cphone,
         address: addr, notes: cnotes, header: header, terms: TERMS}).then(function(j){
@@ -11407,8 +11514,13 @@ function submitSign(){
       }
     }
   }catch(e){}
+  try{   // [01/12 אייל] עריכת טופס שנשלח ועוד לא נחתם
+    var ed = location.search.indexOf('edit=1') >= 0 ? JSON.parse(localStorage.getItem('v2signEdit') || 'null') : null;
+    localStorage.removeItem('v2signEdit');
+    if (ed && ed.ok && ed.token) signEditBoot(ed);
+  }catch(e){}
   try{   // המשך טיוטא ממסך החתימות — שחזור מלא של הטופס
-    var dr = JSON.parse(localStorage.getItem('v2signDraft') || 'null');
+    var dr = EDIT ? null : JSON.parse(localStorage.getItem('v2signDraft') || 'null');
     localStorage.removeItem('v2signDraft');
     if (dr && dr.draft){
       DRAFT_ID = dr.id || null;

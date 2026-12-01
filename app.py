@@ -2342,6 +2342,10 @@ def get_signings(frm="01/01/2020", to="31/12/2099"):
     allsig = web_fetch_raw("חתימות", frm, to)
     allsig = _recent_signs_merge(allsig)
     allsig = _recent_sign_dels_filter(allsig)
+    try:   # 01/12: עריכות של טפסים ממתינים (שכבה לפי טוקן המסמך — לפני הדדופ, כדי שכל העותקים יתעדכנו יחד)
+        allsig = _sign_edits_apply(allsig, _load_config().get("v2_sign_edits") or {})
+    except Exception as _se:
+        log.warning(f"sign edits overlay: {_se}")
     # דדופ יציב אחד (13/08) במקום שתי השכבות הישנות: המפתח הישן של המיזוג
     # (סוכן+לקוח+יום+תווית, בלי כתובת) בלע נכס שני של אותו לקוח באותו יום,
     # וההשוואה המדויקת פספסה את אותה החתמה משני מקורות בהבדלי פורמט ("2 נכסים").
@@ -7257,6 +7261,241 @@ def _wa_signing(client, agent, address, link):
     except Exception:
         pass
 
+# ── עריכת טופס שעוד לא נחתם (01/12 אייל: 'כל טופס שעדיין לא נחתם שיהיה ניתן לערוך') ─────────
+# אותו קישור (/s/<token>) מתעדכן במקום; רק הסוכן שהטופס על שמו; פרטי הלקוח וסוג ההסכם נעולים;
+# בזוג מוכר+בלעדיות שחציו נחתם — רק החצי שנשאר, והנכס נעול. שורות החתימה (גיליון/Supabase) לא
+# נכתבות מחדש — השדות המעודכנים נשמרים בקונפיג (v2_sign_edits[token]) ומוחלים בקריאה (get_signings).
+_SIGN_EDIT_FIELDS = ("address", "city", "budget", "fee", "excl_from", "excl_to", "notes")
+
+def _sign_row_token(g):
+    """טוקן המסמך של שורת חתימה: doc_token, אחרת מתוך קישור /s/<token>, אחרת event_id בפורמט טוקן."""
+    t = str(g.get("doc_token") or "").strip()
+    if t:
+        return t
+    m = re.search(r"/s/([A-Za-z0-9_\-]{8,})", str(g.get("commission_pct") or ""))
+    if m:
+        return m.group(1)
+    e = str(g.get("event_id") or "").strip()
+    if re.fullmatch(r"[A-Za-z0-9_\-]{12,24}", e) and re.search(r"[^0-9]", e):
+        return e
+    return ""
+
+def _sign_edits_apply(rows, edits):
+    """מחיל עריכות שמורות על שורות החתימה (לפי טוקן המסמך). בלי עריכות — אותה רשימה."""
+    if not edits:
+        return rows
+    out = []
+    for g in rows:
+        e = edits.get(_sign_row_token(g)) if isinstance(edits, dict) else None
+        if e:
+            g = dict(g)
+            g.update({k: v for k, v in e.items() if k in _SIGN_EDIT_FIELDS})
+        out.append(g)
+    return out
+
+def _sign_fee_split(s):
+    """'2%' → ('2','%') · '₪5000' → ('5000','₪') · '1 חודשים' → ('1','חודשים') · '' → ('','')."""
+    s = str(s or "").strip()
+    if not s:
+        return "", ""
+    if s.startswith("₪") or s.endswith("₪"):
+        return re.sub(r"[^0-9.,]", "", s), "₪"
+    if s.endswith("%"):
+        return s[:-1].strip(), "%"
+    m = re.match(r"^([0-9.]+)\s*(.*)$", s)
+    if m:
+        un = m.group(2).strip()
+        return m.group(1), ("חודשים" if "חוד" in un else un)
+    return s, ""
+
+def _sign_edit_header(old, new, lock_props):
+    """כותרת אחרי עריכה: שורת התאריך/סוכן מהחדשה, פרטי הלקוח (לקוח/כתובת/מייל) תמיד מהישנה,
+    והנכסים מהחדשה — או מהישנה כשהם נעולים (חצי זוג שכבר נחתם)."""
+    def split(h):
+        top, client, props, extra = [], [], [], []
+        for ln in str(h or "").split("\n"):
+            s = ln.strip()
+            if s.startswith("תאריך:"):
+                top.append(ln)
+            elif s.startswith("לקוח:"):
+                client.append(ln)
+            elif s.startswith("כתובת הלקוח:") or s.startswith("מייל הלקוח:"):
+                extra.append(ln)
+            elif s:
+                props.append(ln)
+        return top, client, props, extra
+    o_top, o_client, o_props, o_extra = split(old)
+    n_top, n_client, n_props, n_extra = split(new)
+    return "\n".join((n_top or o_top) + o_client + (o_props if lock_props else (n_props or o_props)) + o_extra)
+
+def _sign_edit_scope(token, sname):
+    """בודק אם המסמך ניתן לעריכה ע"י sname. → (err, info). err: not_found / signed / not_owner.
+    info: main (המסמך), sib (המסמך-האח בזוג או None), targets (טוקנים לעריכה), lock_props,
+    tok_s/tok_e (מוכר/בלעדיות בזוג)."""
+    j = _signdoc_get(token)
+    if not (j and j.get("ok") and j.get("found")):
+        return "not_found", None
+    doc = j.get("doc") or {}
+    if str(doc.get("status", "")) == "signed":
+        return "signed", None
+    h = _parse_sign_header(doc.get("header", ""))
+    if not sname or _canon_key(h.get("agent", "")) != _canon_key(sname):
+        return "not_owner", None
+    try:
+        docs = _json.loads(doc.get("docs") or "[]")
+    except Exception:
+        docs = []
+    d0 = docs[0] if docs else {}
+    nt = str(d0.get("next_token") or "")
+    sib = None
+    if nt:
+        sj = _signdoc_get(nt)
+        if sj and sj.get("ok") and sj.get("found"):
+            sib = sj.get("doc") or {}
+    is_excl = "OWNER_EXCLUSIVE" in str(d0.get("deal_type", "")).upper()
+    tok_s, tok_e = (nt, token) if is_excl else (token, nt)
+    sib_pending = bool(sib) and str(sib.get("status", "")) != "signed"
+    targets = [tok_s, tok_e] if (nt and sib_pending) else [token]
+    return "", {"main": doc, "docs": docs, "sib": sib, "targets": targets, "header": h,
+                "lock_props": bool(nt) and not sib_pending, "tok_s": tok_s if nt else token,
+                "tok_e": tok_e if nt else ""}
+
+def _sign_doc_list(doc):
+    try:
+        return _json.loads((doc or {}).get("docs") or "[]")
+    except Exception:
+        return []
+
+@app.route("/api/sign/edit_load", methods=["GET"])
+def api_sign_edit_load():
+    """טעינת טופס ממתין לעריכה — המצב שמולא בטופס ההחתמה (לקוח נעול, נכסים, עמלה, בלעדיות, הערות)."""
+    s = _web_auth()
+    if not s: return jsonify({"ok": False, "auth": False}), 401
+    token = (request.args.get("token") or "").strip()
+    err, info = _sign_edit_scope(token, s.get("name", ""))
+    if err:
+        return jsonify({"ok": False, "reason": err}), (404 if err == "not_found" else 409 if err == "signed" else 403)
+    h = info["header"]
+    docs_by_tok = {token: info["docs"]}
+    if info["sib"] is not None:
+        docs_by_tok[info["tok_s"] if token == info["tok_e"] else info["tok_e"]] = _sign_doc_list(info["sib"])
+    deal_types, titles, notes = [], [], ""
+    for t in info["targets"]:
+        for d in docs_by_tok.get(t) or []:
+            deal_types.append(str(d.get("deal_type", "")))
+            titles.append(str(d.get("title", "")))
+            if not notes:
+                notes = _sign_split_notes(d.get("body", ""))[1]
+    fees, ex_from, ex_to = {}, "", ""
+    try:
+        for g in get_signings():
+            if _sign_row_token(g) not in info["targets"]:
+                continue
+            dt = str(g.get("deal_type", ""))
+            if g.get("fee") and dt not in fees:
+                fees[dt] = _sign_fee_split(g.get("fee"))
+            if "EXCLUSIVE" in dt.upper():
+                ex_from = ex_from or str(g.get("excl_from") or "")
+                ex_to = ex_to or str(g.get("excl_to") or "")
+    except Exception as _e:
+        log.warning(f"sign edit_load rows: {_e}")
+    return jsonify({"ok": True, "token": token, "targets": info["targets"],
+                    "kind": "buyer" if any(x.startswith("CLIENT") for x in deal_types) else "owner",
+                    "client": h.get("client", ""), "phone": h.get("phone", ""), "cid": h.get("cid", ""),
+                    "caddr": h.get("caddr", ""), "cmail": h.get("email", ""), "props": h.get("props") or [],
+                    "notes": notes, "deal_types": deal_types, "titles": titles,
+                    "fees": {k: list(v) for k, v in fees.items()}, "excl_from": ex_from, "excl_to": ex_to,
+                    "lock_props": info["lock_props"]})
+
+@app.route("/api/sign/edit", methods=["POST"])
+def api_sign_edit():
+    """שמירת עריכה של טופס ממתין — אותו קישור, אותו מספר הסכם; לקוח וסוג הסכם נעולים."""
+    s = _web_auth()
+    if not s: return jsonify({"ok": False, "auth": False}), 401
+    body = request.get_json(silent=True) or {}
+    token = str(body.get("token") or "").strip()
+    docs = body.get("docs") or []
+    err, info = _sign_edit_scope(token, s.get("name", ""))
+    if err:
+        return jsonify({"ok": False, "reason": err}), (404 if err == "not_found" else 409 if err == "signed" else 403)
+    targets = info["targets"]
+    old = {token: info["main"]}
+    if info["sib"] is not None:
+        old[info["tok_s"] if token == info["tok_e"] else info["tok_e"]] = info["sib"]
+    want = sorted(str(d.get("deal_type", "")) for t in targets for d in _sign_doc_list(old.get(t)))
+    got = sorted(str(d.get("deal_type", "")) for d in docs)
+    if not docs or want != got:
+        return jsonify({"ok": False, "reason": "type_changed"}), 400
+    old_header = str(info["main"].get("header", ""))
+    header = _sign_edit_header(old_header, body.get("header") or "", info["lock_props"])
+    is_ex = lambda d: "OWNER_EXCLUSIVE" in str(d.get("deal_type", "")).upper()
+    new_docs = {}
+    if len(targets) == 2:                       # זוג ששני חלקיו ממתינים — מפוצל מחדש, אותם טוקנים ומספר
+        ei = next(i for i, d in enumerate(docs) if is_ex(d))
+        d1, d2 = _sign_split_excl(docs, ei, info["tok_s"], info["tok_e"])
+        new_docs = {info["tok_s"]: d1, info["tok_e"]: d2}
+    elif info["tok_e"] and targets[0] == info["tok_e"]:   # רק הבלעדיות (המוכר כבר נחתם)
+        sd = (_sign_doc_list(old.get(info["tok_s"])) or [{}])[0]
+        _d1, d2 = _sign_split_excl([{"deal_type": sd.get("deal_type", "OWNER_SALE"), "title": sd.get("title", "")}] + list(docs),
+                                   1, info["tok_s"], info["tok_e"])
+        new_docs = {info["tok_e"]: d2}
+    else:                                        # טופס יחיד, או רק המוכר (הבלעדיות נחתמה)
+        d1 = [dict(d) for d in docs]
+        od0 = (_sign_doc_list(old.get(targets[0])) or [{}])[0]
+        if od0.get("next_token") and d1:
+            d1[0]["next_token"] = od0.get("next_token")
+            d1[0]["next_title"] = od0.get("next_title", "")
+        new_docs = {targets[0]: d1}
+    for t in targets:                            # הלקוח לא חתם באמצע? בדיקה אחרונה לפני הכתיבה
+        cj = _signdoc_get(t)
+        if not (cj and cj.get("found")) or str((cj.get("doc") or {}).get("status", "")) == "signed":
+            return jsonify({"ok": False, "reason": "signed"}), 409
+    for t, dl in new_docs.items():
+        od = old.get(t) or {}
+        jd = _signdoc_save({"doc_token": t, "event_id": od.get("event_id") or t, "status": "pending",
+                            "header": header, "docs": _json.dumps(dl, ensure_ascii=False),
+                            "signature": "", "signed_at": ""})
+        if not (jd and jd.get("ok")):
+            return jsonify({"ok": False, "reason": "doc_save_failed"})
+        _cache_clear("signdoc:" + t)
+    # השדות שמוצגים בכרטיס/CRM/דוחות — שכבת עריכה לפי טוקן
+    address = str(body.get("address") or "").strip()
+    city = ""
+    if "|" not in address and "," in address:
+        address, city = [x.strip() for x in address.rsplit(",", 1)]
+    elif "|" not in address:
+        _c = _detect_city(address)
+        if _c and _c != "אחר": city = _c
+    prices = _sign_header_prices(header)
+    notes = str(body.get("notes") or "").strip()
+    patches = {}
+    for t, dl in new_docs.items():
+        dt = str((dl[0] if dl else {}).get("deal_type", ""))
+        f = {"notes": notes}
+        if not info["lock_props"]:
+            f.update({"address": address, "city": city})
+        f.update(_sign_terms(body.get("terms"), dt, prices))
+        for k in ("fee", "excl_from", "excl_to"):
+            f.setdefault(k, "")
+        patches[t] = f
+    def _mut(cfg):
+        m = dict(cfg.get("v2_sign_edits") or {})
+        for t, f in patches.items():
+            m[t] = dict(m.get(t) or {}, **f, ts=int(time.time()))
+        cfg["v2_sign_edits"] = m
+    try:
+        _config_mutate(_mut)
+    except Exception as _me:
+        log.error(f"sign edit overlay save failed: {_me}")
+    _cache_clear("signings_sheet")
+    _cache_clear("raw:חתימות:01/01/2020:31/12/2099")
+    h = info["header"]
+    _log_activity(s.get("name", ""), s.get("role", ""), s.get("phone", ""), "עריכת טופס חתימה",
+                  (h.get("client", "") + " · " + (address or "")).strip(" ·"))
+    base = (os.environ.get("APP_BASE_URL") or "https://remax-bot.onrender.com").rstrip("/")
+    return jsonify({"ok": True, "links": [base + "/s/" + t for t in targets],
+                    "client": h.get("client", ""), "waPhone": _wa_phone(h.get("phone", ""))})
+
 @app.route("/api/sign/send_remote", methods=["POST"])
 def api_sign_send_remote():
     """שלב 2 — שליחת קישור חתימה ללקוח (SMS+WhatsApp). יוצר חתימה 'ממתינה' ללא קישור עד שהלקוח חותם."""
@@ -8250,6 +8489,11 @@ def api_signatures():
         "notes": (g.get("notes") or g.get("הערות") or "").strip(),
         "raw": str(g.get("received_at", "") or "").strip(),
         "exclTo": (_ends[id(g)].strftime("%d/%m/%Y") if id(g) in _ends else ""),
+        # 01/12: טוקן לעריכה — רק לטופס אפי שעוד לא נחתם, ורק לסוכן שהטופס על שמו (השרת בודק שוב בשמירה)
+        "etok": (_sign_row_token(g)
+                 if (not str(g.get("commission_pct") or "").strip()
+                     and _canon_key(g.get("agent", "")) == _canon_key(s.get("name", "")))
+                 else ""),
     } for g in _rows]
     # ממוצע הנכסים שהלקוח חתם עליהם (טפסי מתעניין) — לפי זיהוי הכתובת בנכסי המשרד/שת"פ.
     # מופרד מכירה/שכירות; מוצג באפור קטן על כרטיס החתימה (בקשת אייל 13/07).
