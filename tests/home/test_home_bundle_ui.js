@@ -17,10 +17,11 @@ const FULL = {
   '/api/deals': {ok: true, items: [{deal: false}, {deal: true}, {deal: false}]},
   '/api/newborn?limit=120': {ok: true, total: 2600, results: [{ageDays: 0, address: 'h', city: 'c'}]},
   '/v2/api/dialer/access': {ok: true, allowed: true},
+  '/v2/api/home/care': {ok: true, items: []},
 };
 const KEY = {meets: '/api/newborn/meetings', report: '/api/report?period=week', buyers: '/api/my/buyers',
   props: '/api/my/properties', sigs: '/api/signatures', drafts: '/v2/api/sign/drafts', deals: '/api/deals',
-  nb: '/api/newborn?limit=120', dialer: '/v2/api/dialer/access'};
+  nb: '/api/newborn?limit=120', dialer: '/v2/api/dialer/access', care: '/v2/api/home/care'};
 
 async function run(bundle){
   const urls = [], els = {};
@@ -59,11 +60,11 @@ async function run(bundle){
   ok(r.ctx.M.exclWeek.length === 1 && r.ctx.M.nb === 2600, 'missing parts applied');
 
   r = await run('reject');
-  ok(r.urls.length === 10, 'bundle failed → all 9 old requests');
+  ok(r.urls.length === 11, 'bundle failed → all 10 old requests');
   ok(r.ctx.M.calls === 5 && r.els.menuDialer.style.display === 'flex', 'old path still works');
 
   r = await run({ok: false});
-  ok(r.urls.length === 10, 'old server (404 json) → old requests');
+  ok(r.urls.length === 11, 'old server (404 json) → old requests');
 
   const p3 = Object.assign({}, parts, {report: {ok: false}});
   r = await run({ok: true, parts: p3});

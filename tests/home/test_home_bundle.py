@@ -94,6 +94,7 @@ def _app(fail=(), slow=()):
     mk("/api/deals", {"ok": True, "items": [{"deal": False}]})
     mk("/api/newborn", {"ok": True, "total": 9, "results": []})
     mk("/v2/api/dialer/access", {"ok": True, "allowed": False})
+    mk("/v2/api/home/care", {"ok": True, "items": []})
     mk("/v2/api/brief", {"ok": True})
     G = {"log": logging.getLogger("t"), "_web_sessions": sessions, "_last9": lambda p: str(p)[-9:],
          "_web_auth": auth, "_session_from_phone": lambda p: {"phone": p}, "_is_suspended": lambda p: False}

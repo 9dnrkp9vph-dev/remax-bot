@@ -29,6 +29,7 @@ PARTS = (
     ("deals", "/api/deals"),
     ("nb", "/api/newborn?limit=120"),
     ("dialer", "/v2/api/dialer/access"),
+    ("care", "/v2/api/home/care"),   # [CARE 02/12] דורש טיפול — רק שלי
 )
 # החימום: בלי נכס נולד (תוצאה אישית של ~5MB — דליפת הזיכרון של 05/11) ובלי החלקים הזולים
 WARM_PATHS = ("/api/newborn/meetings", "/api/report?period=week", "/api/my/buyers",
@@ -86,7 +87,7 @@ def trim_part(key, j):
                              "city": r.get("city", "")} for r in res if r.get("ageDays") == 0]}
     if key == "dialer":
         return {"ok": True, "allowed": bool(j.get("allowed"))}
-    return j   # meets / drafts — כמות שהם (הבית משתמש בכל השדות)
+    return j   # meets / drafts / care — כמות שהם (הבית משתמש בכל השדות)
 
 
 def work_hours(now):
