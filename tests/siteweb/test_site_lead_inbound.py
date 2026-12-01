@@ -15,7 +15,7 @@ def _setup(make_app, monkeypatch, buyers=None, picks=("a", "b"), send_ok=True, l
         sent.append((to, t)); return send_ok
     app = make_app(_load_config=lambda: cfg, _config_mutate=lambda fn: (fn(cfg), True)[1],
                    _fetch_manual_buyers=lambda: bl, _buyers_write=bw, _cache_clear=lambda *a: None,
-                   _d360_send_text=snd, send_push=lambda title, body, to=None: pushes.append((title, body, to)),
+                   _d360_send_text=snd, send_push=lambda title, body, to=None, path=None: pushes.append((title, body, to)),
                    fetch_agents_phones=lambda: {"אייל שמול": "0505709865"}, _last9=lambda p: str(p or "")[-9:])
     app.bpage_lead_pick = lambda q: list(picks)
     def lsend(buyer, keys, q):

@@ -619,7 +619,7 @@ def register(app, G):
             ids = [G["_last9"](p) for p in (G["_phones_for_name"](agent) or []) if G["_last9"](p)]
             if ids:
                 body = "%s · %s%s" % (addr, when, (" · " + str(d.get("owner") or "")[:30]) if d.get("owner") else "")
-                _threading.Thread(target=G["send_push"], args=("פגישה חדשה מ" + (name.split()[0] if name else "המתאמת"), body, ids),
+                _threading.Thread(target=G["send_push"], args=("פגישה חדשה מ" + (name.split()[0] if name else "המתאמת"), body, ids, "/v2/meets"),
                                   daemon=True).start()
                 pushed = True
         _CACHE["t"] = 0 if o in ("no", "meet") else _CACHE["t"]

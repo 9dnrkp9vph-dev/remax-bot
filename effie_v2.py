@@ -5867,6 +5867,26 @@ render = function(){
     document.title = 'קונים · ' + OFFICE;
   }).catch(function(){});
   load().then(function(){
+    // [PUSH-OPEN 01/12] פוש על קונה → /v2/buyers?row=<שורה>[&open=bp]: הקונה לבדו ברשימה (חיפוש לפי הטלפון/השם),
+    // ובפוש של דף קונה — גם גיליון דף הקונה נפתח.
+    try{ var _pu = new URLSearchParams(location.search), _pr = _pu.get('row'), _pbid = _pu.get('bid'), _pq = _pu.get('q');
+      if (_pq && !_pr && !_pbid){ el('q').value = _pq; _restY = 0; render(); qClearBtn(); }   // פוש 'קונה חדש'
+      if (_pr || _pbid){
+        var _pb = BUYERS.filter(function(b){ return _pbid ? String(b.bid || '') === _pbid : String(b.row) === String(_pr); })[0];
+        if (!_pb){ toast('הקונה לא נמצא ברשימה שלך'); }
+        else {
+          FILTER = 'active'; el('q').value = _pb.phone || _pb.name || ''; _restY = 0;
+          var _sg = document.querySelector('#filters .sg[data-f="active"]');
+          if (_sg){ var _cs = _sg.parentNode.children;
+            for (var _i = 0; _i < _cs.length; _i++) _cs[_i].classList.toggle('on', _cs[_i] === _sg); }
+          render(); qClearBtn();
+          if (_pu.get('open') === 'bp'){
+            var _src = el('list')._src || [], _ix = _src.indexOf(_pb);
+            if (_ix < 0){ _src.push(_pb); el('list')._src = _src; _ix = _src.length - 1; }
+            bpSheet(_ix);
+          }
+        }
+      } }catch(e){}
     if (location.search.indexOf('add=1') >= 0){
       openAdd();
       /* [CRM-2] "הוסף כקונה" ממסך ה-CRM: טלפון + מה מחפש מוכנים מראש */
@@ -6316,6 +6336,9 @@ function saveSt(){
     }
   }catch(e){}
   if (/[?&]tab=excl\b/.test(location.search)){ FILTER = 'excl'; _restY = 0; }   // [HOME-TILES 08/11] ריבוע "גיוס" בבית
+  // [PUSH-OPEN 01/12] פוש 'חתימה חדשה' → /v2/sigs?q=<שם הלקוח>: החיפוש מוכן ורץ
+  try{ var _pq = new URLSearchParams(location.search).get('q');
+    if (_pq){ _restY = 0; setTimeout(function(){ el('sq').value = _pq; sigQ(); }, 0); } }catch(e){}
   var sg = document.querySelector('#filters .sg[data-f="' + FILTER + '"]');
   if (sg){ var cs = sg.parentNode.children;
     for (var i = 0; i < cs.length; i++) cs[i].classList.toggle('on', cs[i] === sg); }
@@ -7092,6 +7115,16 @@ function render(){
   el('ageSum').textContent = NBF !== 'all' ? nbfLabel(NBF) + ' · ' + fc[NBF].toLocaleString()
     : AGE < 0 ? 'כל הנכסים · ' + fc.all.toLocaleString()
     : ((AGE < 6 ? 'חודש ' + (AGE + 1) : '7+') + ' · ' + (BUCKETS[AGE] || 0) + ' נכסים');
+  if (typeof NB_PIN !== 'undefined' && NB_PIN){   // [PUSH-OPEN] המודעה מההתראה בלבד
+    var pin = ROWS.filter(function(r){ return r.key === NB_PIN; });
+    var ph = '<div class="card" style="display:flex;align-items:center;gap:10px;padding:12px 14px">' +
+      '<div style="flex:1;font-weight:800;color:#1E3A5F">' + (pin.length ? 'המודעה מההתראה' : NB_FULL ? 'המודעה כבר לא ברשימה' : 'מחפש את המודעה…') + '</div>' +
+      '<button onclick="nbUnpin()" style="min-height:44px;padding:0 14px;border-radius:12px;border:1.5px solid #DCD6C8;background:#fff;font:inherit;font-weight:700;color:#1E3A5F;cursor:pointer">הצג את כל הנכסים</button></div>';
+    pin.forEach(function(r, i){ try{ ph += nbCard(r, i); }catch(e){} });
+    el('list').innerHTML = ph;
+    el('list')._src = pin;
+    return;
+  }
   // רשימה
   var q = el('q').value.trim().toLowerCase();
   var src = ROWS.filter(function(r){
@@ -7135,6 +7168,16 @@ function nbMore(){ NB_SHOWN += 40; render(); }
 function setAge(i){ AGE = (AGE === i) ? -1 : i; if (AGE >= 0) NBF = 'all'; NB_SHOWN = 40; render(); }
 // [NB-F 06/11] תגית = כל הנכסים מסוגה, בלי קשר לחודש; בחירת חודש מעבירה ל'הכל'
 var NBF = 'drops';
+/* [PUSH-OPEN 01/12] לחיצה על פוש 'נכס נולד' → /v2/newborn?k=<מפתח>: מוצגת רק המודעה הזו, עם 'הצג את כל הנכסים'.
+   ?f=new (פוש מסכם) → תגית 'חדשים מהיום'. */
+var NB_PIN = (function(){ try{ return new URLSearchParams(location.search).get('k') || ''; }catch(e){ return ''; } })();
+(function(){ try{ var f = new URLSearchParams(location.search).get('f');
+  if (f === 'new' || f === 'all' || f === 'drops' || f === 'gone') NBF = f; }catch(e){} })();
+function nbUnpin(){
+  NB_PIN = ''; NB_SHOWN = 40;
+  try{ history.replaceState(null, '', location.pathname); }catch(e){}
+  render(); window.scrollTo(0, 0);
+}
 var NBF_LIST = [['drops', '↓ ירידות מחיר'], ['new', 'חדשים מהיום'], ['all', 'הכל'], ['gone', 'ירד מפרסום']];
 var NBF_EMPTY = {drops: 'אין ירידות מחיר ב-7 הימים האחרונים', new: 'עוד לא נכנסו נכסים חדשים היום', gone: 'אין נכסים שירדו מפרסום'};
 function nbfKeys(r){
@@ -17609,7 +17652,7 @@ def buyer_transfer(G, s, row, agent):
     if to9:
         try:
             G["send_push"]("הועבר אליך קונה", "%s · %s" % (b.get("name") or b.get("phone") or "קונה",
-                                                            str(b.get("search") or "")[:60]), [to9])
+                                                            str(b.get("search") or "")[:60]), [to9], "/v2/buyers?row=%s" % row)
         except Exception:
             pass
     try:
@@ -19254,7 +19297,8 @@ def register(app, G):
     def _bp_push(page, title, body):
         to = G["_last9"](page.get("agent_phone", ""))
         if to:
-            _bpthr.Thread(target=lambda: G["send_push"](title, body, [to]), daemon=True).start()
+            _pp = ("/v2/buyers?bid=" + str(page.get("buyer_id")) + "&open=bp") if page.get("buyer_id") else "/v2/buyers?tab=bpage"
+            _bpthr.Thread(target=lambda: G["send_push"](title, body, [to], _pp), daemon=True).start()
 
     @app.route("/b/<token>/mark", methods=["POST"])
     def bpage_public_mark(token):
@@ -19357,7 +19401,7 @@ def register(app, G):
         plan = bpage_digest_plan(pn)
         for ph, v in plan.items():
             G["send_push"]("התאמות חדשות לקונים שלך",
-                           "%d נכסים חדשים מתאימים ל-%d קונים שלך" % (v["props"], v["buyers"]), [ph])
+                           "%d נכסים חדשים מתאימים ל-%d קונים שלך" % (v["props"], v["buyers"]), [ph], "/v2/buyers?tab=bpage")
 
         def _mut(cfg):
             d = cfg.setdefault("v2_bpage_digest", {})
@@ -22153,7 +22197,7 @@ def register(app, G):
                             _ids = [G["_last9"](x) for x in (G["_phones_for_name"](_ag) or [])]
                             _ids = [x for x in _ids if x]
                             if _ids:
-                                _bth.Thread(target=G["send_push"], args=(_t, _body, _ids), daemon=True).start()
+                                _bth.Thread(target=G["send_push"], args=(_t, _body, _ids, "/v2/props?mine=1"), daemon=True).start()
                                 out["pushN"] = out.get("pushN", 0) + 1
                     except StopIteration:
                         pass

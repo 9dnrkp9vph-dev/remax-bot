@@ -16,7 +16,7 @@ def _G(writes, pushes, logs, buyers=None):
         fetch_agents_phones=lambda: {n: v[0] for n, v in names.items()},
         _fetch_manual_buyers=lambda: buyers if buyers is not None else [{"row": 7, "name": "רון כהן", "agent": "אייל שמול", "search": "4 חדרים באפקה"}],
         _buyers_write=lambda a, p: (writes.append((a, p)), {"ok": True})[1], _cache_clear=lambda *a: None,
-        send_push=lambda t, b, to=None: pushes.append((t, b, to)), _log_activity=lambda *a: logs.append(a))
+        send_push=lambda t, b, to=None, path=None: pushes.append((t, b, to)), _log_activity=lambda *a: logs.append(a))
 
 def test_targets_only_for_managers():
     G = _G([], [], [])

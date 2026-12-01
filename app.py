@@ -151,7 +151,7 @@ def _quiet_hours():
         return _QUIET_START <= h < _QUIET_END
     return h >= _QUIET_START or h < _QUIET_END   # חלון שחוצה חצות (22→8)
 
-def _send_push_raw(title, body, external_id=OWNER_PUSH_ID):
+def _send_push_raw(title, body, external_id=OWNER_PUSH_ID, path=None):
     """שולח התראת Push דרך OneSignal לפי external_id (alias). מחזיר True/False.
     שומר אבחון מלא ב-_PUSH_LAST (סטטוס + תגובת OneSignal) לצורך /api/push/test."""
     global _PUSH_LAST
@@ -176,6 +176,10 @@ def _send_push_raw(title, body, external_id=OWNER_PUSH_ID):
         "headings": {"en": title},
         "contents": {"en": body},
     }
+    # [PUSH-OPEN 01/12] לאן לנווט בלחיצה — האפליקציה (iOS build 15+) פותחת את הנתיב בתוך אפי.
+    # גרסאות ישנות של האפליקציה מתעלמות מהשדה ונפתחות בבית כמו קודם.
+    if path and str(path).startswith("/"):
+        payload["data"] = {"path": str(path)[:400]}
     def _post(scheme):
         return requests.post(
             "https://api.onesignal.com/notifications",
@@ -199,9 +203,10 @@ def _send_push_raw(title, body, external_id=OWNER_PUSH_ID):
         _PUSH_LAST = {"ok": False, "ids": ids, "reason": str(e)[:300]}
         log.error(f"push error: {e}")
         return False
-def send_push(title, body, external_id=OWNER_PUSH_ID):
-    """[CRM-2 19/10] כל פוש נרשם ביומן ('נכנס ויוצא' ב-CRM): כותרת + מספר נמענים, בלי התוכן."""
-    ok = _send_push_raw(title, body, external_id)
+def send_push(title, body, external_id=OWNER_PUSH_ID, path=None):
+    """[CRM-2 19/10] כל פוש נרשם ביומן ('נכנס ויוצא' ב-CRM): כותרת + מספר נמענים, בלי התוכן.
+    path — נתיב באפי שנפתח בלחיצה על ההתראה (למשל /v2/newborn?k=...)."""
+    ok = _send_push_raw(title, body, external_id, path)
     if _PUSH_LAST.get("reason") not in ("QUIET_MODE", "QUIET_HOURS", "PUSH_OFF") if isinstance(_PUSH_LAST, dict) else True:
         try:
             ids = external_id if isinstance(external_id, list) else [external_id]
@@ -7192,7 +7197,8 @@ def _notify_managers_signing(status_label, client, agent, address):
         body = status_label + ": " + (client or "לקוח")
         if agent:   body += " · 👤 " + agent
         if address: body += " · " + address
-        threading.Thread(target=send_push, args=("חתימה חדשה ✍️", body, ids), daemon=True).start()
+        _pp = ("/v2/sigs?q=" + __import__("urllib.parse").parse.quote(client.strip(), safe="")) if (client or "").strip() else "/v2/sigs"
+        threading.Thread(target=send_push, args=("חתימה חדשה ✍️", body, ids, _pp), daemon=True).start()
     except Exception:
         pass
 
@@ -8321,11 +8327,11 @@ def _deals_notify(rec, is_new=False, became_deal=False):
         if rec.get("deal") and (is_new or became_deal):
             price = (rec.get("sale_price", "") or rec.get("price", "") or "").strip()
             body = addr + (" · ₪" + price if price else "")
-            _th.Thread(target=lambda: send_push("עסקה חדשה 🎉", body, targets), daemon=True).start()
+            _th.Thread(target=lambda: send_push("עסקה חדשה 🎉", body, targets, "/v2/deals"), daemon=True).start()
         elif (not rec.get("deal")) and is_new:
             ag = " + ".join([a for a in (rec.get("agents") or []) if a])
             body = (ag + " · " if ag else "") + addr
-            _th.Thread(target=lambda: send_push("תהליך חדש 📋", body, targets), daemon=True).start()
+            _th.Thread(target=lambda: send_push("תהליך חדש 📋", body, targets, "/v2/deals"), daemon=True).start()
     except Exception:
         pass
 
@@ -8621,7 +8627,7 @@ def _deals_notify_deleted(rec, s):
         ag = " + ".join([a for a in (rec.get("agents") or []) if a])
         addr = (rec.get("notes", "") or "נכס").strip()
         body = " · ".join(x for x in (addr, ag, "נמחק ע\"י " + (s.get("name", "") or "")) if x)
-        threading.Thread(target=send_push, args=(title, body[:180], ids), daemon=True).start()
+        threading.Thread(target=send_push, args=(title, body[:180], ids, "/v2/deals"), daemon=True).start()
         _log_activity(s.get("name", ""), s.get("role", ""), s.get("phone", ""), "מחיקת " + ("עסקה" if rec.get("deal") else "תהליך"), body[:120])
     except Exception:
         pass
@@ -11527,7 +11533,8 @@ def api_buyers_add():
         for _ph in _phones_for_name(eff_name):
             if _last9(_ph) and _last9(_ph) not in _targets: _targets.append(_last9(_ph))
         if _last9(eff_phone) and _last9(eff_phone) not in _targets: _targets.append(_last9(eff_phone))
-        threading.Thread(target=send_push, args=("קונה חדש 🔔", _bd, _targets), daemon=True).start()
+        _pp = "/v2/buyers?q=" + __import__("urllib.parse").parse.quote(str(phone or name or "").strip(), safe="")
+        threading.Thread(target=send_push, args=("קונה חדש 🔔", _bd, _targets, _pp), daemon=True).start()
     except Exception:
         pass
     return jsonify({"ok": True})
@@ -12352,7 +12359,7 @@ def check_new_newborns():
             try:
                 threading.Thread(target=send_push,
                     args=("נכס נולד 🐥", f"{len(new_keys)} נכסים חדשים נכנסו למערכת",
-                          _nb_push_targets()), daemon=True).start()
+                          _nb_push_targets(), "/v2/newborn?f=new"), daemon=True).start()
             except Exception:
                 pass
             log.warning(f"newborn push digest: {len(new_keys)} new at once — one summary push")
@@ -12367,7 +12374,8 @@ def check_new_newborns():
         label = (_addr + ((", " + _city) if _city else "")).strip(" ,") or "נכס חדש"
         try:
             threading.Thread(target=send_push,
-                args=("נכס נולד 🐥", "נכס חדש נכנס למערכת: " + label, _nb_push_targets()),
+                args=("נכס נולד 🐥", "נכס חדש נכנס למערכת: " + label, _nb_push_targets(),
+                      "/v2/newborn?k=" + __import__("urllib.parse").parse.quote(k, safe="")),
                 daemon=True).start()
         except Exception:
             pass

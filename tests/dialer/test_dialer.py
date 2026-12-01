@@ -143,7 +143,7 @@ def make(sess, coords=None, cfg=None):
         fetch_agents_phones=lambda: {"דנה לוי": "0501111111", "רועי אברהם": "0502222222"},
         web_phone_name_map=lambda: {}, web_contacts_phone_name=lambda: {},
         _phones_for_name=lambda n: {"0501111111"} if n == "דנה לוי" else set(),
-        send_push=lambda t, b, ids: st["push"].append((t, b, ids)))
+        send_push=lambda t, b, ids, path=None: st["push"].append((t, b, ids)))
     app = Flask(__name__)
     D.register(app, G)
     return app.test_client(), st

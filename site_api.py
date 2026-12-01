@@ -665,8 +665,12 @@ def register_site(app, G, store=None):
     _lead_nocode = []                 # הודעות בלי קוד תקף היום (תקרה כללית — הגנה מהודעות מזויפות)
     _lead_limit_pushed = {}           # טלפון → יום שבו כבר נשלח פוש 'הגבלה יומית'
 
-    def _push(title, body, push_to):
-        G["send_push"](title, body, *([push_to] if push_to else []))
+    def _push(title, body, push_to, path=None):
+        G["send_push"](title, body, *([push_to] if push_to else []), **({"path": path} if path else {}))
+
+    def _lead_path(phone):   # [PUSH-OPEN 01/12] לחיצה על פוש ליד → כרטיס הקונה (חיפוש לפי הטלפון)
+        import urllib.parse as _up
+        return "/v2/buyers?q=" + _up.quote(str(phone or ""), safe="") if phone else "/v2/buyers"
 
     def _use_code(code):
         """קוד תקף (פחות מ-24 שעות) — מוחזר ונמחק (שימוש אחד); אחרת None."""
@@ -731,7 +735,7 @@ def register_site(app, G, store=None):
             if len(day) >= 3:
                 if phone not in _lead_limit_pushed:      # פוש אחד ביום לכל טלפון
                     _lead_limit_pushed[phone] = now
-                    _push("ליד מהאתר — הגבלה יומית", "%s (%s) ביקש שוב: %s" % (nm or "ליד", phone, q[:60]), push_to)
+                    _push("ליד מהאתר — הגבלה יומית", "%s (%s) ביקש שוב: %s" % (nm or "ליד", phone, q[:60]), push_to, _lead_path(phone))
                 return "limit"
             _lead_day[phone] = day + [now]
         try:   # 15/10 (אייל): תשובה מיידית — שהלקוח יחכה בשיחה עד שהדף מגיע
@@ -764,14 +768,14 @@ def register_site(app, G, store=None):
             pass
         res, keys = None, []
         if buyer.get("row") and not _ai_gate(q, "lead"):     # תקרת AI יומית משותפת עם חיפוש האתר
-            _push("ליד מהאתר — תקרת AI יומית", "%s %s · %s — לא נוצר דף, לחזור ללקוח" % (nm, phone, q[:60]), push_to)
+            _push("ליד מהאתר — תקרת AI יומית", "%s %s · %s — לא נוצר דף, לחזור ללקוח" % (nm, phone, q[:60]), push_to, _lead_path(phone))
         elif buyer.get("row"):
             try:
                 keys = app.bpage_lead_pick(q) or []
                 res = app.bpage_lead_send(buyer, keys, q) if keys else None
             except Exception as e:
                 if log: log.warning(f"site lead page: {e}")
-                _push("ליד מהאתר — לא נוצר דף", "%s %s · %s" % (nm, phone, q[:60]), push_to)
+                _push("ליד מהאתר — לא נוצר דף", "%s %s · %s" % (nm, phone, q[:60]), push_to, _lead_path(phone))
                 res, keys = None, []
         if res and res.get("n"):
             msg, status = lead_reply(first, office, res["n"], res["url"], not res.get("first")), "sent"
@@ -783,10 +787,10 @@ def register_site(app, G, store=None):
         except Exception:
             pass
         if not ok:
-            _push("ליד מהאתר — לא נשלח אוטומטית", "%s %s · %s" % (nm, phone, q[:60]), push_to)
+            _push("ליד מהאתר — לא נשלח אוטומטית", "%s %s · %s" % (nm, phone, q[:60]), push_to, _lead_path(phone))
             return "send_failed"
         _push("ליד חדש מהאתר", "%s · %s · %s" % (nm or phone, q[:50],
-                       ("נשלחו %d נכסים" % res["n"]) if status == "sent" else "אין התאמה — לחזור ללקוח"), push_to)
+                       ("נשלחו %d נכסים" % res["n"]) if status == "sent" else "אין התאמה — לחזור ללקוח"), push_to, _lead_path(phone))
         return status
 
     def site_lead_inbound(wa_from, name, text, sync=False, mid=""):

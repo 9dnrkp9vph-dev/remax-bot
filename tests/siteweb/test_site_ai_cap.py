@@ -54,7 +54,7 @@ def make(cfg, cached=(), picks=("a",)):
     G = AutoG(log=None, _parse_props_query=parse, _cache_get=cache_get, _PARSE_Q_TTL=600,
               search_listings_in_sheet=lambda p: [(90, {"מספר מודעה": "a"}, 0)],
               _load_config=lambda: cfg, _config_mutate=mutate,
-              send_push=lambda title, body, *to: pushes.append((title, body, to)),
+              send_push=lambda title, body, *to, **k: pushes.append((title, body, to)),
               _d360_send_text=lambda to, t: (sent.append(t) or True),
               _fetch_manual_buyers=lambda: [], _buyers_write=lambda a, p: {"ok": True, "row": 5},
               fetch_agents_phones=lambda: {"אייל שמול": "0505709865"}, _last9=lambda p: str(p or "")[-9:])

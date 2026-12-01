@@ -8,7 +8,7 @@ def ck(c, m):
 import app as A
 LOG = []
 A._log_activity = lambda *a: LOG.append(a)
-A._send_push_raw = lambda title, body, external_id=None: True
+A._send_push_raw = lambda title, body, external_id=None, path=None: True
 ck(A.send_push("נכס נולד חדש", "גוף", ["111", "222"]) is True, "push returns")
 ck(LOG[-1][3] == "פוש — נשלח" and "נכס נולד חדש" in LOG[-1][4] and "2" in LOG[-1][4], LOG[-1])
 A._web_send_sms_raw = lambda last9, body: False

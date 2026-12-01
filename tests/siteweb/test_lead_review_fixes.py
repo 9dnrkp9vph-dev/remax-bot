@@ -48,7 +48,7 @@ def test_no_agent_phone_push_goes_to_default(make_app, monkeypatch):
     app = make_app(_load_config=lambda: cfg, _config_mutate=lambda fn: (fn(cfg), True)[1],
                    _fetch_manual_buyers=lambda: [], _buyers_write=lambda a, p: {"ok": True, "row": 5},
                    _cache_clear=lambda *a: None, _d360_send_text=lambda to, t: True,
-                   send_push=lambda *a: calls.append(a), fetch_agents_phones=lambda: {}, _last9=lambda p: str(p or "")[-9:])
+                   send_push=lambda *a, **k: calls.append(a), fetch_agents_phones=lambda: {}, _last9=lambda p: str(p or "")[-9:])
     app.bpage_lead_pick = lambda q: []
     app.site_lead_inbound("972521234567", "", MSG, sync=True)
     assert calls and all(len(a) == 2 for a in calls)            # בלי [None] — ברירת המחדל של send_push (הבעלים)
