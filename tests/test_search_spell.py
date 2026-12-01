@@ -97,5 +97,17 @@ q = {"street": "אנרי מטיס", "property_type": "דירה", "deal_type": "�
 res = search(q, rows=ROWS)
 check("'אנרי מטיס' מוצא את אנרי מאטיס ראשון", res and res[0][1]["כתובת"] == "אנרי מאטיס 4", [r[1]["כתובת"] for r in res])
 
+
+print("מספר הבית שהוקלד עולה לראש")
+R2 = [dict(ROWS[0], **{"כתובת": "משה בילינסון 62"}), dict(ROWS[0], **{"כתובת": "משה בילינסון 32"}), ROWS[0], ROWS[3]]
+q = {"street": "בלינסון", "property_type": "דירה", "deal_type": "מכירה", "_qtext": "מחפש דירה בלינסון 8"}
+res = search(q, rows=R2)
+check("ה-AI השמיט את המספר — בילינסון 8 ראשון", res and res[0][1]["כתובת"] == "משה בילינסון 8", [r[1]["כתובת"] for r in res])
+q = {"street": "בילינסון", "property_type": "דירה", "deal_type": "מכירה", "rooms_min": 4, "rooms_max": 4, "_qtext": "מחפש דירה בילינסון 4 חדרים"}
+check("'4 חדרים' אינו מספר בית", g["_query_house_no"](q, "בילינסון") == "")
+q = {"street": "בילינסון 32", "_qtext": "מחפש דירה בילינסון 32"}
+res = search(dict(q, property_type="דירה", deal_type="מכירה"), rows=R2)
+check("מספר שה-AI כן החזיר — 32 ראשון", res and res[0][1]["כתובת"] == "משה בילינסון 32", [r[1]["כתובת"] for r in res])
+
 print("\nALL PASS" if not fails else "\n%d FAILED" % fails)
 sys.exit(1 if fails else 0)

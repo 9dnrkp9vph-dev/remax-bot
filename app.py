@@ -2485,6 +2485,33 @@ def _query_streets(query):
         pass
     return out
 
+def _query_house_no(query, q_street):
+    """[SEARCH-NUM 01/12 אייל: 'כן תתקן'] מספר הבית שהוקלד — מהרחוב שה-AI החזיר, ואם ה-AI השמיט אותו
+    ('בלינסון 8' → 'בלינסון') מהטקסט עצמו: המספר שמיד אחרי שם הרחוב. לא 'N חדרים' ולא מחיר. '' = אין."""
+    m = re.search(r"\d+", str(q_street or ""))
+    if m:
+        return m.group()
+    ws = str(q_street or "").split()
+    if not ws:
+        return ""
+    m = re.search(re.escape(ws[-1]) + r"\s+(\d{1,3})(?![\d.,])(?!\s*(?:חד|מ\"ר|מטר|מיליון|מליון|אלף))", str((query or {}).get("_qtext") or ""))
+    return m.group(1) if m else ""
+
+def _row_house_no(row):
+    return str(row.get("מספר בית", "") or "").strip() or "".join(re.findall(r"\d+", str(row.get("כתובת", "") or ""))[:1])
+
+def _row_street_rank(row, query):
+    """0 = ברחוב שביקשו ובמספר הבית שהוקלד · 1 = ברחוב שביקשו · 2 = רחוב אחר."""
+    r = str(row.get("כתובת", "") or "")
+    best = 2
+    for st in (_query_streets(query) if r else []):
+        if _street_match(st, r):
+            n = _query_house_no(query, st)
+            if n and _row_house_no(row) == n:
+                return 0
+            best = 1
+    return best
+
 def _row_on_query_street(row, query):
     r = str(row.get("כתובת", "") or "")
     return bool(r) and any(_street_match(st, r) for st in _query_streets(query))
@@ -2603,9 +2630,8 @@ def score_match(row: dict, query: dict, flex_level: int = 0) -> int:
         # [SEARCH-AUDIT 22/10] בלי מספר בית / 'רחוב' / ה' הידיעה ('בגין 12' ↔ 'מנחם בגין'); רחוב שנמצא — ראשון
         if _street_match(q_street, r_street):
             score += 60
-            _qn = re.search(r"\d+", q_street)
-            _rh = str(row.get("מספר בית", "") or "").strip() or "".join(re.findall(r"\d+", r_street)[:1])
-            if _qn and _rh == _qn.group():
+            _qn = _query_house_no(query, q_street)   # [SEARCH-NUM 01/12] גם כשה-AI השמיט את המספר
+            if _qn and _row_house_no(row) == _qn:
                 score += 10
             break
     q_bmax = query.get("budget_max")
@@ -3024,7 +3050,7 @@ def _search_rank_tier(query):
     streets = _query_streets(q)
 
     def tier(row):
-        t = (0 if _row_on_query_street(row, q) else 1,) if streets else ()   # [SEARCH-ST] רחוב שביקשו — ראשון
+        t = (_row_street_rank(row, q),) if streets else ()   # [SEARCH-ST] רחוב שביקשו — ראשון
         if garden:
             pt = str(row.get("סוג נכס", "") or "")
             fl = str(row.get("קומה", "") or "").strip()
