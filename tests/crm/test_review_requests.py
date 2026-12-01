@@ -4,7 +4,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 os.environ["REVIEW_MAX_AGE_DAYS"] = "0"   # הבדיקות הישנות — בלי הגבלת גיל (הגבלה נבדקת בסוף)
 import _load
 from _load import ck
-ns = _load.load("review_max_age_days", "review_queue", "review_message", "review_phone", "crm_deal_review", "crm_ts", "_crm_int", "inv_parse_dt", "review_window", "review_sent_today", "CRM_MODULES", "CRM_VIEWS", "crm_query", "_crm_norm", "inv_phone9", "_crm_day", extra={"os": os})
+ns = _load.load("review_max_age_days", "review_queue", "review_message", "review_phone", "crm_deal_review", "crm_ts", "_crm_int", "inv_parse_dt", "review_window", "review_window_left", "review_round_quota", "review_sent_today", "CRM_MODULES", "CRM_VIEWS", "crm_query", "_crm_norm", "inv_phone9", "_crm_day", extra={"os": os})
 Q, M, P, MARK = ns["review_queue"], ns["review_message"], ns["review_phone"], ns["crm_deal_review"]
 NOW = 1_800_000_000.0
 DAY = 86400
@@ -60,9 +60,11 @@ import datetime as _dt
 from zoneinfo import ZoneInfo as _Z
 il = _Z("Asia/Jerusalem")
 W = ns["review_window"]
-ck(W(_dt.datetime(2026, 10, 21, 11, 0, tzinfo=il)) and not W(_dt.datetime(2026, 10, 21, 9, 59, tzinfo=il))
-   and not W(_dt.datetime(2026, 10, 21, 19, 0, tzinfo=il)), "wed")
-ck(W(_dt.datetime(2026, 10, 23, 12, 0, tzinfo=il)) and not W(_dt.datetime(2026, 10, 23, 13, 0, tzinfo=il)), "fri")
+ck(W(_dt.datetime(2026, 10, 21, 19, 0, tzinfo=il)) and W(_dt.datetime(2026, 10, 21, 20, 29, tzinfo=il))
+   and not W(_dt.datetime(2026, 10, 21, 18, 59, tzinfo=il)) and not W(_dt.datetime(2026, 10, 21, 20, 30, tzinfo=il))
+   and not W(_dt.datetime(2026, 10, 21, 11, 0, tzinfo=il)), "wed evening")
+ck(W(_dt.datetime(2026, 10, 23, 10, 0, tzinfo=il)) and W(_dt.datetime(2026, 10, 23, 12, 29, tzinfo=il))
+   and not W(_dt.datetime(2026, 10, 23, 12, 30, tzinfo=il)) and not W(_dt.datetime(2026, 10, 23, 19, 30, tzinfo=il)), "fri")
 ck(not W(_dt.datetime(2026, 10, 24, 12, 0, tzinfo=il)), "sat")
 t0 = _dt.datetime(2026, 10, 21, 11, 0, tzinfo=il).timestamp()
 ST = {"a": {"ts": t0 - 3600, "r": "sent"}, "b": {"ts": t0 - 3600, "r": "fail"}, "c": {"ts": t0 - 86400, "r": "sent"}}
@@ -89,3 +91,6 @@ ck(ns["review_max_age_days"]() == 30 and [r["id"] for r in Q(fresh, {}, NOW, 50,
 os.environ.pop("REVIEW_MAX_AGE_DAYS")
 ck(ns["review_max_age_days"]() == 30, "default 30")
 print("review_requests OK", _load.n)
+RQ = ns["review_round_quota"]
+ck(RQ(30, 90) == 4 and RQ(20, 90) == 3 and RQ(20, 150) == 2 and RQ(3, 5) == 3 and RQ(0, 50) == 0 and RQ(5, 0) == 0, "quota spreads")
+print("window ok")

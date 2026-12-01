@@ -16205,12 +16205,34 @@ def crm_inv_review(recs, inv_sent, deal_sent, due_keys, now):
     return recs
 
 
-def review_window(n):
-    """[REVIEW 21/10] שולחים רק בשעות שמתאים לפנות ללקוח: א'-ה' 10:00-19:00, ו' 10:00-13:00 (n = datetime בשעון ישראל)."""
+def review_window_left(n):
+    """[02/12 אייל: 'אין שעות שאנשים יותר זמינים בטלפון?'] חלון השליחה של בקשות הביקורת: א'-ה' 19:00-20:30 (ערב, בבית),
+    ו' 10:00-12:30. מחזיר כמה דקות נשארו בחלון (0 = מחוץ לחלון). n = datetime בשעון ישראל."""
     wd = n.weekday()   # Mon=0 … Fri=4, Sat=5, Sun=6
     if wd == 5:
-        return False
-    return 10 <= n.hour < (13 if wd == 4 else 19)
+        return 0
+    a, b = ((10 * 60, 12 * 60 + 30) if wd == 4 else (19 * 60, 20 * 60 + 30))
+    m = n.hour * 60 + n.minute
+    return (b - m) if a <= m < b else 0
+
+
+def review_window(n):
+    """בתוך חלון השליחה (ראה review_window_left)."""
+    return review_window_left(n) > 0
+
+
+def review_round_quota(cap_left, minutes_left, every_min=10):
+    """[02/12 'שיתפזר על פני החלון'] כמה לשלוח בסבב הזה כדי שהתקרה היומית תתפזר עד סוף החלון (סבב כל every_min דק')."""
+    if cap_left <= 0 or minutes_left <= 0:
+        return 0
+    rounds = max(1, -(-int(minutes_left) // every_min))
+    return max(1, -(-int(cap_left) // rounds))
+
+
+def _dt_il_now(now):
+    import datetime as _dtn
+    from zoneinfo import ZoneInfo as _ZN
+    return _dtn.datetime.fromtimestamp(now, _ZN("Asia/Jerusalem"))
 
 
 def review_sent_today(sent, now):
@@ -17050,8 +17072,8 @@ CRM_AUTOMATIONS = [
     ("ai_digest", "התראות AI במייל", "כל יום ב-11:00 (לא בשבת וחג)", "מייל לבעל המשרד עם השינויים בטאב AI", "יוצא", ("AI_DIGEST", "not0"), ("התראות AI",)),
     ("bpage_digest", "התאמות חדשות — פוש יומי", "כל יום ב-10:00", "פוש לסוכנים על התאמות חדשות לדפי קונה", "יוצא", ("BPAGE_DIGEST", "not0"), ()),
     ("wa_click", "וואטסאפ מהטלפון", "סוכן פותח וואטסאפ מאפי", "נספר ביומן לפי מסך", "יוצא", None, ("וואטסאפ מהטלפון —",)),
-    ("review_req", "בקשת ביקורת בגוגל", "שבוע אחרי שעסקה נכנסה עם נייד (עד 30 ביום, שעות עבודה)", "וואטסאפ רשמי ללקוח בשם הסוכן + סימון בעסקאות ב-CRM", "יוצא", ("REVIEW_REQUESTS", "not0"), ("בקשת ביקורת",)),
-    ("review_inv", "בקשת ביקורת בגוגל — חשבוניות", "שבוע אחרי חשבונית מעל 10,000 ₪ ללקוח שאינו איש צוות (עד 20 ביום, כולל היסטוריה)", "וואטסאפ רשמי ללקוח בשם הסוכן (או צוות המשרד), טלפון אחד = הודעה אחת", "יוצא", ("REVIEW_INV", "not0"), ("בקשת ביקורת (חשבונית)",)),
+    ("review_req", "בקשת ביקורת בגוגל", "שבוע אחרי שעסקה נכנסה עם נייד (עד 30 ביום, א'-ה' 19:00-20:30, ו' 10:00-12:30)", "וואטסאפ רשמי ללקוח בשם הסוכן + סימון בעסקאות ב-CRM", "יוצא", ("REVIEW_REQUESTS", "not0"), ("בקשת ביקורת",)),
+    ("review_inv", "בקשת ביקורת בגוגל — חשבוניות", "שבוע אחרי חשבונית מעל 10,000 ₪ ללקוח שאינו איש צוות (עד 20 ביום, כולל היסטוריה, א'-ה' 19:00-20:30, ו' 10:00-12:30)", "וואטסאפ רשמי ללקוח בשם הסוכן (או צוות המשרד), טלפון אחד = הודעה אחת", "יוצא", ("REVIEW_INV", "not0"), ("בקשת ביקורת (חשבונית)",)),
     ("shabbat", "השתקה בשבת וחג", "שעה לפני כניסת שבת/חג", "עוצר פוש ווואטסאפ עד שעה אחרי היציאה", "מערכת", ("SHABBAT_AUTO", "not0"), ()),
 ]
 
@@ -20197,7 +20219,7 @@ def register(app, G):
         if G["_quiet_hours"]() or G["_quiet_mode"]() or G["_switch_off"]("wa_official_off"):
             return _rv_stop("quiet_hours / quiet_mode / wa_official_off")
         if not review_window(_drr.datetime.fromtimestamp(now, _ZRR("Asia/Jerusalem"))):
-            return _rv_stop("outside_window (Sun-Thu 10-19, Fri 10-13)")
+            return _rv_stop("outside_window (Sun-Thu 19:00-20:30, Fri 10:00-12:30)")
         link = _review_link()
         fn = G.get("_deal_history_linked")
         if not (link and fn):
@@ -20210,7 +20232,8 @@ def register(app, G):
                 cap = int(os.environ.get("REVIEW_DAILY_MAX", "30") or 30)
             except ValueError:
                 cap = 30
-            left = min(5, cap - review_sent_today(sent, now))   # עד 5 בכל סבב — מתפזר על פני היום
+            left = review_round_quota(cap - review_sent_today(sent, now),
+                                      review_window_left(_dt_il_now(now)))   # [02/12] מתפזר על כל החלון
             if left <= 0:
                 return _rv_stop("daily_cap_reached", cap=cap, sent_today=review_sent_today(sent, now))
             office = ((G["_load_config"]() or {}).get("v2_office") or {}).get("name") or ""
@@ -20349,7 +20372,7 @@ def register(app, G):
         if G["_quiet_hours"]() or G["_quiet_mode"]() or G["_switch_off"]("wa_official_off"):
             return _rvi_stop("quiet_hours / quiet_mode / wa_official_off")
         if not review_window(_dri.datetime.fromtimestamp(now, _ZRI("Asia/Jerusalem"))):
-            return _rvi_stop("outside_window (Sun-Thu 10-19, Fri 10-13)")
+            return _rvi_stop("outside_window (Sun-Thu 19:00-20:30, Fri 10:00-12:30)")
         link = _review_link()
         sbi = G.get("_sbdb")
         if not link or not (sbi and sbi.enabled()):
@@ -20360,7 +20383,8 @@ def register(app, G):
             cfg = G["_load_config"]() or {}
             sent = cfg.get("v2_review_inv_sent") or {}
             cap = _rvi_env("REVIEW_INV_DAILY_MAX", 20)
-            left = min(5, cap - review_sent_today(sent, now))
+            left = review_round_quota(cap - review_sent_today(sent, now),
+                                      review_window_left(_dt_il_now(now)))   # [02/12] מתפזר על כל החלון
             if left <= 0:
                 return _rvi_stop("daily_cap_reached", cap=cap, sent_today=review_sent_today(sent, now))
             src = _rvi_sources()
