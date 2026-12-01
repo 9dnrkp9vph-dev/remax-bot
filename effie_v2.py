@@ -11606,6 +11606,23 @@ V2_MEETS_HTML = r"""<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset
   .late .tile{background:#fff}
   .late .sb{color:#C24040;font-weight:700}
   .grpT{font-size:13px;font-weight:800;color:#7A5E1C;letter-spacing:.05em;padding:2px 2px 0}
+  /* [MEETS-NOW 01/12] אזורים: באיחור (אדום) / היום / בהמשך (מתקפל לפי יום) */
+  .sec2{display:flex;flex-direction:column;gap:8px}
+  .secH{display:flex;justify-content:space-between;align-items:center;font-size:13.5px;font-weight:800;color:#5B6472;padding:0 4px}
+  .secH.red{color:#C24040}
+  .late .secH{padding:9px 0 2px}
+  .fold{background:#fff;border-radius:16px;box-shadow:0 6px 20px rgba(30,58,95,.06);overflow:hidden}
+  .fold .fh{display:flex;justify-content:space-between;align-items:center;padding:13px 15px;font-size:14px;font-weight:700;cursor:pointer;min-height:46px}
+  .fold .fh i{font-style:normal;color:#6B7280;font-weight:700;font-size:13px}
+  .fold .fb{padding:0 15px 4px;border-top:1px solid #F0EDE3}
+  .bt{height:36px;min-width:44px;border-radius:11px;padding:0 10px;font-size:13px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;gap:5px;border:0;cursor:pointer;font-family:inherit}
+  .bt.call{background:#2E6BD6;color:#fff}
+  .bt.ok{background:#157A43;color:#fff}
+  .bt.sec{background:#fff;border:1.5px solid #DCD6C8;color:#1E3A5F}
+  .bt.more{background:#fff;border:1.5px solid #DCD6C8;color:#5B6472}
+  .moreL{text-align:center;font-size:13px;font-weight:700;color:#C24040;padding:8px 0 10px;cursor:pointer}
+  .doneL{text-align:center;font-size:14px;font-weight:700;color:#2E6BD6;padding:10px 0;cursor:pointer}
+  .mAct{display:flex;align-items:center;gap:11px;background:#fff;border:1.5px solid #E3DFD2;border-radius:14px;padding:12px 14px;font-size:14.5px;font-weight:700;cursor:pointer;min-height:48px}
   .empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:30px 18px;
       background:#fff;border-radius:20px;box-shadow:0 6px 20px rgba(30,58,95,.06)}
   .empty .ic{width:72px;height:72px;border-radius:50%;background:#F6EEDB;display:flex;align-items:center;justify-content:center}
@@ -11668,11 +11685,10 @@ V2_MEETS_HTML = r"""<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset
       <input id="mq" placeholder="חיפוש: כתובת, סוכן, בעל הנכס או הערה" oninput="render()" aria-label="חיפוש ביומן"
              style="width:100%;box-sizing:border-box;padding:11px 14px;border:1.5px solid #E3DFD2;border-radius:14px;background:#fff;font-size:16px;font-family:inherit;color:#1E3A5F">
     </div>
-    <div class="segs">
-      <div class="sg on" data-f="all" onclick="setFilter(this)">הכל</div>
-      <div class="sg" data-f="before" onclick="setFilter(this)">לפני פגישה</div>
-      <div class="sg" data-f="after" onclick="setFilter(this)">אחרי פגישה</div>
-      <div class="sg" data-f="done" onclick="setFilter(this)">בוצע</div>
+    <!-- [MEETS-NOW 01/12 אייל: כיוון ג'] בלי טאבים — באיחור / היום / בהמשך; מנהל ומתאמת: בורר סוכן -->
+    <div id="agWrap" style="display:none">
+      <select id="agSel" onchange="setAgent(this.value)" aria-label="סינון לפי סוכן"
+              style="width:100%;padding:11px 13px;border:1.5px solid #E3DFD2;border-radius:14px;background:#fff;font-size:16px;font-family:inherit;color:#1E3A5F"></select>
     </div>
 
     <div class="sync"><i></i><span>כל פגישה שנקבעת נרשמת גם ביומן Google של הסוכן</span></div>
@@ -11732,9 +11748,7 @@ function closeSheet(){ el('sheet').style.display = 'none'; el('ovl').style.displ
   document.body.style.overflow = '';
   (function(){ var m = document.querySelector('main'); if (m) m.style.overflow = ''; })(); }
 
-var MEETS = [], FILTER = 'all', MULTI = false;
-try{ FILTER = localStorage.getItem('v2st:meets') || 'all'; }catch(e){}
-if (['all','before','after','done'].indexOf(FILTER) < 0) FILTER = 'all';   // מיגרציה מפילטרים ישנים
+var MEETS = [], MULTI = false;
 
 /* תאריכי הפגישות מגיעים בכמה צורות: yyyy-mm-dd / dd/mm/yyyy, עם או בלי שעה, בכל סדר */
 function parseWhen(s){
@@ -11771,33 +11785,24 @@ function itemRow(m, i){
   var meet = m.status === 'meeting';
   var w = parseWhen(m.date);
   var dd = w.d ? dayDiff(w.d) : 99;
-  var late = w.d && dd < 0;
-  var whenTx = late ? ((w.d.getDate()) + '/' + (w.d.getMonth() + 1) + (w.time ? ' ' + w.time : ''))
+  var late = !m.done && w.d && dd < 0;   // [MEETS-NOW] מה שבוצע לא 'באיחור' (באג מ-01/12)
+  var whenTx = (w.d && dd < 0) ? ((w.d.getDate()) + '/' + (w.d.getMonth() + 1) + (w.time ? ' ' + w.time : ''))
     : dd === 0 ? (w.time || 'היום') : dd === 1 ? ('מחר' + (w.time ? ' ' + w.time : ''))
     : w.d ? (('0' + w.d.getDate()).slice(-2) + '/' + ('0' + (w.d.getMonth() + 1)).slice(-2) + (w.time ? ' ' + w.time : '')) : '';
   var who = whoLine(m);
-  var sb = late ? (['באיחור', m.label || '', whenTx, who].filter(Boolean).join(' · '))
-    : ['נכס נולד', m.owner ? ('בעל הנכס: ' + m.owner) : '', who].filter(Boolean).join(' · ');
-  var acts = '<div class="acts">' +
-    (m.ophone ? '<button class="sq" style="background:#EAF0FA" onclick="location.href=\'tel:' + esc(m.ophone) + '\'" aria-label="חיוג">' +
-      '<svg width="13" height="13" viewBox="0 0 22 22"><path d="M5 3.5C4 4.5 3.5 6 4 7.5c1.2 4 5.5 8.5 9.5 10 1.5.6 3 .1 4-1l-2.6-2.9-2.2 1c-1.8-1-3.8-3-4.8-4.8l1-2.2z" fill="none" stroke="#2E6BD6" stroke-width="1.7" stroke-linejoin="round"/></svg></button>' : '') +
-    (m.wa ? '<button class="sq" style="background:#E7F7EE" onclick="window.open(\'https://wa.me/' + esc(m.wa) + '\',\'_blank\')" aria-label="וואטסאפ">' +
-      '<svg width="13" height="13" viewBox="0 0 16 16"><path d="M13.5 8A5.5 5.5 0 1 1 8 2.5c3 0 5.5 2.5 5.5 5.5zM8 13.5L5.5 14l.5-2.3" fill="none" stroke="#1FAF5E" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' : '') +
-    '<button class="sq" style="background:#F5F3EC" onclick="editMeet(' + i + ')" aria-label="עריכה">' +
-      '<svg width="12" height="12" viewBox="0 0 16 16"><path d="M10.5 2.5l3 3L6 13l-3.7.7L3 10z" fill="none" stroke="#5B6472" stroke-width="1.6" stroke-linejoin="round"/></svg></button>' +
+  var sb = late ? ([whenTx, m.owner ? ('בעל הנכס: ' + m.owner) : '', who].filter(Boolean).join(' · '))
+    : m.done ? ([whenTx, m.owner ? ('בעל הנכס: ' + m.owner) : '', who].filter(Boolean).join(' · '))
+    : [m.owner ? ('בעל הנכס: ' + m.owner) : '', who].filter(Boolean).join(' · ');
+  // [MEETS-NOW 01/12] שני כפתורים גלויים (חייג · בוצע), 'דחה למחר' במה שבאיחור, והשאר תחת 'עוד'
+  var CALL_I = '<svg width="13" height="13" viewBox="0 0 22 22"><path d="M5 3.5C4 4.5 3.5 6 4 7.5c1.2 4 5.5 8.5 9.5 10 1.5.6 3 .1 4-1l-2.6-2.9-2.2 1c-1.8-1-3.8-3-4.8-4.8l1-2.2z" fill="none" stroke="#fff" stroke-width="1.9" stroke-linejoin="round"/></svg>';
+  var OK_I = '<svg width="13" height="13" viewBox="0 0 16 16"><path d="M2.5 8.5l3.5 3.5 7-8" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var acts = '<div class="acts" style="flex-wrap:wrap">' +
     (m.done
-      ? '<button class="sq" style="background:#F0EDE3" onclick="undoneMeet(' + i + ')" aria-label="החזר לפעיל">' +
-        '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M4 8a4 4 0 1 1 1.2 2.8M4 8V5M4 8h3" fill="none" stroke="#6B7280" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>'
-      : '<button class="sq" style="background:#E7F7EE" onclick="doneMeet(' + i + ')" aria-label="בוצע">' +
-        '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M2.5 8.5l3.5 3.5 7-8" fill="none" stroke="#1FAF5E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>') +
-    // [KIT 09/11] תיק פרזנטציה — רק לפגישה מנכס נולד (פגישה ידנית — תיק ידני במסך התיקים)
-    (String(m.skey || '').indexOf('manual:') !== 0
-      ? '<button class="sq" style="background:#F6EEDB" onclick="kitFromMeet(' + i + ')" aria-label="תיק לפני פגישה">' +
-        '<svg width="13" height="13" viewBox="0 0 16 16"><path d="M4 1.5h5.5L12.5 4.5v10h-8.5z" fill="none" stroke="#7A5E1C" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 8h4M6.5 11h4" stroke="#7A5E1C" stroke-width="1.5" stroke-linecap="round"/></svg></button>'
-      : '') +
-    // [MEET-DEL 22/10] מחיקה — אייל: "כפתור מחק ושימחק גם את הפגישה מהיומן"
-    '<button class="sq" style="background:#FBEDED" onclick="delMeet(' + i + ')" aria-label="מחיקה">' +
-      '<svg width="13" height="13" viewBox="0 0 16 16"><path d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.7 9h6.6l.7-9M6.7 7v4.5M9.3 7v4.5" fill="none" stroke="#C24040" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
+      ? '<button class="bt sec" onclick="undoneMeet(' + i + ')">החזר לפעיל</button>'
+      : ((m.ophone && !late ? '<button class="bt call" onclick="location.href=\'tel:' + esc(m.ophone) + '\'">' + CALL_I + 'חייג</button>' : '') +
+         '<button class="bt ok" onclick="doneMeet(' + i + ')">' + OK_I + 'בוצע</button>' +
+         (late ? '<button class="bt sec" onclick="postponeMeet(' + i + ')">דחה למחר</button>' : ''))) +
+    '<button class="bt more" onclick="moreMeet(' + i + ')" aria-label="עוד פעולות">עוד ⋯</button>' +
     '</div>';
   // תגית לפני/אחרי פגישה — צ'יפ קטן על הפולו-אפ
   var tagChip = (!meet && m.tag)
@@ -11812,50 +11817,121 @@ function itemRow(m, i){
     (whenTx && !late ? '<div class="when" style="' + (meet ? 'color:#2E6BD6;background:#EAF0FA' : 'color:#7A5E1C;background:#F6EEDB') + '">' + esc(whenTx) + '</div>' : '') +
     '</div>';
 }
+/* [MEETS-NOW 01/12 אייל: 'תבנה את ג''] בלי טאבים — באיחור (צריך לסגור) / היום / בהמשך לפי יום, מתקפל.
+   'בוצעו' בקישור בתחתית; מנהל ומתאמת — בורר סוכן; חיפוש — בכל הרשומות כמו קודם. */
+var AGENT_F = '', SHOW_DONE = false, LATE_ALL = false, FOLD_OPEN = {};
+try{ AGENT_F = localStorage.getItem('v2st:meetsAg') || ''; }catch(e){}
+var WD = ['א\'', 'ב\'', 'ג\'', 'ד\'', 'ה\'', 'ו\'', 'שבת'];
+function dLabel(d, dd){
+  var dm = ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2);
+  if (dd === 1) return 'מחר · יום ' + WD[d.getDay()] + ' ' + dm;
+  return (d.getDay() === 6 ? 'שבת ' : 'יום ' + WD[d.getDay()] + ' ') + dm;
+}
+function agentOk(m){ return !AGENT_F || String(m.agent || '').trim() === AGENT_F; }
+function fillAgents(){
+  if (!MULTI){ el('agWrap').style.display = 'none'; return; }
+  var seen = {}, list = [];
+  MEETS.forEach(function(m){ var a = String(m.agent || '').trim(); if (a && !seen[a]){ seen[a] = 1; list.push(a); } });
+  list.sort(function(a, b){ return a.localeCompare(b, 'he'); });
+  if (AGENT_F && !seen[AGENT_F]) list.unshift(AGENT_F);
+  el('agSel').innerHTML = '<option value="">כל הסוכנים</option>' + list.map(function(a){
+    return '<option value="' + esc(a) + '"' + (a === AGENT_F ? ' selected' : '') + '>' + esc(a) + '</option>'; }).join('');
+  el('agWrap').style.display = '';
+}
+function setAgent(v){
+  AGENT_F = v || '';
+  try{ localStorage.setItem('v2st:meetsAg', AGENT_F); }catch(e){}
+  render();
+}
+function rowsHtml(xs){ return xs.map(function(x){ return itemRow(x.m, x.i); }).join(''); }
 function render(){
-  // חיפוש חופשי (23/08): טקסט בשדה → מחפשים בכל הרשומות, מכל הקטגוריות כולל
-  // "בוצע" (מתעלמים מהטאב); ריק → סינון הקטגוריה הרגיל
   var q = '';
   try{ q = (el('mq').value || '').trim(); }catch(e){}
-  var pool = q ? MEETS.filter(function(m){ return meetMatches(m, q); })
-    : MEETS.filter(function(m){
-        if (FILTER === 'done') return m.done;
-        if (m.done) return false;                   // 'בוצע' מוסתר מהתצוגות הפעילות
-        if (FILTER === 'before') return m.tag === 'before';
-        if (FILTER === 'after') return m.tag === 'after';
-        return true;                                // הכל (פעילים)
-      });
-  var withD = pool.map(function(m) {
-    var idx = MEETS.indexOf(m);
+  var all = MEETS.map(function(m, i){
     var w = parseWhen(m.date);
-    return {m: m, i: idx, d: w.d, dd: w.d ? dayDiff(w.d) : 99};
-  });
-  var isDone = FILTER === 'done';
-  var late = isDone ? [] : withD.filter(function(x){ return !x.m.done && x.d && x.dd < 0; });
-  var rest = isDone ? withD : withD.filter(function(x){ return x.m.done || !(x.d && x.dd < 0); });
-  rest.sort(function(a, b){ return isDone ? (b.d || 0) - (a.d || 0) : (a.d || 0) - (b.d || 0); });
-  late.sort(function(a, b){ return (b.d || 0) - (a.d || 0); });   // באיחור: האחרון שפוספס ראשון
-  var nDrafts = (FILTER === 'all' && !q) ? DRAFTS.length : 0;
-  el('cnt').textContent = late.length + rest.length + nDrafts;
-  // 20/10 (אייל): הלבנים (היום והקרובים) למעלה, הוורודים (באיחור) למטה; טיוטות ההחתמה ביניהם
+    return {m: m, i: i, d: w.d, dd: w.d ? dayDiff(w.d) : 99};
+  }).filter(function(x){ return agentOk(x.m); });
   var h = '';
-  if (rest.length){
-    h += '<div class="card" style="margin-bottom:13px">' + rest.map(function(x){ return itemRow(x.m, x.i); }).join('') + '</div>';
+  if (q){   // חיפוש: כל הרשומות, גם בוצע
+    var hits = all.filter(function(x){ return meetMatches(x.m, q); })
+      .sort(function(a, b){ return (a.d || 0) - (b.d || 0); });
+    el('cnt').textContent = hits.length + ' תוצאות';
+    el('list').innerHTML = hits.length ? '<div class="card">' + rowsHtml(hits) + '</div>'
+      : '<div class="empty"><div class="ic"><svg width="26" height="26" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5" fill="none" stroke="#C29435" stroke-width="2"/><path d="M10.5 10.5L14 14" stroke="#C29435" stroke-width="2" stroke-linecap="round"/></svg></div>' +
+        '<div class="t">לא נמצא ביומן</div>' +
+        '<div class="s">לא נמצאו פגישות או פולו-אפ עבור "' + esc(q) + '" — נסה מילה אחרת או נקה את החיפוש</div></div>';
+    return;
   }
-  if (nDrafts){
-    h += '<div class="card" style="margin-bottom:13px">' +
-      DRAFTS.map(function(d, di){ return draftRow(d, di); }).join('') + '</div>';
+  var done = all.filter(function(x){ return x.m.done; });
+  if (SHOW_DONE){
+    done.sort(function(a, b){ return (b.d || 0) - (a.d || 0); });
+    el('cnt').textContent = done.length + ' בוצעו';
+    h += '<div class="doneL" onclick="SHOW_DONE=false;render()">→ חזרה ליומן</div>';
+    h += done.length ? '<div class="card">' + rowsHtml(done) + '</div>'
+      : '<div class="empty"><div class="t">עוד לא סומן דבר כבוצע</div></div>';
+    el('list').innerHTML = h;
+    return;
   }
+  var act = all.filter(function(x){ return !x.m.done; });
+  var late = act.filter(function(x){ return x.d && x.dd < 0; }).sort(function(a, b){ return (b.d || 0) - (a.d || 0); });
+  var today = act.filter(function(x){ return x.d && x.dd === 0; }).sort(function(a, b){ return a.d - b.d || String(parseWhen(a.m.date).time).localeCompare(parseWhen(b.m.date).time); });
+  var later = act.filter(function(x){ return !x.d || x.dd > 0; });
+  el('cnt').textContent = today.length + ' היום';
   if (late.length){
-    h += '<div class="late">' + late.map(function(x){ return itemRow(x.m, x.i); }).join('') + '</div>';
+    var shownLate = LATE_ALL ? late : late.slice(0, 3);
+    h += '<div class="late"><div class="secH red"><span>באיחור — צריך לסגור</span><span>' + late.length + '</span></div>' +
+      rowsHtml(shownLate) +
+      (late.length > 3 ? '<div class="moreL" onclick="LATE_ALL=!LATE_ALL;render()">' +
+        (LATE_ALL ? 'הצג פחות ▴' : 'עוד ' + (late.length - 3) + ' באיחור ▾') + '</div>' : '') + '</div>';
   }
-  el('list').innerHTML = h ||
-    (q ? '<div class="empty"><div class="ic"><svg width="26" height="26" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5" fill="none" stroke="#C29435" stroke-width="2"/><path d="M10.5 10.5L14 14" stroke="#C29435" stroke-width="2" stroke-linecap="round"/></svg></div>' +
-      '<div class="t">לא נמצא ביומן</div>' +
-      '<div class="s">לא נמצאו פגישות או פולו-אפ עבור "' + esc(q) + '" — נסה מילה אחרת או נקה את החיפוש</div></div>'
-    : '<div class="empty"><div class="ic"><svg width="26" height="26" viewBox="0 0 16 16"><path d="M2.5 8.5l3.5 3.5 7-8" fill="none" stroke="#C29435" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>' +
-      '<div class="t">' + (FILTER === 'done' ? 'עוד לא סומן דבר כבוצע' : FILTER === 'before' ? 'אין פולו-אפ "לפני פגישה"' : FILTER === 'after' ? 'אין פולו-אפ "אחרי פגישה"' : 'הכל מטופל') + '</div>' +
-      '<div class="s">פגישה או פולו-אפ נקבעים מכרטיס נכס במסך נכס נולד — ויופיעו כאן וביומן</div></div>');
+  h += '<div class="sec2"><div class="secH"><span>היום</span><span>' + today.length + '</span></div>' +
+    (today.length ? '<div class="card">' + rowsHtml(today) + '</div>'
+      : '<div class="card" style="padding:14px 15px;font-size:13.5px;color:#6B7280">אין פגישות או פולו-אפ להיום</div>') + '</div>';
+  if (DRAFTS.length && !AGENT_F){
+    h += '<div class="sec2"><div class="secH"><span>טיוטות להחתמה</span><span>' + DRAFTS.length + '</span></div>' +
+      '<div class="card">' + DRAFTS.map(function(d, di){ return draftRow(d, di); }).join('') + '</div></div>';
+  }
+  if (later.length){
+    var groups = [], gmap = {};
+    later.sort(function(a, b){ return (a.d ? a.d.getTime() : 9e15) - (b.d ? b.d.getTime() : 9e15); }).forEach(function(x){
+      var k = !x.d ? 'none' : x.dd <= 6 ? 'd' + x.dd : 'far';
+      if (!gmap[k]){ gmap[k] = {k: k, t: !x.d ? 'בלי תאריך' : x.dd <= 6 ? dLabel(x.d, x.dd) : 'בעוד שבוע ויותר', xs: []}; groups.push(gmap[k]); }
+      gmap[k].xs.push(x);
+    });
+    h += '<div class="sec2"><div class="secH"><span>בהמשך</span><span>' + later.length + '</span></div>' +
+      groups.map(function(g){
+        var open = !!FOLD_OPEN[g.k];
+        return '<div class="fold"><div class="fh" onclick="FOLD_OPEN[\'' + g.k + '\']=!FOLD_OPEN[\'' + g.k + '\'];render()"><span>' + esc(g.t) + '</span>' +
+          '<i>' + g.xs.length + (open ? ' ▴' : ' ▾') + '</i></div>' +
+          (open ? '<div class="fb">' + rowsHtml(g.xs) + '</div>' : '') + '</div>';
+      }).join('') + '</div>';
+  }
+  h += '<div class="doneL" onclick="SHOW_DONE=true;render()">בוצעו (' + done.length + ') ←</div>';
+  el('list').innerHTML = h;
+}
+function postponeMeet(i){   // דחייה למחר — אותה שעה; מעדכן גם את יומן Google (אותו מסלול כמו עריכה)
+  var m = MEETS[i]; if (!m) return;
+  var w = parseWhen(m.date), t = new Date(); t.setDate(t.getDate() + 1);
+  var dt = t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2) + 'T' + (w.time || '10:00');
+  POST('/api/newborn/status/edit', {skey: m.skey || '', date: dt, status: m.status, note: m.note || '',
+    agent: '', tag: m.status === 'followup' ? (m.tag || '') : ''}).then(function(j){
+    if (!j.ok){ toast(j.reason === 'forbidden' ? 'אין הרשאה' : 'שגיאה'); return; }
+    toast('נדחה למחר' + (j.calendar === false ? '' : ' + היומן')); load();
+  }).catch(function(){ toast('שגיאה'); });
+}
+function moreMeet(i){   // 'עוד ⋯' — חיוג, וואטסאפ, עריכה, תיק לפני פגישה, מחיקה
+  var m = MEETS[i]; if (!m) return;
+  var it = function(on, ic, t, red){
+    return '<div class="mAct" onclick="closeSheet();' + on + '"' + (red ? ' style="color:#C24040;border-color:#F3D3D3;background:#FBEDED"' : '') + '>' + ic + '<span>' + t + '</span></div>';
+  };
+  openSheet('<h3 style="margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(m.addr || '') + '</h3>' +
+    (m.ophone ? it('location.href=\'tel:' + esc(m.ophone) + '\'', '<svg width="16" height="16" viewBox="0 0 22 22"><path d="M5 3.5C4 4.5 3.5 6 4 7.5c1.2 4 5.5 8.5 9.5 10 1.5.6 3 .1 4-1l-2.6-2.9-2.2 1c-1.8-1-3.8-3-4.8-4.8l1-2.2z" fill="none" stroke="#2E6BD6" stroke-width="1.7" stroke-linejoin="round"/></svg>', 'חיוג לבעל הנכס') : '') +
+    (m.wa ? it('window.open(\'https://wa.me/' + esc(m.wa) + '\',\'_blank\')', '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M13.5 8A5.5 5.5 0 1 1 8 2.5c3 0 5.5 2.5 5.5 5.5zM8 13.5L5.5 14l.5-2.3" fill="none" stroke="#157A43" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>', 'וואטסאפ') : '') +
+    it('editMeet(' + i + ')', '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M10.5 2.5l3 3L6 13l-3.7.7L3 10z" fill="none" stroke="#5B6472" stroke-width="1.6" stroke-linejoin="round"/></svg>', 'עריכה (מועד, סוכן, הערה)') +
+    (String(m.skey || '').indexOf('manual:') !== 0
+      ? it('kitFromMeet(' + i + ')', '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M4 1.5h5.5L12.5 4.5v10h-8.5z" fill="none" stroke="#7A5E1C" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 8h4M6.5 11h4" stroke="#7A5E1C" stroke-width="1.5" stroke-linecap="round"/></svg>', 'תיק לפני פגישה') : '') +
+    it('delMeet(' + i + ')', '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.7 9h6.6l.7-9M6.7 7v4.5M9.3 7v4.5" fill="none" stroke="#C24040" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>', 'מחיקה (גם מיומן Google)', true) +
+    '<button class="btn btn-sec" onclick="closeSheet()">סגירה</button>');
 }
 function meetMatches(m, q){
   // טוקנים: כולם חייבים להופיע איפשהו — כתובת/סוכן/מתאם/בעל הנכס+טלפון/תווית/הערה/תאריך/סוג/תגית/בוצע
@@ -11864,13 +11940,6 @@ function meetMatches(m, q){
              m.tag === 'before' ? 'לפני פגישה' : m.tag === 'after' ? 'אחרי פגישה' : '',
              m.done ? 'בוצע' : ''].join(' ').toLowerCase();
   return String(q || '').toLowerCase().split(/\s+/).every(function(t){ return !t || hay.indexOf(t) >= 0; });
-}
-function setFilter(node){
-  FILTER = node.getAttribute('data-f');
-  try{ localStorage.setItem('v2st:meets', FILTER); }catch(e){}
-  var sgs = node.parentNode.children;
-  for (var i = 0; i < sgs.length; i++) sgs[i].classList.toggle('on', sgs[i] === node);
-  render();
 }
 var MYNAME = '', AG_OPTS = [];
 function dt15Opts(sel){
@@ -12020,7 +12089,7 @@ function doneMeet(i){
   var m = MEETS[i]; if (!m) return;
   POST('/api/newborn/status/done', {skey: m.skey || '', done: true}).then(function(j){
     if (!j.ok){ toast(j.reason === 'forbidden' ? 'אין הרשאה' : 'שגיאה'); return; }
-    toast('סומן כבוצע · עבר לקטגוריית "בוצע"'); load();
+    toast('סומן כבוצע'); load();
   });
 }
 function delMeet(i){   // [MEET-DEL] מחיקה לצמיתות — השרת מוחק גם את האירוע ביומן Google
@@ -12061,6 +12130,7 @@ function load(){
     rs[0] = swrJ(rs[0], 'meets'); swrPut('meets', rs[0]);
     MEETS = (rs[0] && rs[0].results) || [];
     DRAFTS = (rs[1] && rs[1].drafts) || [];
+    fillAgents();
     try{ localStorage.setItem('v2c:meets', JSON.stringify(MEETS.slice(0, 100))); }catch(e){}
     render();
   }).catch(function(){});
@@ -12083,8 +12153,6 @@ function goDraft(di){
     var c = JSON.parse(localStorage.getItem('v2c:meets') || 'null');
     if (c){ MEETS = c; }
   }catch(e){}
-  var sgs = document.querySelectorAll('.sg');
-  for (var i = 0; i < sgs.length; i++) sgs[i].classList.toggle('on', sgs[i].getAttribute('data-f') === FILTER);
   if (MEETS.length) render();
   GET('/api/auth/whoami').then(function(j){
     if (!j.ok){ location.replace('/v2'); return; }

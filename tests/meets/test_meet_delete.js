@@ -23,11 +23,16 @@ const env = {
   load: () => calls.push(['load']),
   confirm: (m) => { calls.push(['confirm', m]); return confirmAns; },
 };
-const code = [vr('CAL_SVG'), vr('FU_SVG'), vr('LATE_SVG'), fn('esc'), fn('parseWhen'), fn('dayDiff'), fn('whoLine'), fn('itemRow'), fn('delMeet')].join('\n');
-const T = new Function(...Object.keys(env), code + ';return {itemRow, delMeet};')(...Object.values(env));
+// [MEETS-NOW 01/12] המחיקה עברה ל'עוד ⋯' (כיוון ג') — הכרטיס מציג 'עוד', והגיליון מציג מחיקה אדומה
+let sheetHtml = '';
+env.openSheet = (h) => { sheetHtml = h; };
+env.closeSheet = () => {};
+const code = [vr('CAL_SVG'), vr('FU_SVG'), vr('LATE_SVG'), fn('esc'), fn('parseWhen'), fn('dayDiff'), fn('whoLine'), fn('itemRow'), fn('moreMeet'), fn('delMeet')].join('\n');
+const T = new Function(...Object.keys(env), code + ';return {itemRow, moreMeet, delMeet};')(...Object.values(env));
 const h = T.itemRow(env.MEETS[0], 0);
-ck(h.includes('onclick="delMeet(0)"'), 'trash button in card');
-ck(h.includes('#FBEDED') && h.includes('aria-label="מחיקה"'), 'trash style + label');
+ck(h.includes('onclick="moreMeet(0)"') && !h.includes('delMeet(0)'), 'more button in card, trash hidden');
+T.moreMeet(0);
+ck(sheetHtml.includes('delMeet(0)') && sheetHtml.includes('#FBEDED') && sheetHtml.includes('מחיקה'), 'trash in more sheet');
 // ביטול באישור — לא נמחק
 confirmAns = false; T.delMeet(0);
 ck(!calls.some(c => c[0] === '/api/newborn/status/delete'), 'no delete when cancelled');
