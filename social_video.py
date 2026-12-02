@@ -799,7 +799,7 @@ def vid_pick(http, api_key, images, desc, feats):
         content.append({"type": "text", "text": _PICK_PROMPT + str(desc or "")[:1500]})
         r = http.post("https://api.anthropic.com/v1/messages",
                       headers={"anthropic-version": "2023-06-01", "x-api-key": api_key, "content-type": "application/json"},
-                      json={"model": CLAUDE_MODEL, "max_tokens": 600, "messages": [{"role": "user", "content": content}]},
+                      json={"model": CLAUDE_MODEL, "max_tokens": 4000, "messages": [{"role": "user", "content": content}]},
                       timeout=90)
         if getattr(r, "status_code", 200) >= 400:
             return fb

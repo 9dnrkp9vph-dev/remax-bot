@@ -389,6 +389,33 @@ input, textarea, select{ font-size:16px !important; }
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <script>
+/* [STORE-FULL 02/12] אחסון הדפדפן מלא (העותקים השמורים v2s:/v2c:) → כל שמירה נכשלה בשקט, ו'כניסה כסוכן'
+   נשארה על הטוקן הקודם. עכשיו: שמירה חשובה שנכשלה מפנה את העותקים ומנסה שוב. */
+(function(){
+  function drop(){
+    var ks = [], i, k;
+    for (i = 0; i < localStorage.length; i++){ k = localStorage.key(i); if (k && (k.indexOf('v2s:') === 0 || k.indexOf('v2c:') === 0)) ks.push(k); }
+    ks.forEach(function(x){ localStorage.removeItem(x); });
+    return ks.length;
+  }
+  window.v2DropCache = function(){ try{ return drop(); }catch(e){ return 0; } };
+  try{
+    var orig = Storage.prototype.setItem;
+    if (orig._v2) return;
+    var f = function(k, v){
+      try{ return orig.call(this, k, v); }
+      catch(e){
+        var key = String(k);
+        if (this !== window.localStorage || key.indexOf('v2s:') === 0 || key.indexOf('v2c:') === 0) throw e;
+        if (!drop()) throw e;
+        return orig.call(this, k, v);
+      }
+    };
+    f._v2 = true;
+    Storage.prototype.setItem = f;
+  }catch(e){}
+})();
+/* [STORE-FULL] end */
 (function(){
   /* מסמנים אך ורק PWA standalone של iOS (הוסף למסך הבית ב-Safari) — navigator.standalone
      הוא true רק שם; ב-Safari רגיל=false, בדסקטופ ובאפליקציית Capacitor=undefined. מוקדם, בלי הבהוב. */
@@ -1922,6 +1949,7 @@ function impBack(){   // חזרה מסשן בדיקה לחשבון המנהל
     var t = localStorage.getItem('fbTokAdmin');
     var dev = localStorage.getItem('fbDevAdmin');   // [LOGINAS-MGR] מנהל שאינו בעל המשרד — לא מקבל fbDev=1
     back = localStorage.getItem('fbImpBack') || back;
+    if (t && window.v2DropCache) v2DropCache();
     if (t){ localStorage.setItem('fbTok', t); localStorage.setItem('fbDev', dev === '0' ? '0' : '1'); }
     try{ localStorage.removeItem('v2who'); }catch(e){}
     localStorage.removeItem('fbTokAdmin'); localStorage.removeItem('fbDevAdmin'); localStorage.removeItem('fbImpBack');
@@ -1953,6 +1981,7 @@ function loginAsGo(i){
   POST('/api/admin/loginas', {name: p.name}).then(function(j){
     if (!j || !j.ok){ toast(j && j.reason === 'not_agent' ? 'אפשר להיכנס רק כסוכן או מתאמת' : 'לא ניתן להיכנס כ' + p.name); return; }
     try{
+      if (window.v2DropCache) v2DropCache();   // [STORE-FULL] העותקים של המשתמש הקודם
       localStorage.setItem('fbTokAdmin', TOK);
       localStorage.setItem('fbDevAdmin', '0');
       localStorage.setItem('fbImpBack', '/v2/home');
@@ -3796,6 +3825,7 @@ function loginAs(i){
   POST('/api/admin/loginas', {name: p.name}).then(function(j){
     if (!j.ok){ toast('לא ניתן להיכנס כ' + p.name); return; }
     try{
+      if (window.v2DropCache) v2DropCache();   // [STORE-FULL]
       localStorage.setItem('fbTokAdmin', TOK);   // שמירת סשן המנהל — לחזרה בלחיצה
       localStorage.setItem('fbTok', j.token);
       try{ localStorage.removeItem('v2who'); }catch(e){}
@@ -23239,7 +23269,7 @@ def register(app, G):
             r = _rq.post("https://api.anthropic.com/v1/messages",
                          headers={"anthropic-version": "2023-06-01", "x-api-key": G["CLAUDE_API_KEY"],
                                   "content-type": "application/json"},
-                         json={"model": (os.environ.get("CLAUDE_MODEL", "").strip() or "claude-sonnet-5-5"), "max_tokens": 700,
+                         json={"model": (os.environ.get("CLAUDE_MODEL", "").strip() or "claude-sonnet-5-5"), "max_tokens": 4000,
                                "messages": [{"role": "user", "content": prompt}]},
                          timeout=30)
             r.raise_for_status()

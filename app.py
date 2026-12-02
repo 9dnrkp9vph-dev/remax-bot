@@ -47,6 +47,27 @@ CLAUDE_API_KEY   = os.environ["CLAUDE_API_KEY"]
 # [MODEL 01/12] claude-sonnet-4-5 הוצא משימוש ב-30/11 וכל חיפושי ה-AI החזירו 0. מעכשיו המודל במקום אחד,
 # ואפשר להחליף ב-Render (CLAUDE_MODEL) בלי פריסה של קוד.
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "").strip() or "claude-sonnet-5-5"
+
+
+def _claude_text(j):
+    """[AI-TEXT 02/12] הטקסט מהתשובה. התשובה יכולה לפתוח בבלוק 'thinking' — content[0] אינו בהכרח טקסט
+    (כך כל חיפוש שהמודל 'חשב' עליו נפל ב-KeyError: 'text')."""
+    return "".join(b.get("text", "") for b in ((j or {}).get("content") or []) if b.get("type") == "text").strip()
+
+
+def _claude_post(body, timeout=60):
+    """קריאת Claude קצרה (פענוח ל-JSON): ב-Sonnet 5.5 בלי שלב חשיבה — מהיר, ולא אוכל את max_tokens.
+    מודל שלא מקבל את הפרמטר (400) — ניסיון שני בלעדיו, עם מקום לחשיבה."""
+    hd = {"anthropic-version": "2023-06-01", "x-api-key": CLAUDE_API_KEY, "content-type": "application/json"}
+    url = "https://api.anthropic.com/v1/messages"
+    if str(body.get("model", "")).startswith("claude-sonnet-5-5"):
+        r = requests.post(url, headers=hd, json=dict(body, thinking={"type": "between_tools"}), timeout=timeout)
+        if r.status_code != 400:
+            return r
+        log.warning(f"claude thinking param rejected: {r.text[:160]}")
+    return requests.post(url, headers=hd, json=dict(body, max_tokens=max(4000, int(body.get("max_tokens", 0)))), timeout=timeout)
+
+
 TRIGGER_WORD     = os.environ.get("TRIGGER_WORD", "מצגת")
 GOOGLE_SHEETS_API_KEY  = os.environ.get("GOOGLE_SHEETS_API_KEY", "")
 PROPERTIES_SHEET_ID    = os.environ.get("PROPERTIES_SHEET_ID", "1PnQm-ifyLrh6sBbNNQbNlAHmJWeBnbzXJJERmTuaAVM")
@@ -785,21 +806,15 @@ def parse_listing_text(raw_text: str) -> dict:
 - image_labels: רשימה של 4 כיתובים לתמונות לפי מה שמוזכר בטקסט (למשל ["סלון","מטבח","חדר הורים","אמבטיה"]) — השתמש תמיד ב-4 פריטים
 טקסט:
 {raw_text}"""
-    r = requests.post("https://api.anthropic.com/v1/messages",
-        headers={
-            "anthropic-version": "2023-06-01",
-            "x-api-key": CLAUDE_API_KEY,
-            "content-type": "application/json"
-        },
-        json={
+    r = _claude_post({
             "model": CLAUDE_MODEL,
             "max_tokens": 1500,
             "messages": [{"role": "user", "content": prompt}]
-        })
+        }, timeout=60)
     if r.status_code != 200:
         log.error(f"Claude API error: {r.text}")
         return {}
-    text = r.json()["content"][0]["text"].strip()
+    text = _claude_text(r.json())
     text = re.sub(r"```(?:json)?\s*", "", text).strip()
     text = text.strip("`").strip()
     match = re.search(r'\{.*\}', text, re.DOTALL)
@@ -1728,14 +1743,11 @@ def parse_property_for_buyers(text):
 - "מחפש פנטהאוז עד 5 מיליון" → property_type="פנטהאוז", price=5000000, summary_he="פנטהאוז עד 5 מיליון"
 טקסט:
 {text}"""
-    r = requests.post("https://api.anthropic.com/v1/messages",
-        headers={"anthropic-version": "2023-06-01", "x-api-key": CLAUDE_API_KEY, "content-type": "application/json"},
-        json={"model": CLAUDE_MODEL, "max_tokens": 600, "messages": [{"role": "user", "content": prompt}]},
-        timeout=20)
+    r = _claude_post({"model": CLAUDE_MODEL, "max_tokens": 600, "messages": [{"role": "user", "content": prompt}]}, timeout=20)
     if r.status_code != 200:
         log.error(f"buyer-ai parse error: {r.text[:200]}")
         return {}
-    out = re.sub(r"```(?:json)?\s*", "", r.json()["content"][0]["text"].strip()).strip("` \n")
+    out = re.sub(r"```(?:json)?\s*", "", _claude_text(r.json())).strip("` \n")
     m = re.search(r"\{.*\}", out, re.DOTALL)
     try:
         return json.loads(m.group() if m else out)
@@ -1892,13 +1904,7 @@ def parse_search_query(text: str) -> dict:
   cities=["קרית מוצקין","קרית ביאליק"], property_type="דירה"
 טקסט:
 {text}"""
-    r = requests.post("https://api.anthropic.com/v1/messages",
-        headers={
-            "anthropic-version": "2023-06-01",
-            "x-api-key": CLAUDE_API_KEY,
-            "content-type": "application/json"
-        },
-        json={
+    r = _claude_post({
             "model": CLAUDE_MODEL,
             "max_tokens": 800,
             "messages": [{"role": "user", "content": prompt}]
@@ -1906,7 +1912,7 @@ def parse_search_query(text: str) -> dict:
     if r.status_code != 200:
         log.error(f"Search parse error: {r.text}")
         return {}
-    text_out = r.json()["content"][0]["text"].strip()
+    text_out = _claude_text(r.json())
     text_out = re.sub(r"```(?:json)?\s*", "", text_out).strip("` \n")
     match = re.search(r'\{.*\}', text_out, re.DOTALL)
     if match:
@@ -3335,13 +3341,11 @@ def parse_buyer_search_query(text: str) -> dict:
 - budget: התקציב המבוקש בש"ח כמספר עגול (לדוגמה: "2 מיליון" → 2000000, "1.8 מ" → 1800000, "עד 2.5 מ ש"ח" → 2500000). אם לא צוין — null.
 - summary_he: סיכום קצר בעברית (משפט אחד) של מה הסוכן מחפש"""
     try:
-        r = requests.post("https://api.anthropic.com/v1/messages",
-            headers={"anthropic-version":"2023-06-01","x-api-key":CLAUDE_API_KEY,"content-type":"application/json"},
-            json={"model":CLAUDE_MODEL,"max_tokens":400,
+        r = _claude_post({"model":CLAUDE_MODEL,"max_tokens":400,
                   "messages":[{"role":"user","content":prompt}]}, timeout=15)
         if r.status_code != 200:
             return {"query_text": cleaned, "keywords": cleaned.split(), "summary_he": cleaned, "budget": None}
-        out = r.json()["content"][0]["text"].strip()
+        out = _claude_text(r.json())
         out = re.sub(r"```(?:json)?\s*","",out).strip("` \n")
         m = re.search(r"\{.*\}", out, re.DOTALL)
         if m: out = m.group()
@@ -3581,13 +3585,11 @@ def parse_exclusivity_search_query(text: str) -> dict:
 - property_type: סוג נכס מנורמל, או null. קבוצת "גן" — "דירת גן"/"קרקע"/"קומת קרקע"/"קומה 0"/"קוטג'"/"מיני קוטג'" → "דירת גן". אחרת: "פנטהאוז"/"דירה" וכו'
 - summary_he: סיכום קצר בעברית של מה הסוכן מחפש"""
     try:
-        r = requests.post("https://api.anthropic.com/v1/messages",
-            headers={"anthropic-version":"2023-06-01","x-api-key":CLAUDE_API_KEY,"content-type":"application/json"},
-            json={"model":CLAUDE_MODEL,"max_tokens":500,
+        r = _claude_post({"model":CLAUDE_MODEL,"max_tokens":500,
                   "messages":[{"role":"user","content":prompt}]}, timeout=15)
         if r.status_code != 200:
             return {"query_text": cleaned, "keywords": cleaned.split(), "summary_he": cleaned, "budget_max": None, "city": None, "neighborhood": None, "rooms": None}
-        out = r.json()["content"][0]["text"].strip()
+        out = _claude_text(r.json())
         out = re.sub(r"```(?:json)?\s*","",out).strip("` \n")
         m = re.search(r"\{.*\}", out, re.DOTALL)
         if m: out = m.group()

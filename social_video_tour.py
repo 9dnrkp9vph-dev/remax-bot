@@ -169,7 +169,7 @@ def tour_pick(http, api_key, images, desc, model):
         content.append({"type": "text", "text": _TOUR_PROMPT + str(desc or "")[:1500]})
         r = http.post("https://api.anthropic.com/v1/messages",
                       headers={"anthropic-version": "2023-06-01", "x-api-key": api_key, "content-type": "application/json"},
-                      json={"model": model, "max_tokens": 900, "messages": [{"role": "user", "content": content}]},
+                      json={"model": model, "max_tokens": 4000, "messages": [{"role": "user", "content": content}]},
                       timeout=120)
         if getattr(r, "status_code", 200) >= 400:
             return fb
