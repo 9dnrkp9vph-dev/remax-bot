@@ -6434,7 +6434,6 @@ function careItems(){
       c.t = (it.kind === 'bsell' ? 'הקונה שלך ' : 'לקוח עבר ') + (it.name || '') + ' מפרסם נכס';
       c.s = [it.what, it.kind === 'pastsell' ? it.past : ''].filter(Boolean).join(' · ');
       c.btn = it.phone ? ['ok', 'וואטסאפ'] : ['bl', 'למודעה'];
-      c.hide = true;
     } else if (it.kind === 'newmatch'){
       c.ord = 6; c.k = -(it.n || 0); c.ic = 'match';
       c.t = (it.n > 1 ? it.n + ' התאמות חדשות' : 'התאמה חדשה') + ' ל' + (it.name || 'קונה');
@@ -6467,7 +6466,7 @@ function careRender(){
       '<div class="ic" style="background:' + bg + '">' + CARE_IC[c.ic] + '</div>' +
       '<div class="mid"><div class="t">' + esc(c.t) + '</div><div class="s">' + esc(c.s || '') + '</div></div>' +
       '<button class="cbt ' + c.btn[0] + '" onclick="event.stopPropagation();careAct(' + i + ')">' + esc(c.btn[1]) + '</button>' +
-      (page && c.hide ? '<button class="cx" aria-label="הסתר" onclick="event.stopPropagation();careHide(' + i + ')"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="#6B7280" stroke-width="1.6" stroke-linecap="round"/></svg></button>' : '') +
+      (c.it.key ? '<button class="cx" aria-label="הסר מהרשימה" onclick="event.stopPropagation();careHide(' + i + ')"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="#6B7280" stroke-width="1.6" stroke-linecap="round"/></svg></button>' : '') +
       '</div>';
   });
   if (!page && CARE_LIST.length > 5)
@@ -6476,12 +6475,12 @@ function careRender(){
     '<div class="careEmpty"><div class="ic"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5" fill="none" stroke="#C29435" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>' +
     '<div class="t">הכל מטופל</div><div class="s">אין פגישות באיחור, חתימות שממתינות או קונים שמחכים לך</div></div>';
 }
-function careHide(i){   // [CARE-REM] תזכורת שטופלה — לא תופיע שוב
+function careHide(i){   // [CARE-DEL 02/12 אייל: 'שסוכן ינקה את הדורש טיפול'] מוריד מהרשימה בלבד — הפגישה/החתימה/הקונה עצמם לא נמחקים
   var c = CARE_LIST[i]; if (!c) return; var it = c.it;
   POST('/v2/api/home/care/hide', {key: it.key || ''}).then(function(j){
     if (!j || !j.ok){ toast('שגיאה — נסה שוב'); return; }
     M.care = (M.care || []).filter(function(x){ return x.key !== it.key; });
-    careRender(); toast('הוסתר');
+    careRender(); toast('הוסר מהרשימה');
   }).catch(function(){ toast('שגיאה — נסה שוב'); });
 }
 function careOpen(i){   // לחיצה על השורה — המסך המתאים
@@ -19764,7 +19763,8 @@ def register(app, G):
                     (me9 and G["_last9"](st.get("by_phone", "")) == me9)
                 if not mine:
                     continue
-                items.append({"kind": "meet", "status": st.get("status"), "date": st.get("date", ""),
+                items.append({"kind": "meet", "key": "m:" + str(k) + "|" + str(st.get("date", "")),
+                              "status": st.get("status"), "date": st.get("date", ""),
                               "addr": st.get("addr", ""), "owner": st.get("owner", ""), "tag": st.get("tag", ""),
                               "agent": st.get("agent", ""), "ophone": st.get("ophone", ""), "skey": k})
         except Exception as e:
@@ -19780,7 +19780,7 @@ def register(app, G):
                 ts = G["_excl_epoch"](g.get("received_at", ""))
                 if not tok or not ts or not (2 * 86400 <= now - ts <= 30 * 86400):
                     continue
-                items.append({"kind": "sig", "client": (g.get("client_name") or "").strip(),
+                items.append({"kind": "sig", "key": "s:" + tok, "client": (g.get("client_name") or "").strip(),
                               "addr": ", ".join(x for x in (g.get("address", ""), g.get("city", "")) if x),
                               "type": G["_deal_label"](g.get("deal_type", "")), "ts": ts, "token": tok})
         except Exception as e:
@@ -19807,22 +19807,24 @@ def register(app, G):
                              if i.get("mark") in ("like", "visit") and bpage_iso_ep(i.get("marked_at")) > seen]
                     base = {"row": str(p["row"]), "name": b.get("name", ""), "phone": b.get("phone", "")}
                     if likes:
-                        items.append(dict(base, kind="like", n=len(likes),
-                                          ts=max(bpage_iso_ep(i.get("marked_at")) for i in likes)))
-                    if nm.get(p["id"]):
-                        items.append(dict(base, kind="newmatch", n=nm[p["id"]]))
+                        lts = max(bpage_iso_ep(i.get("marked_at")) for i in likes)
+                        items.append(dict(base, kind="like", n=len(likes), ts=lts, key="l:%s|%d" % (p["row"], int(lts or 0))))
+                    if nm.get(p["id"]):   # הסתרה עד שמספר ההתאמות משתנה
+                        items.append(dict(base, kind="newmatch", n=nm[p["id"]], key="n:%s|%s" % (p["row"], nm[p["id"]])))
         except Exception as e:
             if log: log.warning(f"home care bpage: {e}")
         try:   # [CARE-REM 02/12 אייל] תזכורות מטאב ה-AI ב-CRM: לקוח עבר של המשרד / קונה שלי — מפרסם נכס
             now = time.time()
             cn = G.get("_canon_agent_name") or (lambda n: n)
+            owner = bool(me9 and G["_is_dev"](me9))   # [02/12 אייל: 'תזכורות בלי סוכן שיגיעו אליי']
             for r in (G["_crm_ai_rows"]() or []):
                 typ = r.get("type")
                 kind = "pastsell" if typ == "לקוח עבר מפרסם נכס" else ("bsell" if typ == "קונה שמפרסם נכס" else "")
                 if not kind:
                     continue
-                ag = r.get("agent", "")
-                if ck(ag) not in keys and ck(cn(ag)) not in keys:
+                ag = str(r.get("agent") or "").strip()
+                noag = not ag or ag in ("(לא משויך)", "(בלי סוכן)", "-")
+                if not ((noag and owner) or (not noag and (ck(ag) in keys or ck(cn(ag)) in keys))):
                     continue
                 st = str(r.get("status") or "")
                 if kind == "bsell" and ("ירדה" in st or "סגר" in st):
@@ -19839,7 +19841,7 @@ def register(app, G):
             cfg = _load_config()
             for di, d in enumerate(cfg.get("v2_sign_drafts") or []):
                 if d.get("phone") == me9:
-                    items.append({"kind": "draft", "id": d.get("id"), "client": d.get("client", ""),
+                    items.append({"kind": "draft", "key": "d:" + str(d.get("id")), "id": d.get("id"), "client": d.get("client", ""),
                                   "addr": d.get("addr", ""), "dkind": d.get("kind", "")})
             hid = ((cfg.get("v2_care_hidden") or {}).get(me9) or {}) if me9 else {}
             if hid:

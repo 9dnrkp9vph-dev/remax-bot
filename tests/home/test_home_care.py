@@ -43,8 +43,10 @@ AI = [{"type": "לקוח עבר מפרסם נכס", "key": "ps:1", "agent": "נ�
       {"type": "לקוח עבר מפרסם נכס", "key": "ps:3", "agent": "נחמי זקס", "name": "ישן מדי", "date": NOW - 40 * 86400},
       {"type": "קונה שמפרסם נכס", "key": "bs:1", "agent": "נחמי זקס", "name": "יעל", "status": "נשלח לסוכן", "date": NOW - 3600},
       {"type": "קונה שמפרסם נכס", "key": "bs:2", "agent": "נחמי זקס", "name": "סגר", "status": "הקונה סגר", "date": NOW - 3600},
+      {"type": "לקוח עבר מפרסם נכס", "key": "ps:9", "agent": "", "name": "בלי סוכן", "date": NOW - 86400},
       {"type": "לקוח עבר נוסף כקונה", "key": "pb:1", "agent": "נחמי זקס", "name": "לא תזכורת", "date": NOW}]
 CFG = {}
+OWNER = [False]
 
 class AutoG(dict):
     def __missing__(self, k):
@@ -57,7 +59,7 @@ def client(sess):
               _display_name_for=lambda n, p: "נחמי זקס" if n == "מנהל" else n,
               _nb_statuses=lambda: NB, get_signings=lambda *a: SIGS, _excl_epoch=lambda s: EP.get(s, 0),
               _sign_row_token=lambda g: g.get("doc_token", ""), _deal_label=lambda d: "קונים",
-              _crm_ai_rows=lambda: AI, _canon_agent_name=lambda n: n,
+              _crm_ai_rows=lambda: AI, _is_dev=lambda p: OWNER[0] and str(p)[-9:] == "501111111", _canon_agent_name=lambda n: n,
               _config_mutate=lambda fn: fn(CFG),
               _load_config=lambda: dict(CFG, **{"v2_sign_drafts": [{"id": "d1", "phone": "501111111", "client": "שלי"},
                                                        {"id": "d2", "phone": "502222222", "client": "לא שלי"}]}))
@@ -85,11 +87,23 @@ for who, sess in (("סוכן", {"name": "נחמי זקס", "role": "agent", "pho
     rem = sorted((i["kind"], i["name"]) for i in its if i["kind"] in ("pastsell", "bsell"))
     check(rem == [("bsell", "יעל"), ("pastsell", "משה")], "תזכורות: לקוח עבר / קונה שלי מפרסם, 30 יום, בלי קונה שסגר — %s" % rem)
 
+    check(all(i.get("key") for i in its), "לכל פריט יש מפתח (אפשר להסיר כל אחד)")
+
+print("בעל המשרד")
+OWNER[0] = True
+its = client({"name": "נחמי זקס", "role": "admin", "phone": "0501111111"}).get("/v2/api/home/care").get_json()["items"]
+check("בלי סוכן" in [i["name"] for i in its if i["kind"] == "pastsell"], "תזכורת בלי סוכן מגיעה לבעל המשרד")
+OWNER[0] = False
+
 print("הסתרה")
 c = client({"name": "נחמי זקס", "role": "agent", "phone": "0501111111"})
 check(c.post("/v2/api/home/care/hide", json={"key": "ps:1"}).get_json().get("ok"), "נשמר")
 its = c.get("/v2/api/home/care").get_json()["items"]
 check([i["name"] for i in its if i["kind"] == "pastsell"] == [], "תזכורת שהוסתרה לא חוזרת")
 check([i["name"] for i in its if i["kind"] == "bsell"] == ["יעל"], "האחרות נשארות")
+sk = [i["key"] for i in its if i["kind"] == "sig"][0]
+c.post("/v2/api/home/care/hide", json={"key": sk})
+its = c.get("/v2/api/home/care").get_json()["items"]
+check(not [i for i in its if i["kind"] == "sig"], "גם חתימה ממתינה אפשר להסיר מהרשימה")
 print("FAIL" if fails else "OK", len(fails))
 sys.exit(1 if fails else 0)

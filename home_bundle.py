@@ -146,8 +146,16 @@ def register(app, G):
         tok = request.headers.get("X-Auth-Token") or request.args.get("token") or ""
         _note(s.get("phone", ""))
         t0 = _time.time()
-        ex = ThreadPoolExecutor(max_workers=5)
-        futs = {ex.submit(_call, path, tok): key for key, path in PARTS}
+        ex = ThreadPoolExecutor(max_workers=len(PARTS))   # [02/12] היה 5 — עם 10 חלקים חצי חיכו בתור
+        took = {}
+
+        def _timed(key, path):
+            t1 = _time.time()
+            try:
+                return _call(path, tok)
+            finally:
+                took[key] = _time.time() - t1
+        futs = {ex.submit(_timed, key, path): key for key, path in PARTS}
         done, _ = _fwait(futs, timeout=BUNDLE_TIMEOUT)
         ex.shutdown(wait=False)   # חלק איטי ממשיך ברקע וממלא את המטמון לפעם הבאה
         parts, miss = {}, []
@@ -166,7 +174,8 @@ def register(app, G):
                 parts[key] = part
         dt = _time.time() - t0
         if miss or dt > 8:
-            log.info(f"home bundle: {dt:.1f}s miss={','.join(miss) or '-'}")
+            slow = " ".join(f"{k}={v:.1f}" for k, v in sorted(took.items(), key=lambda x: -x[1])[:5])
+            log.info(f"home bundle: {dt:.1f}s miss={','.join(miss) or '-'} parts: {slow}")
         return jsonify({"ok": True, "parts": parts, "miss": miss})
 
     def _warm_one(phone):
