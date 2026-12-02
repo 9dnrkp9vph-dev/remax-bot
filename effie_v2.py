@@ -16393,7 +16393,7 @@ def crm_deal_summary(rows, now):
 _CRM_MEET_TAG = {"before": "לפני פגישה", "after": "אחרי פגישה"}
 
 
-def crm_meeting_records(statuses):
+def crm_meeting_records(statuses, name_of=None):
     """[CRM פגישות 20/10] פגישות ופולו-אפ (nbStatus) → רשומות. מקור: מפתח 'manual:' = נקבע ידנית ביומן,
     אחרת מכרטיס של נכס נולד. 'תיאם' = מי שיצר (נשמר גם בעריכה), 'לסוכן' = הסוכן שהפגישה שלו."""
     out = []
@@ -16402,6 +16402,10 @@ def crm_meeting_records(statuses):
             continue
         pk = str(st.get("pkey") or str(k).split("::", 1)[-1])
         agent, by = str(st.get("agent") or "").strip(), str(st.get("by") or "").strip()
+        if name_of:   # [02/12] 'מנהל' / שם כניסה קצר → השם האמיתי (הטלפון = של מי שתיאם)
+            ph, same = str(st.get("by_phone") or ""), agent == by
+            by = name_of(by, ph) if by else by
+            agent = by if same else (name_of(agent, ph if agent == "מנהל" else "") if agent else agent)
         out.append({"key": "m:" + str(k), "date": crm_ts(st.get("date")) or 0,
                     "kind": "פגישה" if st.get("status") == "meeting" else "פולו-אפ",
                     "agent": agent, "by": by or agent, "source": "ידני" if pk.startswith("manual:") else "נכס נולד",
@@ -16410,6 +16414,18 @@ def crm_meeting_records(statuses):
                     "state": "בוצע" if st.get("done") else "פתוח", "note": str(st.get("note") or "").strip(),
                     "created": float(st.get("ts") or 0) or 0})
     return out
+
+
+def crm_meeting_by_names(recs, keyfn):
+    """[02/12] 'תיאם' באותו כתיב של 'לסוכן' — כדי שבחירת מתאמת תתפוס את שתי העמודות."""
+    best = {}
+    for r in recs or []:
+        if r.get("agent"):
+            best.setdefault(keyfn(r["agent"]), r["agent"])
+    for r in recs or []:
+        if r.get("by"):
+            r["by"] = best.setdefault(keyfn(r["by"]), r["by"])
+    return recs
 
 
 def crm_process_records(items):
@@ -17853,6 +17869,8 @@ def crm_query(records, q, filters, sort, direction, page, size, now, module="cal
             if not _dq.datetime.fromtimestamp(d, _ZQ("Asia/Jerusalem")).strftime("%Y-%m").startswith(period):
                 return False
         for f, v in filters.items():
+            if module == "meetings" and f == "agent" and v and str(r.get("by", "")) == str(v):
+                continue   # [02/12 אייל: 'למה אני לא רואה את הפגישות של המתאמות?'] בחירת אדם = שלו + מה שתיאם
             if v not in (None, "") and str(r.get(f, "")) != str(v):
                 return False
         if words or phones:
@@ -21725,8 +21743,13 @@ def register(app, G):
             swr = G.get("_swr")
             return swr("crmcare", 120, _build_care, max_stale=_CRM_STALE) if swr else _build_care()
         if module == "meetings":
-            return crm_unify_agents(crm_meeting_records(G["_nb_statuses"]() or {}),
-                                    lambda n: G["_canon_key"](G["_canon_agent_name"](n)), also=("by",))
+            _seen, _ck = {}, (lambda n: G["_canon_key"](G["_canon_agent_name"](n)))
+            def _nm(n, ph):
+                if (n, ph) not in _seen:
+                    _seen[(n, ph)] = G["_display_name_for"](n, ph) or n
+                return _seen[(n, ph)]
+            recs = crm_unify_agents(crm_meeting_records(G["_nb_statuses"]() or {}, _nm), _ck, also=("by",))
+            return crm_meeting_by_names(recs, _ck)
         if module == "ai":   # [21/10] רק לבעל המשרד (CRM_OWNER_ONLY)
             def _build_ai():
                 import time as _tai
@@ -21877,7 +21900,8 @@ def register(app, G):
         except _CrmReadError as e:
             return _crm_read_err(e)
         counts = {v: crm_query(recs, "", {"view": v}, "date", "desc", 1, 1, now, module=module)["total"] for v, _l in mod["views"]}
-        agents = sorted({r.get("agent") for r in recs if r.get("agent") and not r.get("hidden")})
+        agents = sorted({r.get("agent") for r in recs if r.get("agent") and not r.get("hidden")}
+                        | ({r["by"] for r in recs if r.get("by")} if module == "meetings" else set()))
         periods = crm_periods(recs) if any(c[0] == "date" for c in mod["columns"]) else []
         return jsonify({"ok": True, "module": module, "title": mod["title"], "columns": mod["columns"],
                         "default_cols": mod["default_cols"], "new_cols": mod.get("new_cols", []), "editable": mod["editable"], "views": mod["views"],

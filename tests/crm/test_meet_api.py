@@ -20,7 +20,7 @@ A._nb_statuses = lambda: {"רפי::a1": {"status": "meeting", "date": today + "T
 c = A.app.test_client()
 m = c.get("/v2/api/crm/meetings/meta").get_json()
 ck(m["ok"] and m["title"] == "פגישות" and m["counts"]["all"] == 2 and m["counts"]["today"] == 1 and m["counts"]["manual"] == 1, m.get("counts"))
-ck(any(x[0] == "meetings" for x in m["modules"]) and m["agents"] == ["רפי"], (m["modules"], m["agents"]))
+ck(any(x[0] == "meetings" for x in m["modules"]) and m["agents"] == ["אוצר", "רפי"], (m["modules"], m["agents"]))
 l = c.get("/v2/api/crm/meetings/list?view=coordinated").get_json()
 ck(l["total"] == 1 and l["rows"][0]["by"] == "אוצר" and l["rows"][0]["source"] == "נכס נולד", l)
 ck(c.post("/v2/api/crm/meetings/record", json={"fields": {}}).status_code == 400, "read only")

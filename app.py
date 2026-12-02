@@ -11277,6 +11277,37 @@ def api_newborn_note_delete():
     _nb_result_bump()
     return jsonify({"ok": True, "notes": _nb_notes_for(key, my9, is_mgr)})
 
+def _meet_by_me(s, st):
+    """[MEET-COORD 02/12] המשתמש הוא מי שתיאם את הפגישה (לפי הטלפון, ואם אין — לפי השם)."""
+    ph = _last9(st.get("by_phone", "") or "")
+    if ph:
+        return ph == _last9(s.get("phone", ""))
+    by = str(st.get("by", "") or "").strip()
+    return bool(by) and by not in _GENERIC_NAMES and _canon_key(by) == _canon_key(s.get("name", ""))
+
+def _coord_ids():
+    """טלפונים ושמות (קנוניים) של כל המתאמות: שיוך בקונפיג + תפקיד 'מתאמת' בניהול."""
+    cc = _coordinators_all()
+    phones = set(cc) | {_last9(p) for p, r in (_load_config().get("roles") or {}).items() if r == "coordinator"}
+    names = {_canon_key(v.get("name", "")) for v in cc.values()} | {_canon_key(_name_for_phone(p)) for p in phones}
+    return phones - {""}, names - {""}
+
+def _meet_shown(s, st, allowed, coord_ids):
+    """[MEET-COORD 02/12 אייל: 'למה המתאמות רואות את הפגישות של מתאמות אחרות?' / 'אם מתאמת תיאמה לסוכן אחר שיופיע']
+    allowed=None → מנהל. שלי או שאני תיאמתי — תמיד; של סוכן בצוות — אלא אם מתאמת אחרת תיאמה אותה."""
+    if allowed is None or _meet_by_me(s, st):
+        return True
+    ak = _canon_key(st.get("agent", ""))
+    if ak == _canon_key(s.get("name", "")):
+        return True
+    if ak not in allowed:
+        return False
+    if s.get("role") != "coordinator":
+        return True
+    phones, names = coord_ids
+    by = _canon_key(st.get("by", ""))
+    return by == ak or not (_last9(st.get("by_phone", "") or "") in phones or by in names)
+
 @app.route("/api/newborn/meetings", methods=["GET"])
 def api_newborn_meetings():
     """פגישות ופולו-אפ מ'נכס נולד' — סוכן רואה את שלו, מתאמת את כל הצוות שלה, מנהל את הכל."""
@@ -11294,6 +11325,7 @@ def api_newborn_meetings():
         allowed.add(_canon_key(s.get("name", "")))
     elif s["role"] != "admin":
         allowed = {_canon_key(s.get("name", ""))}
+    _cids = _coord_ids() if s["role"] == "coordinator" else (set(), set())
     _inc_done = request.args.get("done") == "1"   # מסך היומן מבקש גם 'בוצע'; הבית לא
     _lite = request.args.get("lite") == "1"   # [02/12] הבית — בלי השלמת הערות מכל נכס נולד (12ש' למנהל)
     _nb_rows = None   # נבנה רק אם יש פגישה מנכס נולד בלי הערה
@@ -11301,7 +11333,7 @@ def api_newborn_meetings():
     for k, st in (_nb_statuses() or {}).items():
         if st.get("status") not in ("meeting", "followup"):
             continue
-        if allowed is not None and _canon_key(st.get("agent", "")) not in allowed:
+        if not _meet_shown(s, st, allowed, _cids):
             continue
         if st.get("done") and not _inc_done:
             continue   # 'בוצע' — לא מוצג בתצוגות הפעילות (בית/דורש טיפול)
@@ -11359,7 +11391,7 @@ def api_newborn_status_delete():
                 for ph in (cc.get("agents") or set()):
                     nm = web_phone_name_map().get(_last9(ph)) or web_contacts_phone_name().get(_last9(ph))
                     if nm: allowed.add(_canon_key(nm))
-        if _canon_key(rec.get("agent", "")) not in allowed:
+        if _canon_key(rec.get("agent", "")) not in allowed and not _meet_by_me(s, rec):
             return jsonify({"ok": False, "reason": "forbidden"}), 403
     for ev in (rec.get("cal") or []):   # מחיקה מהיומן
         try: gcal_delete_event(ev.get("email", ""), ev.get("id", ""))
@@ -11404,7 +11436,7 @@ def api_newborn_status_edit():
                 for ph in (cc.get("agents") or set()):
                     nm = web_phone_name_map().get(_last9(ph)) or web_contacts_phone_name().get(_last9(ph))
                     if nm: allowed.add(_canon_key(nm))
-        if _canon_key(rec.get("agent", "")) not in allowed:
+        if _canon_key(rec.get("agent", "")) not in allowed and not _meet_by_me(s, rec):
             return jsonify({"ok": False, "reason": "forbidden"}), 403
     # [MEET-REASSIGN 12/11] החלפת הסוכן בעריכה (אייל: "איך המתאמת יכולה בעריכה לשנות לסוכן אחר?").
     # אותם כללים כמו ביצירה: מנהל — כל סוכן במשרד; מתאמת — הסוכנים שלה או סוכן מוכר במשרד; סוכן — לא.
@@ -11486,7 +11518,7 @@ def api_newborn_status_done():
                 for ph in (cc.get("agents") or set()):
                     nm = web_phone_name_map().get(_last9(ph)) or web_contacts_phone_name().get(_last9(ph))
                     if nm: allowed.add(_canon_key(nm))
-        if _canon_key(rec.get("agent", "")) not in allowed:
+        if _canon_key(rec.get("agent", "")) not in allowed and not _meet_by_me(s, rec):
             return jsonify({"ok": False, "reason": "forbidden"}), 403
     if done:   # בסימון בוצע — מסירים את אירוע היומן (העבר, אין צורך בתזכורת)
         for ev in (rec.get("cal") or []):

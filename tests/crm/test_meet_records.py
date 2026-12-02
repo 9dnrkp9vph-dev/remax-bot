@@ -4,7 +4,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 import _load
 from _load import ck
 from zoneinfo import ZoneInfo
-ns = _load.load("crm_meeting_records", "_CRM_MEET_TAG", "crm_ts", "inv_parse_dt", "CRM_VIEWS", "CRM_MODULES", "_crm_day", "_crm_on_or_after", "crm_query", "_crm_norm", "inv_phone9", "crm_csv")
+ns = _load.load("crm_meeting_records", "crm_meeting_by_names","_CRM_MEET_TAG", "crm_ts", "inv_parse_dt", "CRM_VIEWS", "CRM_MODULES", "_crm_day", "_crm_on_or_after", "crm_query", "_crm_norm", "inv_phone9", "crm_csv")
 rec, q = ns["crm_meeting_records"], ns["crm_query"]
 IL = ZoneInfo("Asia/Jerusalem")
 now = datetime.datetime(2026, 10, 20, 9, 0, tzinfo=IL).timestamp()
@@ -30,4 +30,13 @@ ck(q(R, "אוצר", {"view": "all"}, "date", "desc", 1, 50, now, module="meeting
 ck(ns["CRM_MODULES"]["meetings"]["editable"] == [], "read only — editing stays in the calendar screen")
 csv = ns["crm_csv"](R, ns["CRM_MODULES"]["meetings"]["columns"]).decode("utf-8-sig")
 ck("אוצר" in csv and "נכס נולד" in csv, "export")
+# [02/12] בחירת מתאמת בסינון = גם מה שתיאמה לאחרים; 'מנהל' → השם האמיתי
+Q = lambda a: q(R, "", {"view": "all", "agent": a}, "date", "desc", 1, 50, now, module="meetings")["total"]
+ck((Q("אוצר"), Q("רפי"), Q("דנה")) == (1, 2, 1), (Q("אוצר"), Q("רפי"), Q("דנה")))
+nm = lambda n, p: "נוי רבן" if n == "מנהל" and p == "5" else n
+S = rec({"a::1": {"status": "meeting", "agent": "רפי", "by": "מנהל", "by_phone": "5"},
+         "b::2": {"status": "meeting", "agent": "מנהל", "by": "מנהל", "by_phone": "5"}}, nm)
+ck([(r["agent"], r["by"]) for r in S] == [("רפי", "נוי רבן"), ("נוי רבן", "נוי רבן")], S)
+S = ns["crm_meeting_by_names"]([{"agent": "נוי רבן", "by": ""}, {"agent": "רפי", "by": "נוי  רבן"}], lambda n: "".join(n.split()))
+ck(S[1]["by"] == "נוי רבן", S)
 print("meet_records OK")

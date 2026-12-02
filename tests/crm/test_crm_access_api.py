@@ -36,7 +36,7 @@ ck(m["ok"] and m["counts"]["all"] == 2 and m["me"]["owner"] and m["me"]["access"
 ck(len(m["modules"]) == len(A.effie_v2.CRM_MODULES) if hasattr(A, "effie_v2") else len(m["modules"]) >= 10, len(m["modules"]))
 # הודיה — מתאמת, היקף צוות, פגישות + קונים, בלי ייצוא ובלי עריכה
 m = c.get("/v2/api/crm/meetings/meta", headers=HOD).get_json()
-ck(m["ok"] and m["counts"]["all"] == 1 and m["agents"] == ["רפי"], ("only her team's meetings", m.get("counts"), m.get("agents")))
+ck(m["ok"] and m["counts"]["all"] == 1 and m["agents"] == ["הודיה צרויה", "רפי"], ("only her team's meetings", m.get("counts"), m.get("agents")))
 ck([x[0] for x in m["modules"]] == ["buyers", "meetings"] and not m["me"]["owner"] and not m["me"]["export"] and not m["me"]["dashboard"], m["modules"])
 l = c.get("/v2/api/crm/meetings/list", headers=HOD).get_json()
 ck(l["total"] == 1 and l["rows"][0]["agent"] == "רפי", l)
