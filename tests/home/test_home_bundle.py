@@ -132,6 +132,25 @@ def test_bundle_timeout(monkeypatch):
     assert "report" in j["miss"] and "props" in j["parts"]
 
 
+def test_slow_part_sent_from_last_time(monkeypatch):
+    """[02/12] חלק איטי עם ערך מהפעם הקודמת — נשלח מיד ('stale'), ומתעדכן ברקע לפעם הבאה."""
+    monkeypatch.setattr(hb, "FAST_WAIT", 0.3)
+    app, _, _, _ = _app(slow=("/api/report",))
+    c = app.test_client()
+    t0 = time.time()
+    j1 = c.get("/v2/api/home/bundle", headers={"X-Auth-Token": "TOK"}).get_json()
+    assert j1["stale"] == [] and "report" in j1["parts"] and time.time() - t0 >= 1.4   # פעם ראשונה — מחכים
+    t0 = time.time()
+    j2 = c.get("/v2/api/home/bundle", headers={"X-Auth-Token": "TOK"}).get_json()
+    assert time.time() - t0 < 1.0, "לא חיכה לחלק האיטי"
+    assert j2["stale"] == ["report"] and j2["parts"]["report"]["summary"]["calls"]["total"] == 5
+    assert j2["miss"] == []
+
+
+def test_meets_lite():
+    assert dict(hb.PARTS)["meets"].endswith("?lite=1")
+
+
 def test_warm_one_no_logs_and_cleans_session():
     app = Flask("t2")
     calls, logs, sessions = [], [], {}

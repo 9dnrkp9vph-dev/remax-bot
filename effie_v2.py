@@ -2136,7 +2136,7 @@ var M = {ready:false, name:'', calls:0, sigs:0, sigSample:null, buyersNew:0, buy
 /* 13/08: פתיחה בדיוק בחלון החלפת deploy → כל הקריאות נכשלות מהר → אפסים "נתקעים"
    (הבית טוען פעם אחת; ב-iOS חזרה מהרקע לא טוענת את הדף מחדש). התיקון: כשל → עד
    3 ניסיונות חוזרים כל 6ש'; חזרה מהרקע כשהנתונים בני 90ש'+ → רענון שקט. */
-var LD_TRY = 0, LD_TS = 0;
+var LD_TRY = 0, LD_TS = 0, LD_STALE = false;
 /* [HOME-SWR 30/09] "המסך הראשי לוקח 17 שניות" (אייל): הבית חיכה לכל שש הקריאות
    (Promise.all) — והאיטית שבהן (הדוח השבועי נבנה מחדש כל 2 דק', 20-70ש') קבעה.
    עכשיו: (1) ציור מיידי מהמספרים של הביקור הקודם (v2c:home, רק לאותו טוקן — לא דולף
@@ -2187,7 +2187,7 @@ function loadData(){
      השרת מריץ את אותם ראוטים ומחזיר רק מה שהבית צריך. חלק שחסר בתשובה (או שהבקשה כולה
      נכשלה) — נטען לבד בדיוק כמו קודם. hard = כשל מסמן ניסיון חוזר; soft = מונה/תפריט בלבד. */
   var P = {
-    meets: ['/api/newborn/meetings', 1, function(j){
+    meets: ['/api/newborn/meetings?lite=1', 1, function(j){
       // אותו סינון של מסך היומן — לדוח יש סקופ אחר למתאמת (כל המשרד) והבריף היה מציג יותר מדי
       meetsOk = true;
       M.meets = j.results || [];
@@ -2265,6 +2265,8 @@ function loadData(){
   }
   return GET('/v2/api/home/bundle').then(function(bd){
     var parts = (bd && bd.ok && bd.parts) || {};
+    // [02/12] חלק איטי נשלח מהפעם הקודמת ('stale') ומתעדכן ברקע — טעינה חוזרת אחת כעבור 12 שניות
+    if (bd && bd.stale && bd.stale.length && !LD_STALE){ LD_STALE = true; setTimeout(loadData, 12000); }
     var miss = [];
     ORDER.forEach(function(k){ if (parts[k]) apply(k, parts[k]); else miss.push(k); });
     if (miss.length < ORDER.length) paint();

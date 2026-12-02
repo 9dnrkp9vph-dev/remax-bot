@@ -8,7 +8,7 @@ let fails = 0;
 function ok(c, m){ if (!c){ fails++; console.log('FAIL', m); } else console.log('ok', m); }
 
 const FULL = {
-  '/api/newborn/meetings': {ok: true, results: [{date: '2026-11-06T10:00'}]},
+  '/api/newborn/meetings?lite=1': {ok: true, results: [{date: '2026-11-06T10:00'}]},
   '/api/report?period=week': {ok: true, label: 'השבוע', listings: 9, summary: {calls: {total: 5}, sigs: {total: 2}, sigsList: [{a: 1}], exclusives: [{}, {}]}},
   '/api/my/buyers': {ok: true, results: [{date: '01/01/2020', agent: ''}, {date: '01/01/2020', agent: 'x'}]},
   '/api/my/properties': {ok: true, count: 4},
@@ -19,7 +19,7 @@ const FULL = {
   '/v2/api/dialer/access': {ok: true, allowed: true},
   '/v2/api/home/care': {ok: true, items: []},
 };
-const KEY = {meets: '/api/newborn/meetings', report: '/api/report?period=week', buyers: '/api/my/buyers',
+const KEY = {meets: '/api/newborn/meetings?lite=1', report: '/api/report?period=week', buyers: '/api/my/buyers',
   props: '/api/my/properties', sigs: '/api/signatures', drafts: '/v2/api/sign/drafts', deals: '/api/deals',
   nb: '/api/newborn?limit=120', dialer: '/v2/api/dialer/access', care: '/v2/api/home/care'};
 

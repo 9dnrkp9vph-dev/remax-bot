@@ -11233,6 +11233,7 @@ def api_newborn_meetings():
     elif s["role"] != "admin":
         allowed = {_canon_key(s.get("name", ""))}
     _inc_done = request.args.get("done") == "1"   # מסך היומן מבקש גם 'בוצע'; הבית לא
+    _lite = request.args.get("lite") == "1"   # [02/12] הבית — בלי השלמת הערות מכל נכס נולד (12ש' למנהל)
     _nb_rows = None   # נבנה רק אם יש פגישה מנכס נולד בלי הערה
     out = []
     for k, st in (_nb_statuses() or {}).items():
@@ -11253,7 +11254,7 @@ def api_newborn_meetings():
                     "addr": st.get("addr", ""), "skey": k,
                     "ophone": _oph, "wa": _wa, "owner": st.get("owner", ""), "note": st.get("note", "")})
         _pk = str(st.get("pkey", "") or "")
-        if not str(out[-1]["note"] or "").strip() and _pk and not _pk.startswith("manual:"):
+        if not str(out[-1]["note"] or "").strip() and _pk and not _pk.startswith("manual:") and not _lite:
             # פגישה ישנה בלי הערה — הערות בעל הנכס מהמודעה (תצוגה; נשמרות בעריכה הבאה)
             if _nb_rows is None:
                 _nb_rows = {}

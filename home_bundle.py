@@ -20,7 +20,7 @@ except Exception:  # pragma: no cover
 
 # החלקים של הבית: מפתח → כתובת. הסדר קובע (פגישות לפני הדוח — היומן הוא המקור המועדף).
 PARTS = (
-    ("meets", "/api/newborn/meetings"),
+    ("meets", "/api/newborn/meetings?lite=1"),   # [02/12] lite — בלי טעינת כל נכס נולד להערות (רק ליומן)
     ("report", "/api/report?period=week"),
     ("buyers", "/api/my/buyers"),
     ("props", "/api/my/properties"),
@@ -36,6 +36,8 @@ WARM_PATHS = ("/api/newborn/meetings", "/api/report?period=week", "/api/my/buyer
               "/api/my/properties", "/api/signatures", "/v2/api/brief")
 
 BUNDLE_TIMEOUT = 25        # חלק שלא חזר עד אז — לא נכלל; הקליינט מביא אותו לבד
+FAST_WAIT = 4              # [02/12 אייל: 'לוקח המון זמן להעלות את מסך הבית'] חלק שלא מוכן עד אז ויש לו ערך
+                           # מהפעם הקודמת — נשלח הערך הקודם ('stale'), החלק ממשיך ברקע ומתעדכן לפעם הבאה
 WARM_EVERY = 600           # כל 10 דק'
 WARM_RECENT = 3 * 3600     # בחימום התקופתי — מי שהשתמש ב-3 השעות האחרונות
 WARM_DAYSTART = 2 * 86400  # בעלייה ובתחילת היום — מי שהשתמש ביומיים האחרונים
@@ -122,6 +124,7 @@ def register(app, G):
     _last9 = G["_last9"]
     _seen = {}            # טלפון → מתי נראה לאחרונה (בית או חימום-מקדים מהפעימות)
     _seen_lock = _threading.Lock()
+    _last = {}            # (טלפון, חלק) → החלק המצומצם האחרון שחזר — לשליחה מיידית כשהחלק איטי
 
     def _call(path, tok, warm=False):
         """מריץ ראוט קיים בתוך השרת, עם הטוקן של המשתמש → (status, json)."""
@@ -155,8 +158,29 @@ def register(app, G):
                 return _call(path, tok)
             finally:
                 took[key] = _time.time() - t1
-        futs = {ex.submit(_timed, key, path): key for key, path in PARTS}
-        done, _ = _fwait(futs, timeout=BUNDLE_TIMEOUT)
+        me = _last9(s.get("phone", "")) or tok
+
+        def _store(key):
+            def cb(f):
+                try:
+                    st, j = f.result()
+                    p = trim_part(key, j) if st == 200 else None
+                    if p is not None:
+                        _last[(me, key)] = p
+                except Exception:
+                    pass
+            return cb
+        futs = {}
+        for key, path in PARTS:
+            f = ex.submit(_timed, key, path)
+            f.add_done_callback(_store(key))
+            futs[f] = key
+        done, pend = _fwait(futs, timeout=min(FAST_WAIT, BUNDLE_TIMEOUT))
+        stale = [futs[f] for f in pend if (me, futs[f]) in _last]
+        rest = [f for f in pend if (me, futs[f]) not in _last]
+        if rest:   # בלי ערך קודם — מחכים כמו קודם
+            d2, _ = _fwait(rest, timeout=max(0.1, BUNDLE_TIMEOUT - (_time.time() - t0)))
+            done = set(done) | set(d2)
         ex.shutdown(wait=False)   # חלק איטי ממשיך ברקע וממלא את המטמון לפעם הבאה
         parts, miss = {}, []
         for f, key in futs.items():
@@ -168,15 +192,17 @@ def register(app, G):
                         part = trim_part(key, j)
                 except Exception as e:
                     log.warning(f"home bundle part {key} failed: {e}")
+            elif key in stale:
+                part = _last.get((me, key))
             if part is None:
                 miss.append(key)
             else:
                 parts[key] = part
         dt = _time.time() - t0
-        if miss or dt > 8:
+        if miss or stale or dt > 8:
             slow = " ".join(f"{k}={v:.1f}" for k, v in sorted(took.items(), key=lambda x: -x[1])[:5])
-            log.info(f"home bundle: {dt:.1f}s miss={','.join(miss) or '-'} parts: {slow}")
-        return jsonify({"ok": True, "parts": parts, "miss": miss})
+            log.info(f"home bundle: {dt:.1f}s miss={','.join(miss) or '-'} stale={','.join(stale) or '-'} parts: {slow}")
+        return jsonify({"ok": True, "parts": parts, "miss": miss, "stale": stale})
 
     def _warm_one(phone):
         tok = "warm:" + _secrets.token_hex(12)
