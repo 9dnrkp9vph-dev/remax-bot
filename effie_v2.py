@@ -14786,7 +14786,7 @@ body.hasNav{padding-right:216px}
 <nav id="crmNav" aria-label="ניווט ב-CRM"></nav>
 <script>
 function navGroups(mods, me, cur){
-  var G = [['היום', ['dashboard', 'calls', 'meetings']], ['לקוחות', ['buyers', 'signatures', 'processes', 'deals', 'invoices']],
+  var G = [['היום', ['dashboard', 'care', 'calls', 'meetings']], ['לקוחות', ['buyers', 'signatures', 'processes', 'deals', 'invoices']],
            ['נכסים', ['props', 'marketing']], ['מערכת', ['flows', 'automations', 'team', 'ai', 'parallel', 'access']]];
   var T = {dashboard: 'לוח בקרה', marketing: 'שיווק', parallel: 'דוח מקבילות', access: 'הרשאות'}, have = {}, used = {};
   (mods || []).forEach(function(m){ have[m[0]] = m[1]; });
@@ -16372,6 +16372,55 @@ def crm_process_records(items):
     return out
 
 
+def crm_care_records(items, hidden, now):
+    """[CARE-CRM 02/12 אייל: 'ותוסיף את הדורש טיפול ל-crm'] פריטי 'דורש טיפול' של כל המשרד → רשומות.
+    hidden = מפתחות שסוכן הסיר מהרשימה (מוצגים במצב 'הוסר מהרשימה'). פגישות — רק באיחור ולהיום."""
+    import datetime as _dc
+    from zoneinfo import ZoneInfo as _ZC
+    tz = _ZC("Asia/Jerusalem")
+    today = _dc.datetime.fromtimestamp(now, tz).date()
+    out = []
+    for it in items or []:
+        k = it.get("kind")
+        r = {"key": "c:" + str(it.get("key") or ""), "agent": str(it.get("agent") or "").strip(), "by": "",
+             "client": "", "phone": "", "what": "", "detail": "", "link": "", "date": 0, "cat": k,
+             "state": "הוסר מהרשימה" if it.get("key") in hidden else "פתוח"}
+        if k == "meet":
+            ep = crm_ts(it.get("date")) or 0
+            if not ep:
+                continue
+            day = _dc.datetime.fromtimestamp(ep, tz).date()
+            if day > today:
+                continue
+            fu = it.get("status") != "meeting"
+            r.update(date=ep, cat="late" if day < today else "today",
+                     kind=("פולו-אפ" if fu else "פגישה") + (" באיחור" if day < today else " היום"),
+                     by=str(it.get("by") or "").strip(), client=str(it.get("owner") or ""), phone=str(it.get("ophone") or ""),
+                     what=str(it.get("addr") or ""), link="/v2/meets")
+        elif k == "sig":
+            days = int((now - float(it.get("ts") or now)) // 86400)
+            r.update(date=float(it.get("ts") or 0), kind="חתימה ממתינה", client=str(it.get("client") or ""),
+                     what=" · ".join(x for x in (str(it.get("type") or ""), str(it.get("addr") or "")) if x),
+                     detail="ממתינה %d ימים" % days, link="/s/" + str(it.get("token") or ""))
+        elif k in ("like", "newmatch"):
+            n = int(it.get("n") or 0)
+            r.update(date=float(it.get("ts") or 0) or now, client=str(it.get("name") or ""), phone=str(it.get("phone") or ""),
+                     kind="קונה סימן מתאים" if k == "like" else "התאמות חדשות לקונה",
+                     what=("%d נכסים" % n) if k == "like" else ("%d נכסים שעוד לא בדף הקונה" % n),
+                     link="/v2/buyers?row=%s&open=bp" % it.get("row", ""))
+        elif k in ("pastsell", "bsell"):
+            r.update(date=float(it.get("date") or 0), client=str(it.get("name") or ""), phone=str(it.get("phone") or ""),
+                     kind="לקוח עבר מפרסם נכס" if k == "pastsell" else "קונה שמפרסם נכס", cat="sell",
+                     what=str(it.get("what") or ""), detail=str(it.get("past") or ""), link=str(it.get("link") or ""))
+        elif k == "draft":
+            r.update(kind="טיוטא להחתמה", client=str(it.get("client") or ""), what=str(it.get("addr") or ""))
+        else:
+            continue
+        out.append(r)
+    out.sort(key=lambda r: -(r.get("date") or 0))
+    return out
+
+
 def crm_meetings_today(recs, now):
     """[CRM 20/10 'פגישות היום'] מתוך רשומות מודול הפגישות: מה שקבוע להיום, לפי השעה (פולו-אפ בלי שעה ראשון)."""
     import datetime as _dmt
@@ -16632,6 +16681,17 @@ CRM_MODULES = {
         "editable": [],
         "views": [("all", "כל התהליכים והעסקאות"), ("open", "תהליכים פתוחים"), ("lawyer", "אצל עו\"ד"), ("offer", "הצעה"),
                   ("signing", "לקראת חתימה"), ("closed", "נסגרו לעסקה"), ("today", "נפתחו היום")],
+    },
+    "care": {   # [CARE-CRM 02/12] 'דורש טיפול' של כל הסוכנים — קריאה בלבד (הטיפול באפי)
+        "title": "דורש טיפול",
+        "columns": [("date", "מתי", "date"), ("kind", "מה", "status"), ("agent", "סוכן", "text"), ("by", "תיאם", "text"),
+                    ("client", "לקוח", "text"), ("phone", "טלפון", "phone"), ("what", "פרטים", "text"),
+                    ("detail", "עוד", "long"), ("state", "מצב", "status"), ("link", "פתיחה", "link", "לפתיחה")],
+        "default_cols": ["date", "kind", "agent", "client", "phone", "what", "detail", "state", "link"],
+        "editable": [],
+        "views": [("all", "הכל"), ("open", "פתוחים"), ("late", "פגישות ופולו-אפ באיחור"), ("today", "פגישות ופולו-אפ היום"),
+                  ("sig", "חתימות ממתינות"), ("like", "קונים שסימנו מתאים"), ("newmatch", "התאמות חדשות"),
+                  ("sell", "מפרסמים נכס"), ("draft", "טיוטות"), ("no_agent", "בלי סוכן"), ("hidden", "הוסרו מהרשימה")],
     },
     "invoices": {
         "title": "מקבלי מסמכים",
@@ -16918,7 +16978,7 @@ def crm_scope_filter(module, recs, keys, canon):
     for r in recs or []:
         if module == "props" and not str(r.get("agent") or "").strip():
             out.append(r)
-        elif mine(r.get("agent")) or (module in ("meetings", "processes") and mine(r.get("by"))):
+        elif mine(r.get("agent")) or (module in ("meetings", "processes", "care") and mine(r.get("by"))):
             out.append(r)
     return out
 
@@ -17007,6 +17067,12 @@ CRM_VIEWS = {
                  "manual": lambda r, t: r.get("source") == "ידני",
                  "coordinated": lambda r, t: bool(r.get("by")) and r.get("by") != r.get("agent"),
                  "done": lambda r, t: r.get("state") == "בוצע"},
+    "care": {"open": lambda r, t: r.get("state") == "פתוח",
+             "late": lambda r, t: r.get("cat") == "late", "today": lambda r, t: r.get("cat") == "today",
+             "sig": lambda r, t: r.get("cat") == "sig", "like": lambda r, t: r.get("cat") == "like",
+             "newmatch": lambda r, t: r.get("cat") == "newmatch", "sell": lambda r, t: r.get("cat") == "sell",
+             "draft": lambda r, t: r.get("cat") == "draft", "no_agent": lambda r, t: not r.get("agent"),
+             "hidden": lambda r, t: r.get("state") == "הוסר מהרשימה"},
     "processes": {"open": lambda r, t: not r.get("is_deal"),
                   "lawyer": lambda r, t: not r.get("is_deal") and r.get("stage") == "אצל עו\"ד",
                   "offer": lambda r, t: not r.get("is_deal") and bool(r.get("offer_on")),
@@ -19747,32 +19813,26 @@ def register(app, G):
         keys.discard("")
         return keys, G["_last9"](s.get("phone", "")), real
 
-    @app.route("/v2/api/home/care", methods=["GET"])
-    def v2_api_home_care():
-        s = _web_auth()
-        if not s:
-            return jsonify({"ok": False, "auth": False}), 401
+    def _care_collect(meet_ok, agent_ok, buyer_ok, rem_ok, draft_ok):
+        """[CARE 02/12] כל פריטי 'דורש טיפול' לפי מסננים — הבית (רק שלי) וה-CRM (כל המשרד) משתמשים באותה בנייה."""
         ck = G["_canon_key"]
-        keys, me9, real = _care_me(s)
         items = []
         try:   # פגישות ופולו-אפ — שלי (הסוכן) או שאני תיאמתי
             for k, st in (G["_nb_statuses"]() or {}).items():
                 if st.get("status") not in ("meeting", "followup") or st.get("done"):
                     continue
-                mine = ck(st.get("agent", "")) in keys or ck(st.get("by", "")) in keys or \
-                    (me9 and G["_last9"](st.get("by_phone", "")) == me9)
-                if not mine:
+                if not meet_ok(st):
                     continue
                 items.append({"kind": "meet", "key": "m:" + str(k) + "|" + str(st.get("date", "")),
                               "status": st.get("status"), "date": st.get("date", ""),
                               "addr": st.get("addr", ""), "owner": st.get("owner", ""), "tag": st.get("tag", ""),
-                              "agent": st.get("agent", ""), "ophone": st.get("ophone", ""), "skey": k})
+                              "agent": st.get("agent", ""), "by": st.get("by", ""), "ophone": st.get("ophone", ""), "skey": k})
         except Exception as e:
             if log: log.warning(f"home care meets: {e}")
         try:   # חתימות שנשלחו ועוד לא נחתמו — יותר מיומיים, עד 30 יום
             now = time.time()
             for g in G["get_signings"]() or []:
-                if ck(g.get("agent", "")) not in keys:
+                if not agent_ok(g.get("agent", "")):
                     continue
                 if _re.search(r"https?://", str(g.get("commission_pct") or "")):
                     continue
@@ -19782,17 +19842,14 @@ def register(app, G):
                     continue
                 items.append({"kind": "sig", "key": "s:" + tok, "client": (g.get("client_name") or "").strip(),
                               "addr": ", ".join(x for x in (g.get("address", ""), g.get("city", "")) if x),
-                              "type": G["_deal_label"](g.get("deal_type", "")), "ts": ts, "token": tok})
+                              "type": G["_deal_label"](g.get("deal_type", "")), "ts": ts, "token": tok,
+                              "agent": g.get("agent", "")})
         except Exception as e:
             if log: log.warning(f"home care sigs: {e}")
         try:   # דף קונה — סימונים 'מתאים' שעוד לא נראו + התאמות חדשות
             sb = _bp_sb()
             if sb and _BPAGE_ON:
-                l9 = G["_last9"]   # רק הקונים שלי — גם למתאמת (לא של הסוכנים שלה)
-                ph = {l9(p) for p in (G["_phones_for_name"](real) or []) if l9(p)}
-                if me9:
-                    ph.add(me9)
-                own = lambda b: ck(b.get("agent", "")) in keys or l9(b.get("agent_phone", "")) in ph
+                own = buyer_ok
                 bys = {str(b.get("row", "")): b for b in (G["_fetch_manual_buyers"]() or [])}
                 pages = [p for p in (sb.bpage_all() or []) if str(p.get("row")) in bys and own(bys[str(p.get("row"))])]
                 its_all = sb.bpage_items([p["id"] for p in pages]) if pages else []
@@ -19805,7 +19862,7 @@ def register(app, G):
                     seen = bpage_iso_ep(p.get("seen_at"))
                     likes = [i for i in by_page.get(p["id"], [])
                              if i.get("mark") in ("like", "visit") and bpage_iso_ep(i.get("marked_at")) > seen]
-                    base = {"row": str(p["row"]), "name": b.get("name", ""), "phone": b.get("phone", "")}
+                    base = {"row": str(p["row"]), "name": b.get("name", ""), "phone": b.get("phone", ""), "agent": b.get("agent", "")}
                     if likes:
                         lts = max(bpage_iso_ep(i.get("marked_at")) for i in likes)
                         items.append(dict(base, kind="like", n=len(likes), ts=lts, key="l:%s|%d" % (p["row"], int(lts or 0))))
@@ -19815,8 +19872,6 @@ def register(app, G):
             if log: log.warning(f"home care bpage: {e}")
         try:   # [CARE-REM 02/12 אייל] תזכורות מטאב ה-AI ב-CRM: לקוח עבר של המשרד / קונה שלי — מפרסם נכס
             now = time.time()
-            cn = G.get("_canon_agent_name") or (lambda n: n)
-            owner = bool(me9 and G["_is_dev"](me9))   # [02/12 אייל: 'תזכורות בלי סוכן שיגיעו אליי']
             for r in (G["_crm_ai_rows"]() or []):
                 typ = r.get("type")
                 kind = "pastsell" if typ == "לקוח עבר מפרסם נכס" else ("bsell" if typ == "קונה שמפרסם נכס" else "")
@@ -19824,7 +19879,7 @@ def register(app, G):
                     continue
                 ag = str(r.get("agent") or "").strip()
                 noag = not ag or ag in ("(לא משויך)", "(בלי סוכן)", "-")
-                if not ((noag and owner) or (not noag and (ck(ag) in keys or ck(cn(ag)) in keys))):
+                if not rem_ok(ag, noag):
                     continue
                 st = str(r.get("status") or "")
                 if kind == "bsell" and ("ירדה" in st or "סגר" in st):
@@ -19834,21 +19889,47 @@ def register(app, G):
                     continue
                 items.append({"kind": kind, "key": str(r.get("key") or ""), "name": r.get("name", ""),
                               "phone": r.get("phone", ""), "what": r.get("what", ""), "past": r.get("past", ""),
-                              "link": r.get("link", ""), "date": ep})
+                              "link": r.get("link", ""), "date": ep, "agent": "" if noag else ag})
         except Exception as e:
             if log: log.warning(f"home care reminders: {e}")
         try:   # טיוטות החתמה שלי
             cfg = _load_config()
             for di, d in enumerate(cfg.get("v2_sign_drafts") or []):
-                if d.get("phone") == me9:
+                if draft_ok(d):
                     items.append({"kind": "draft", "key": "d:" + str(d.get("id")), "id": d.get("id"), "client": d.get("client", ""),
-                                  "addr": d.get("addr", ""), "dkind": d.get("kind", "")})
-            hid = ((cfg.get("v2_care_hidden") or {}).get(me9) or {}) if me9 else {}
+                                  "addr": d.get("addr", ""), "dkind": d.get("kind", ""), "agent": d.get("agent", ""),
+                                  "dphone": d.get("phone", "")})
+        except Exception as e:
+            if log: log.warning(f"home care drafts: {e}")
+        return items
+
+    @app.route("/v2/api/home/care", methods=["GET"])
+    def v2_api_home_care():
+        s = _web_auth()
+        if not s:
+            return jsonify({"ok": False, "auth": False}), 401
+        ck, l9 = G["_canon_key"], G["_last9"]
+        keys, me9, real = _care_me(s)
+        cn = G.get("_canon_agent_name") or (lambda n: n)
+        owner = bool(me9 and G["_is_dev"](me9))   # [02/12 אייל: 'תזכורות בלי סוכן שיגיעו אליי']
+        ph = {l9(p) for p in (G["_phones_for_name"](real) or []) if l9(p)}   # רק הקונים שלי — גם למתאמת
+        if me9:
+            ph.add(me9)
+        items = _care_collect(
+            lambda st: ck(st.get("agent", "")) in keys or ck(st.get("by", "")) in keys or
+                       bool(me9 and l9(st.get("by_phone", "")) == me9),
+            lambda ag: ck(ag) in keys,
+            lambda b: ck(b.get("agent", "")) in keys or l9(b.get("agent_phone", "")) in ph,
+            lambda ag, noag: (noag and owner) or (not noag and (ck(ag) in keys or ck(cn(ag)) in keys)),
+            lambda d: d.get("phone") == me9)
+        try:
+            hid = ((_load_config().get("v2_care_hidden") or {}).get(me9) or {}) if me9 else {}
             if hid:
                 items = [i for i in items if not (i.get("key") and i["key"] in hid)]
         except Exception as e:
-            if log: log.warning(f"home care drafts: {e}")
+            if log: log.warning(f"home care hidden: {e}")
         return jsonify({"ok": True, "items": items, "me": real})
+    G["_care_collect"] = _care_collect
 
     @app.route("/v2/api/home/care/hide", methods=["POST"])
     def v2_api_home_care_hide():
@@ -21565,6 +21646,18 @@ def register(app, G):
             return swr("crmdeals", 120, _build_deals, max_stale=_CRM_STALE) if swr else _build_deals()
         if module == "processes":
             return crm_process_records(G["_deals_load"]() or [])
+        if module == "care":
+            def _build_care():
+                import time as _tc
+                yes = lambda *a: True
+                items = G["_care_collect"](yes, yes, yes, yes, yes)
+                hid = set()
+                for v in (G["_load_config"]().get("v2_care_hidden") or {}).values():
+                    hid.update((v or {}).keys())
+                return crm_unify_agents(crm_care_records(items, hid, _tc.time()),
+                                        lambda n: G["_canon_key"](G["_canon_agent_name"](n)), also=("by",))
+            swr = G.get("_swr")
+            return swr("crmcare", 120, _build_care, max_stale=_CRM_STALE) if swr else _build_care()
         if module == "meetings":
             return crm_unify_agents(crm_meeting_records(G["_nb_statuses"]() or {}),
                                     lambda n: G["_canon_key"](G["_canon_agent_name"](n)), also=("by",))

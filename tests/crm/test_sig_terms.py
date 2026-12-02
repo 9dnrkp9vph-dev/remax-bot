@@ -20,7 +20,7 @@ ck(A._sign_terms(None, "OWNER_SALE", []) == {}, "no terms")
 src = open(os.path.join(os.path.dirname(A.__file__), "app.py"), encoding="utf-8").read()
 ck(src.count("_srec.update(_sign_terms(") == 2, "both signing routes store the terms")
 ev = open(os.path.join(os.path.dirname(A.__file__), "effie_v2.py"), encoding="utf-8").read()
-ck(ev.count("terms: TERMS") == 2, "the signing form sends the terms on both routes")
+ck(ev.count("terms: TERMS") == 3, "the signing form sends the terms on both routes + edit (01/12)")
 lab = {"OWNER_EXCLUSIVE": "בלעדיות", "OWNER_SALE": "מוכר"}
 R = E.crm_sig_records([{"event_id": "e1", "deal_type": "OWNER_EXCLUSIVE", "client_name": "א", "budget": "2390000", "fee": "2%",
                         "excl_to": "2027-01-19", "commission_pct": "https://x/s/abc", "received_at": "1"},
