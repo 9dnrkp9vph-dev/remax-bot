@@ -503,7 +503,7 @@ def register(app, G):
                 ragent = alt if alt and (canon(alt) == canon(norm(me)) or phone_of(alt)) else ""
             if ragent:
                 if canon(ragent) != canon(norm(me)):
-                    if not may_pick(s, ragent):
+                    if not (may_pick(s, ragent) or is_coord(s)):   # [02/12] מתאמת — גם פגישה של סוכן מחוץ לצוות
                         return jsonify({"ok": False, "reason": "forbidden"})
                     agent_name, agent_phone = ragent, phone_of(ragent)
             elif not is_admin(s) and (not kc.phone9(s.get("phone")) or kc.phone9(rec.get("by_phone") or rec.get("created_by_phone")) != kc.phone9(s.get("phone"))):
@@ -531,6 +531,9 @@ def register(app, G):
         else:
             return jsonify({"ok": False, "reason": "source"})
         want = _s(j.get("agent"))
+        if want == "__me":   # [02/12] 'עליי' בבורר — על שם מי שלוחץ (גם כשהפגישה של סוכן אחר)
+            want = ""
+            agent_name, agent_phone = me, kc.phone9(s.get("phone"))
         if want and canon(norm(want)) != canon(norm(agent_name)):
             if may_pick(s, want) or is_coord(s):   # [01/12] מתאמת — גם 'אחר במשרד', כמו בקביעת פגישה
                 ph = phone_of(norm(want))

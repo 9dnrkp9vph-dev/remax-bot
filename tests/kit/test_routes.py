@@ -189,8 +189,16 @@ def test_meet():
         ck(st["src"][-1]["meet_at"] == "2026-11-11T17:00" and st["src"][-1]["city"] == "קרית ביאליק"
            and st["src"][-1]["rooms"] == "4" and st["src"][-1]["sqm"] == "110", st["src"][-1])
         ck(c.post("/v2/api/kit/create", json={"source": "meet", "skey": "nope"}).json["reason"] == "not_found", "meet nf")
-        SESS["t"] = CO   # הפגישה של דנה — לא בצוות של המתאמת
-        ck(c.post("/v2/api/kit/create", json={"source": "meet", "skey": "דנה כהן::id:77"}).json["reason"] == "forbidden", "coord meet outside")
+        SESS["t"] = CO   # [02/12] הפגישה של דנה — לא בצוות של המתאמת, ובכל זאת מותר (כל המשרד)
+        jm = c.post("/v2/api/kit/create", json={"source": "meet", "skey": "דנה כהן::id:77"}).json
+        km = sb.kit_get(jm.get("id"))
+        ck(km and km["agent_name"] == "דנה כהן" and km["created_by_phone"] == "503333333", (jm, km))
+        jm = c.post("/v2/api/kit/create", json={"source": "meet", "skey": "דנה כהן::id:77", "agent": "רון לוי"}).json
+        km = sb.kit_get(jm.get("id"))
+        ck(km and km["agent_name"] == "רון לוי", (jm, km))
+        jm = c.post("/v2/api/kit/create", json={"source": "meet", "skey": "דנה כהן::id:77", "agent": "__me"}).json
+        km = sb.kit_get(jm.get("id"))
+        ck(km and km["agent_phone"] == "503333333", (jm, km))
         SESS["t"] = {"name": "רון לוי", "role": "agent", "drole": "agent", "phone": "502222222"}
         ck(c.post("/v2/api/kit/create", json={"source": "meet", "skey": "דנה כהן::id:77"}).json["reason"] == "forbidden", "meet other")
 

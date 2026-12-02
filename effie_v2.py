@@ -12402,13 +12402,47 @@ function delMeet(i){   // [MEET-DEL] מחיקה לצמיתות — השרת מו
 }
 function kitFromMeet(i){   // [KIT 09/11] תיק פרזנטציה מהפגישה — נשלח לאישור
   var m = MEETS[i]; if (!m || kitFromMeet._busy) return;   // עד שהשרת עונה — לא שולחים שוב
+  /* [02/12] מנהל/מתאמת — בוחרים לאיזה סוכן התיק; ברירת המחדל = הסוכן של הפגישה */
+  if (!kitFromMeet._ag){
+    kitFromMeet._busy = true;
+    GET('/v2/api/kit/agents').then(function(d){ kitFromMeet._ag = d || {pick: false}; })
+      .catch(function(){ kitFromMeet._ag = {pick: false}; })
+      .then(function(){ kitFromMeet._busy = false; kitFromMeet(i); });
+    return;
+  }
+  var KA = kitFromMeet._ag;
+  if (KA.pick){
+    var cur = String(m.agent || '').trim(), seen = {};
+    var o = function(a){ seen[a] = 1; return '<option value="' + esc(a) + '"' + (a === cur ? ' selected' : '') + '>' + esc(a) + '</option>'; };
+    var tm = KA.team || [], of = KA.office || [];
+    var first = cur && cur !== MYNAME && tm.indexOf(cur) < 0 && of.indexOf(cur) < 0 ? o(cur) : '';
+    openSheet('<h3>תיק לפני פגישה</h3>' +
+      '<div style="font-size:12px;color:#6B7280">' + esc(m.addr || '') + '</div>' +
+      '<div class="fld2"><span>לאיזה סוכן התיק?</span><select id="kitAg" style="background:#fff;border:1.5px solid #DCD6C8;' +
+      'border-radius:13px;padding:12px 13px;font-size:16px;font-family:inherit;color:#1E3A5F;width:100%">' +
+      '<option value=""' + (cur && cur !== MYNAME ? '' : ' selected') + '>עליי (' + esc(MYNAME || '') + ')</option>' + first +
+      (tm.length && of.length
+        ? '<optgroup label="הצוות שלי">' + tm.map(o).join('') + '</optgroup><optgroup label="אחר במשרד">' + of.map(o).join('') + '</optgroup>'
+        : tm.concat(of).map(o).join('')) + '</select></div>' +
+      '<button class="btn btn-gold" style="margin-top:12px" onclick="kitMeetGo(' + i + ', (el(\'kitAg\') || {}).value || \'\')">הכן תיק</button>' +
+      '<button class="btn btn-sec" style="margin-top:8px" onclick="closeSheet()">ביטול</button>');
+    return;
+  }
+  kitMeetGo(i, null);
+}
+function kitMeetGo(i, agent){
+  var m = MEETS[i]; if (!m || kitFromMeet._busy) return;
   kitFromMeet._busy = true;
-  POST('/v2/api/kit/create', {source: 'meet', skey: m.skey || ''}).then(function(j){
+  if (agent !== null && typeof closeSheet === 'function') closeSheet();
+  var body = {source: 'meet', skey: m.skey || ''};
+  if (agent !== null) body.agent = agent || '__me';   // 'עליי' = על שם מי שלוחץ
+  POST('/v2/api/kit/create', body).then(function(j){
     kitFromMeet._busy = false;
-    if (j && j.ok){ toast('מכינים את התיק — תקבל הודעה לבחור עסקאות'); return; }
+    if (j && j.ok){ toast(agent ? 'מכינים את התיק ל' + agent : 'מכינים את התיק — תקבל הודעה לבחור עסקאות'); return; }
     var why = j && j.reason;
     toast(why === 'owner' || why === 'phone' ? 'חסרים שם או טלפון של בעל הנכס — פתח תיק ידני'
       : why === 'not_found' ? 'הנכס לא נמצא' : why === 'forbidden' ? 'אין הרשאה לנכס הזה'
+      : why === 'agent' ? 'הסוכן לא מוכר במשרד'
       : why === 'taken' ? 'לבעל הנכס הזה כבר נשלחו ' + (j.max || 3) + ' תיקים' + (j.by ? ' (' + j.by + ')' : '')
       : why === 'exists' ? 'לנכס הזה כבר יש ' + (j.max || 3) + ' תיקים' + (j.by ? ' (' + j.by + ')' : '') : 'לא הצלחנו להכין את התיק');
   }).catch(function(){ kitFromMeet._busy = false; toast('שגיאה'); });

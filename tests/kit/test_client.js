@@ -198,15 +198,31 @@ ck(T.kitManualErr('db') === '', 'db → no field');
   ck(a.indexOf('kitFromMeet(3)') < a.indexOf('delMeet(3)'), 'kit before delete');
   ck(!row({status: 'meeting', skey: 'manual:1', addr: 'x'}, 3).includes('kitFromMeet'), 'no kit for manual');
   const mP = [];
-  const fm = new Function('POST', 'toast', 'MEETS', fn(mjs, 'kitFromMeet') + '\nreturn kitFromMeet;')(
-    (u, d) => { mP.push([u, d]); return Promise.resolve({ok: true}); }, () => {}, [{skey: 'nb:9'}]);
+  const NOP = () => Promise.resolve({ok: true, pick: false});
+  const fm = new Function('POST', 'toast', 'MEETS', 'GET', fn(mjs, 'kitFromMeet') + '\n' + fn(mjs, 'kitMeetGo') + '\nreturn kitFromMeet;')(
+    (u, d) => { mP.push([u, d]); return Promise.resolve({ok: true}); }, () => {}, [{skey: 'nb:9'}], NOP);
   fm(0); await new Promise(r2 => setTimeout(r2, 5));
-  ck(mP[0][0] === '/v2/api/kit/create' && mP[0][1].source === 'meet' && mP[0][1].skey === 'nb:9', 'meet POST');
+  ck(mP[0][0] === '/v2/api/kit/create' && mP[0][1].source === 'meet' && mP[0][1].skey === 'nb:9' && !('agent' in mP[0][1]), 'meet POST');
+  // [02/12] מתאמת — בורר סוכן גם מהפגישה, ברירת מחדל = הסוכן של הפגישה
+  {
+    const P = [], Sh = [];
+    const f = new Function('POST', 'toast', 'MEETS', 'GET', 'openSheet', 'closeSheet', 'esc', 'el', 'MYNAME',
+      fn(mjs, 'kitFromMeet') + '\n' + fn(mjs, 'kitMeetGo') + '\nreturn {kitFromMeet, kitMeetGo};')(
+      (u, d) => { P.push(d); return Promise.resolve({ok: true}); }, () => {}, [{skey: 'nb:9', agent: 'דנה כהן', addr: 'הנוטר 12'}],
+      () => Promise.resolve({ok: true, pick: true, team: ['רון לוי'], office: ['דנה כהן']}),
+      h => Sh.push(h), () => {}, esc, () => ({value: ''}), 'רוני');
+    f.kitFromMeet(0); await new Promise(x => setTimeout(x, 5));
+    ck(Sh.length === 1 && Sh[0].includes('לאיזה סוכן התיק?') && Sh[0].includes('<option value="דנה כהן" selected>') && P.length === 0, 'meet picker, meeting agent preselected');
+    f.kitMeetGo(0, 'רון לוי'); await new Promise(x => setTimeout(x, 5));
+    ck(P[0].agent === 'רון לוי' && P[0].source === 'meet', 'meet POST with agent');
+    f.kitMeetGo(0, ''); await new Promise(x => setTimeout(x, 5));
+    ck(P[1].agent === '__me', 'meet: me');
+  }
   async function meet(reply){
     const Ts = [];
-    const f = new Function('POST', 'toast', 'MEETS', fn(mjs, 'kitFromMeet') + '\nreturn kitFromMeet;')(
-      () => reply(), m => Ts.push(m), [{skey: 'nb:9'}]);
-    f(0); f(0); await new Promise(x => setTimeout(x, 5));
+    const f = new Function('POST', 'toast', 'MEETS', 'GET', fn(mjs, 'kitFromMeet') + '\n' + fn(mjs, 'kitMeetGo') + '\nreturn kitFromMeet;')(
+      () => reply(), m => Ts.push(m), [{skey: 'nb:9'}], NOP);
+    f(0); await new Promise(x => setTimeout(x, 5)); f(0); await new Promise(x => setTimeout(x, 5));
     return Ts;
   }
   ck((await meet(() => Promise.resolve({ok: false, reason: 'not_found'})))[0] === 'הנכס לא נמצא', 'meet not_found');
