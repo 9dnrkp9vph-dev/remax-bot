@@ -14951,8 +14951,14 @@ function cell(r, c){ var v = r[c[0]], t = c[2];
     return '<div>' + esc(sv) + '</div>'; }
   if (t === 'photo') return v ? '<img class="av" loading="lazy" src="' + esc(v) + '" alt="" onerror="this.style.visibility=\'hidden\'">' : '';
   return esc(v); }
-function cols(){ var saved = null; try{ saved = JSON.parse(localStorage.getItem('crmcols:' + MOD) || 'null'); }catch(e){}
-  var keys = saved || META.default_cols; return META.columns.filter(function(c){ return keys.indexOf(c[0]) >= 0; }); }
+function cols(){ var saved = null, seen = null; try{ saved = JSON.parse(localStorage.getItem('crmcols:' + MOD) || 'null');
+    seen = JSON.parse(localStorage.getItem('crmcolsseen:' + MOD) || 'null'); }catch(e){}
+  var keys = saved || META.default_cols;
+  if (saved){   // [02/12 אייל: 'לא רואה בקשת ביקורת'] עמודה חדשה ברירת-מחדל מופיעה גם למי ששמר בחירת עמודות
+    var nw = META.new_cols || [], base = seen || saved.concat(META.default_cols.filter(function(k){ return nw.indexOf(k) < 0; }));
+    keys = saved.concat(META.default_cols.filter(function(k){ return saved.indexOf(k) < 0 && base.indexOf(k) < 0; }));
+    try{ localStorage.setItem('crmcols:' + MOD, JSON.stringify(keys)); localStorage.setItem('crmcolsseen:' + MOD, JSON.stringify(base.concat(META.default_cols))); }catch(e){} }
+  return META.columns.filter(function(c){ return keys.indexOf(c[0]) >= 0; }); }
 function qs(extra){ var p = new URLSearchParams({q:ST.q, view:ST.view, sort:ST.sort, dir:ST.dir, page:String(ST.page)});
   if (ST.agent) p.set('f_agent', ST.agent); if (ST.period) p.set('period', ST.period); return p.toString() + (extra || ''); }
 function renderTop(){ var h = '<span class="logo">CRM · ' + esc(META.title) + '</span>';
@@ -15170,7 +15176,7 @@ function colsPop(ev){ var old = document.getElementById('pop'); if (old){ old.re
   var r = ev.target.getBoundingClientRect(); p.style.top = (r.bottom + window.scrollY + 6) + 'px'; p.style.left = Math.max(8, r.left) + 'px';
   document.body.appendChild(p);
   p.onchange = function(){ var k = [].map.call(p.querySelectorAll('input:checked'), function(e){ return e.dataset.c; });
-    try{ localStorage.setItem('crmcols:' + MOD, JSON.stringify(k)); }catch(e){} renderTable(); }; }
+    try{ localStorage.setItem('crmcols:' + MOD, JSON.stringify(k)); localStorage.setItem('crmcolsseen:' + MOD, JSON.stringify(META.default_cols)); }catch(e){} renderTable(); }; }
 document.getElementById('colsBtn').onclick = colsPop;
 document.addEventListener('click', function(ev){ var p = document.getElementById('pop'); if (p && !p.contains(ev.target) && ev.target.id !== 'colsBtn') p.remove(); });
 var _qt; document.getElementById('q').oninput = function(){ clearTimeout(_qt); var v = this.value; _qt = setTimeout(function(){ ST.q = v.trim(); ST.page = 1; ST.saved = ''; renderViews(); load(); }, 300); };
@@ -16701,6 +16707,7 @@ CRM_MODULES = {
                     ("review", "בקשת ביקורת", "text"),
                     ("source", "מקור המסמך", "text"), ("link", "מסמך", "link", "למסמך")],
         "default_cols": ["date", "client", "phone", "type", "num", "line", "amount", "agent", "wa", "review", "link"],
+        "new_cols": ["review"],   # [02/12] נוספה אחרי שמשתמשים כבר שמרו בחירת עמודות — מופיעה להם פעם אחת
         "editable": [],
         "views": [("all", "כל המסמכים"), ("today", "היום"), ("tax", "חשבוניות"), ("receipt", "קבלות"),
                   ("wa_sent", "נשלחו בוואטסאפ"), ("wa_not", "לא נשלחו"), ("no_phone", "בלי טלפון"), ("no_agent", "בלי סוכן"),
@@ -21814,7 +21821,7 @@ def register(app, G):
         agents = sorted({r.get("agent") for r in recs if r.get("agent") and not r.get("hidden")})
         periods = crm_periods(recs) if any(c[0] == "date" for c in mod["columns"]) else []
         return jsonify({"ok": True, "module": module, "title": mod["title"], "columns": mod["columns"],
-                        "default_cols": mod["default_cols"], "editable": mod["editable"], "views": mod["views"],
+                        "default_cols": mod["default_cols"], "new_cols": mod.get("new_cols", []), "editable": mod["editable"], "views": mod["views"],
                         "counts": counts, "agents": agents, "periods": periods,
                         "modules": [[k, v["title"]] for k, v in CRM_MODULES.items() if k in ctx["modules"]],
                         "me": _crm_me(ctx)})
