@@ -4805,6 +4805,26 @@ def web_fetch_raw(type_he, frm="01/01/2020", to="31/12/2099"):
     if c is not None:
         return c
     _lk = _sf_lock(_ck)
+    # [02/12 אייל: 'תזרז את החתימות'] בלוג: get_signings חיכה 3-10ש' למשיכה מהמקור בכל פעם שהמטמון
+    # פג (כל דקה), גם כשהיה עותק בן דקה. עכשיו — עותק עד 30 דק' מוגש מיד והמשיכה רצה ברקע (אחת לכל מפתח).
+    _stale = _cache_get(_ck, 1800)
+    if _stale is not None and _lk.acquire(blocking=False):
+        def _bg_refresh():
+            try:
+                _rows = _web_fetch_raw_post(type_he, _web_fetch_raw_uncached(type_he, frm, to))
+                if _rows:
+                    _cache_put(_ck, _rows)
+            except Exception as _be:
+                log.warning(f"web_fetch_raw {type_he} refresh failed: {_be}")
+            finally:
+                _lk.release()
+        try:
+            _threading.Thread(target=_bg_refresh, daemon=True, name="raw-refresh").start()
+        except Exception:
+            _lk.release()
+        return _stale
+    if _stale is not None:
+        return _stale   # רענון כבר רץ ברקע
     if not _lk.acquire(timeout=_SF_WAIT):
         # לא ממתינים לנצח: מגישים cache ישן אם קיים (עדיף מספרים של אתמול מכלום),
         # אחרת ריק — וה-thread משתחרר לשרת בקשות אחרות
@@ -4818,22 +4838,25 @@ def web_fetch_raw(type_he, frm="01/01/2020", to="31/12/2099"):
         c = _cache_get(_ck, _ttl)   # בדיקה כפולה — אולי חוט אחר כבר מילא בזמן ההמתנה
         if c is not None:
             return c
-        rows = _web_fetch_raw_uncached(type_he, frm, to)
-        if type_he == "שיחות":
-            rows = _strip_call_reviews(rows)
-            try:
-                rows = _dedupe_direct_calls(rows)
-            except Exception as _de:
-                log.warning(f"direct calls dedupe failed: {_de}")
-            try:
-                rows = _apply_c2c(rows)
-            except Exception as _ce:
-                log.warning(f"c2c normalize failed: {_ce}")
+        rows = _web_fetch_raw_post(type_he, _web_fetch_raw_uncached(type_he, frm, to))
         if rows:
             _cache_put(_ck, rows)
         return rows
     finally:
         _lk.release()
+
+def _web_fetch_raw_post(type_he, rows):
+    if type_he == "שיחות":
+        rows = _strip_call_reviews(rows)
+        try:
+            rows = _dedupe_direct_calls(rows)
+        except Exception as _de:
+            log.warning(f"direct calls dedupe failed: {_de}")
+        try:
+            rows = _apply_c2c(rows)
+        except Exception as _ce:
+            log.warning(f"c2c normalize failed: {_ce}")
+    return rows
 def _web_fetch_raw_uncached(type_he, frm="01/01/2020", to="31/12/2099"):
     if type_he == "שיחות" and CALLS_SOURCE == "supabase" and _sbdb and _sbdb.enabled():
         try:
