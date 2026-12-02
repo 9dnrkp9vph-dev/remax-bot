@@ -2335,22 +2335,61 @@ def _recent_signs_merge(rows):
         extra.append(r)
     return out + extra
 
+def _signdoc_times_cached():
+    _sdt = _cache_get("signdoc_times", 60)
+    if _sdt is None:
+        _sdt = (_sbdb.signdoc_times() if (_sbdb and _sbdb.enabled()) else {})
+        _cache_put("signdoc_times", _sdt)
+    return _sdt
+
+# [02/12 אייל: 'תזרז את החתימות'] בלוג הבית sigs=15-24ש'. כל קריאה ל-get_signings (11 מקומות — הבית,
+# מסך החתימות, דורש טיפול, ה-CRM, הדוחות…) חישבה מחדש את הדדופ על כל ההיסטוריה, וכמה מסכים עשו את זה
+# בבת אחת על אותו מעבד. עכשיו התוצאה נשמרת כל עוד שום קלט לא השתנה: אותו עותק מהמקור ומ-sign_docs
+# (בדיקת זהות האובייקט), אותן חתימות טריות/מחיקות בגשר ואותן עריכות טפסים. שליחה, חתימה, מחיקה
+# ועריכה משנות קלט → חישוב מחדש מיד. ה-warmer בונה את התוצאה ברקע אחרי כל רענון של המקור.
+_SIGNINGS_MEMO = {}
+
 def get_signings(frm="01/01/2020", to="31/12/2099"):
     """חתימות לתקופה — מהמקור האוטומטי (Supabase/Apps Script) + גשר הטריות.
     (13/08: הוסר מסלול "טאב הייצוא מהקרם" — התגלה שטאב כזה לא קיים בגיליון;
     הקריאה החזירה [] תמיד וכל ההיסטוריה ממילא במקור האוטומטי. git: c04da63~)"""
-    allsig = web_fetch_raw("חתימות", frm, to)
+    _t0 = time.time()
+    raw = web_fetch_raw("חתימות", frm, to)
+    _t1 = time.time()
+    try:
+        sdt = _signdoc_times_cached()
+    except Exception as _se2:
+        log.warning(f"sign signed-from-docs: {_se2}")
+        sdt = {}
+    try:
+        edits = _load_config().get("v2_sign_edits") or {}
+    except Exception as _se:
+        log.warning(f"sign edits overlay: {_se}")
+        edits = {}
+    now = time.time()
+    bridge = (tuple((t, str(r.get("commission_pct", "") or ""), str(r.get("event_id", "") or ""))
+                    for (t, r) in list(_RECENT_SIGNS) if now - t < 900),
+              tuple(x[0] for x in list(_RECENT_SIGN_DELS) if now - x[0] < 900),
+              len(edits), max([int((v or {}).get("ts") or 0) for v in edits.values() if isinstance(v, dict)] or [0]))
+    key = (frm, to)
+    m = _SIGNINGS_MEMO.get(key)
+    if m and m[0] is raw and m[1] is sdt and m[2] == bridge:
+        return [dict(g) for g in m[3]]
+    out = _get_signings_build(raw, sdt, edits, frm, to)
+    _SIGNINGS_MEMO[key] = (raw, sdt, bridge, out)
+    _dt = time.time() - _t0
+    if _dt > 1.5:
+        log.info("get_signings build %.1fs (source %.1fs) rows=%d" % (_dt, _t1 - _t0, len(out)))
+    return [dict(g) for g in out]
+
+def _get_signings_build(allsig, _sdt, edits, frm, to):
     allsig = _recent_signs_merge(allsig)
     allsig = _recent_sign_dels_filter(allsig)
     try:   # 01/12: עריכות של טפסים ממתינים (שכבה לפי טוקן המסמך — לפני הדדופ, כדי שכל העותקים יתעדכנו יחד)
-        allsig = _sign_edits_apply(allsig, _load_config().get("v2_sign_edits") or {})
+        allsig = _sign_edits_apply(allsig, edits)
     except Exception as _se:
         log.warning(f"sign edits overlay: {_se}")
     try:   # 02/12: מסמך שנחתם ב-sign_docs → השורה 'נחתם' גם אם עדכון השורה לא הגיע
-        _sdt = _cache_get("signdoc_times", 60)
-        if _sdt is None:
-            _sdt = (_sbdb.signdoc_times() if (_sbdb and _sbdb.enabled()) else {})
-            _cache_put("signdoc_times", _sdt)
         allsig = _sign_mark_signed(allsig, _sdt,
                                    (os.environ.get("APP_BASE_URL") or "https://remax-bot.onrender.com").rstrip("/"))
     except Exception as _se2:
@@ -12529,6 +12568,12 @@ def _warm_once():
               lambda: _web_fetch_raw_uncached("שיחות"))
     _warm_key("raw:חתימות:01/01/2020:31/12/2099", _src_ttl(SIGNATURES_SOURCE, 60, 90),
               lambda: _web_fetch_raw_uncached("חתימות"))
+    # [02/12] החתימות המעובדות — נבנות כאן ולא בבקשה של משתמש (get_signings שומר אותן עד שהקלט משתנה)
+    try:
+        _warm_key("signdoc_times", 60, lambda: (_sbdb.signdoc_times() if (_sbdb and _sbdb.enabled()) else {}))
+        get_signings()
+    except Exception as _we:
+        log.warning(f"warm signings: {_we}")
     _warm_key("newborn_rows", _src_ttl(NEWBORN_SOURCE, 300, 90), _newborn_fetch_raw)
     _warm_key("sheet_rows", _src_ttl(PROPS_SOURCE, 60, 90), _props_fetch_raw)
     # אלה מנהלים מטמון בעצמם — קריאה דרך העטיפה עושה עבודה רק כשה-TTL פג,
