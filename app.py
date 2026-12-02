@@ -15014,6 +15014,13 @@ try:
 except Exception as _dialer_err:
     log.error(f"dialer init failed (app unaffected): {_dialer_err}")
 
+# ── העברה חד-פעמית של פגישות מנוי לסוכנים שהלכו (אייל 02/12) — מודול נפרד ──
+try:
+    import meet_move as _meet_move
+    _meet_move.register(app, globals())
+except Exception as _mm_err:
+    log.error(f"meet_move init failed (app unaffected): {_mm_err}")
+
 # ── ניתוח שוק (CMA) — העלאת עסקאות ממדלן, טווח מחיר לתיק הפרזנטציה (אייל 06/11) — מודול נפרד ──
 try:
     import cma as _cma
