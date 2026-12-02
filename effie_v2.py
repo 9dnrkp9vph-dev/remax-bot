@@ -6673,13 +6673,27 @@ function nbCard(r, i){
 // [KIT 09/11] תיק פרזנטציה לבעל הנכס — נשלח לאישור; הרשימה והשליחה במסך /v2/kits
 function kitFromNb(i){
   var r = nbKitRows()[i]; if (!r || kitFromNb._busy) return;   // עד שהשרת עונה — לא שולחים שוב
-  /* [01/12] מנהל/מתאמת — קודם בוחרים לאיזה סוכן התיק (כמו בקביעת פגישה) */
-  if (typeof AG_OPTS !== 'undefined' && AG_OPTS.length){
+  /* [01/12] מנהל/מתאמת — קודם בוחרים לאיזה סוכן התיק (כמו בקביעת פגישה)
+     [02/12] הרשימה מהשרת (/v2/api/kit/agents) — מתאמת מזוהה גם לפי רשימת המתאמות */
+  if (!kitFromNb._ag){
+    kitFromNb._busy = true;
+    GET('/v2/api/kit/agents').then(function(d){ kitFromNb._ag = d || {pick: false}; })
+      .catch(function(){ kitFromNb._ag = {pick: false}; })
+      .then(function(){ kitFromNb._busy = false; kitFromNb(i); });
+    return;
+  }
+  var KA = kitFromNb._ag;
+  if (KA.pick){
+    var o = function(a){ return '<option value="' + esc(a) + '">' + esc(a) + '</option>'; };
+    var tm = KA.team || [], of = KA.office || [];
     openSheet('<h3>תיק לפני פגישה</h3>' +
       '<div style="font-size:12px;color:#6B7280">' + esc([r.address, r.city].filter(Boolean).join(', ')) + '</div>' +
-      '<div class="fld"><span>לאיזה סוכן התיק?</span><select id="kitAg" onchange="agOther(this)" style="width:100%;padding:12px 13px;' +
+      '<div class="fld"><span>לאיזה סוכן התיק?</span><select id="kitAg" style="width:100%;padding:12px 13px;' +
       'border:1.5px solid #DCD6C8;border-radius:13px;font-size:16px;font-family:inherit;background:#fff;color:#1E3A5F">' +
-      agOpts(AG_OPTS, IS_COORD) + '</select></div>' +
+      '<option value="">עליי (' + esc((typeof MYNAME !== 'undefined' && MYNAME) || '') + ')</option>' +
+      (tm.length && of.length
+        ? '<optgroup label="הצוות שלי">' + tm.map(o).join('') + '</optgroup><optgroup label="אחר במשרד">' + of.map(o).join('') + '</optgroup>'
+        : tm.concat(of).map(o).join('')) + '</select></div>' +
       '<button class="btn btn-pri" onclick="kitNbGo(' + i + ', (el(\'kitAg\') || {}).value || \'\')">הכן תיק</button>' +
       '<button class="btn btn-sec" onclick="closeSheet()">ביטול</button>');
     return;
@@ -6690,7 +6704,7 @@ function kitNbGo(i, agent){
   var r = nbKitRows()[i]; if (!r || kitFromNb._busy) return;
   if (agent === '__more') return;   // 'אחר במשרד…' — עוד לא נבחר שם
   kitFromNb._busy = true;
-  if (typeof closeSheet === 'function' && typeof AG_OPTS !== 'undefined' && AG_OPTS.length) closeSheet();
+  if (typeof closeSheet === 'function' && kitFromNb._ag && kitFromNb._ag.pick) closeSheet();
   var body = {source: 'nb', key: r.key};
   if (agent) body.agent = agent;
   POST('/v2/api/kit/create', body).then(function(j){
@@ -12592,7 +12606,7 @@ function closeSheet(){
   document.documentElement.style.overflow = ''; document.body.style.overflow = '';
 }
 
-var KITS = [], SCOPE = 'mine', ME = {}, PICK = false, AGENTS = [];
+var KITS = [], SCOPE = 'mine', ME = {}, PICK = false, AGENTS = [], AG_TEAM = [], AG_OFFICE = [];
 function kitPad(x){ return ('0' + x).slice(-2); }
 /* צ'יפ המצב — רק צבעי הפלטה: זהב-טקסט · כחול · ירוק · אפור; 'נדחה' נייבי על לבן עם מסגרת (אדום שמור למחיקה) */
 function kitStatusChip(k){
@@ -12751,9 +12765,13 @@ function kmFld(id, label, attrs, opt){
     '<input id="' + id + '" ' + (attrs || '') + '><div class="ferr" id="' + id + 'Err"></div></label>';
 }
 function kitManual(){
+  var opt = function(a){ return '<option value="' + esc(a) + '">' + esc(a) + '</option>'; };
   var ag = PICK ? '<label class="fld2" id="kmAgentF"><span>הסוכן של התיק</span><select id="kmAgent">' +
       '<option value="">עליי (' + esc(ME.name || '') + ')</option>' +
-      AGENTS.map(function(a){ return '<option value="' + esc(a) + '">' + esc(a) + '</option>'; }).join('') +
+      (AG_TEAM.length && AG_OFFICE.length
+        ? '<optgroup label="הצוות שלי">' + AG_TEAM.map(opt).join('') + '</optgroup>' +
+          '<optgroup label="אחר במשרד">' + AG_OFFICE.map(opt).join('') + '</optgroup>'
+        : AGENTS.map(opt).join('')) +
       '</select><div class="ferr" id="kmAgentErr"></div></label>' : '';
   openSheet('<h3>תיק חדש (ידני)</h3>' +
     '<div class="sub">אחרי שהתיק נבנה תבחר אילו עסקאות ייכנסו אליו, ואז אפשר לשלוח לבעל הנכס.</div>' + ag +
@@ -12815,9 +12833,12 @@ function kitManualGo(){
       el('scope').style.display = 'flex';
       var sa = document.querySelector('#scope [data-s="all"]'); if (sa) sa.textContent = 'הצוות שלי';
     }
-    PICK = j.role === 'admin' || j.role === 'coordinator';
-    if (PICK) GET('/api/my/agents').then(function(d){
-      AGENTS = ((d && d.agents) || []).map(function(a){ return a.name; }).filter(function(a){ return a && a !== j.name; });
+    /* [02/12] מי בוחר סוכן ולמי — מהשרת (מתאמת מזוהה גם לפי רשימת המתאמות) */
+    GET('/v2/api/kit/agents').then(function(d){
+      PICK = !!(d && d.pick);
+      AG_TEAM = (d && d.team) || [];
+      AGENTS = AG_TEAM.concat((d && d.office) || []);
+      AG_OFFICE = (d && d.office) || [];
     }).catch(function(){});
     load();
   }).catch(function(){ location.replace('/v2'); });

@@ -471,7 +471,23 @@ def test_coord_nb_any_agent():
         ck(not k or k["agent_name"] == "דנה כהן", (j, k))
 
 
+def test_agents_picker():
+    """[02/12] מי בוחר סוכן לתיק: מנהל — המשרד; מתאמת (גם role=agent) — הצוות + המשרד; סוכן — לא."""
+    with patched():
+        G["web_contacts_phone_name"] = lambda: {"502222222": "רון לוי", "501111111": "דנה כהן", "503333333": "נוי רבן"}
+        SESS["t"] = {"name": "נוי רבן", "role": "agent", "drole": "coordinator", "phone": "503333333"}
+        j = c.get("/v2/api/kit/agents").json
+        ck(j["pick"] and j["team"] == ["רון לוי"] and j["office"] == ["דנה כהן"], j)
+        SESS["t"] = AG
+        j = c.get("/v2/api/kit/agents").json
+        ck(j["pick"] is False and j["office"] == [], j)
+        SESS["t"] = {"name": "מתן", "role": "admin", "drole": "manager", "phone": "509999999"}
+        j = c.get("/v2/api/kit/agents").json
+        ck(j["pick"] and "דנה כהן" in j["office"] and "רון לוי" in j["office"], j)
+        G.pop("web_contacts_phone_name", None)
+
+
 if __name__ == "__main__":
-    for _f in (test_binding, test_unauth, test_create_nb, test_manual_and_agent_choice, test_meet, test_mine, test_resend, test_sent, test_settings, test_review_fixes, test_meet_generic_agent, test_taken, test_coord_sends_for_agent, test_coord_nb_any_agent):
+    for _f in (test_binding, test_unauth, test_create_nb, test_manual_and_agent_choice, test_meet, test_mine, test_resend, test_sent, test_settings, test_review_fixes, test_meet_generic_agent, test_taken, test_coord_sends_for_agent, test_coord_nb_any_agent, test_agents_picker):
         _f()
     print("OK", n)

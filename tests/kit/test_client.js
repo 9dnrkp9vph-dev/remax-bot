@@ -126,8 +126,8 @@ ck(T.kitManualErr('db') === '', 'db → no field');
   const nbjs = scripts(NBKIT).join('\n');
   async function nb(reply){
     const P = [], Ts = [];
-    const f = new Function('POST', 'toast', 'nbKitRows', fn(nbjs, 'kitFromNb') + '\n' + fn(nbjs, 'kitNbGo') + '\nreturn kitFromNb;')(
-      (u, d) => { P.push([u, d]); return Promise.resolve(reply); }, m => Ts.push(m), () => [{key: 'nbk1'}]);
+    const f = new Function('POST', 'toast', 'nbKitRows', 'GET', fn(nbjs, 'kitFromNb') + '\n' + fn(nbjs, 'kitNbGo') + '\nreturn kitFromNb;')(
+      (u, d) => { P.push([u, d]); return Promise.resolve(reply); }, m => Ts.push(m), () => [{key: 'nbk1'}], () => Promise.resolve({ok: true, pick: false}));
     f(0); await new Promise(r => setTimeout(r, 5));
     return {P, Ts};
   }
@@ -147,28 +147,47 @@ ck(T.kitManualErr('db') === '', 'db → no field');
   // בזמן שהבקשה בדרך — לחיצה נוספת לא שולחת שוב; אחרי התשובה אפשר שוב
   {
     const P = []; let res;
-    const f = new Function('POST', 'toast', 'nbKitRows', fn(nbjs, 'kitFromNb') + '\n' + fn(nbjs, 'kitNbGo') + '\nreturn kitFromNb;')(
-      (u, d) => { P.push(u); return new Promise(x => { res = x; }); }, () => {}, () => [{key: 'k'}]);
-    f(0); f(0);
+    const f = new Function('POST', 'toast', 'nbKitRows', 'GET', fn(nbjs, 'kitFromNb') + '\n' + fn(nbjs, 'kitNbGo') + '\nreturn kitFromNb;')(
+      (u, d) => { P.push(u); return new Promise(x => { res = x; }); }, () => {}, () => [{key: 'k'}], () => Promise.resolve({ok: true, pick: false}));
+    f(0); await new Promise(x => setTimeout(x, 5)); f(0);
     ck(P.length === 1, 'nb in-flight guard');
     res({ok: true}); await new Promise(x => setTimeout(x, 5));
     f(0);
     ck(P.length === 2, 'nb guard released');
   }
 
-  // [01/12] מנהל/מתאמת — חלון בחירת סוכן לפני התיק
+  // [01/12] מנהל/מתאמת — חלון בחירת סוכן לפני התיק; [02/12] הרשימה מ-/v2/api/kit/agents
   {
-    const P = [], Sh = [];
-    const f = new Function('POST', 'toast', 'nbKitRows', 'openSheet', 'closeSheet', 'esc', 'agOpts', 'el',
-      'var AG_OPTS = ["רון לוי"], IS_COORD = true;\n' + fn(nbjs, 'kitFromNb') + '\n' + fn(nbjs, 'kitNbGo') + '\nreturn {kitFromNb, kitNbGo};')(
+    const P = [], Sh = [], Gs = [];
+    const f = new Function('POST', 'toast', 'nbKitRows', 'openSheet', 'closeSheet', 'esc', 'el', 'GET',
+      'var MYNAME = "רוני";\n' + fn(nbjs, 'kitFromNb') + '\n' + fn(nbjs, 'kitNbGo') + '\nreturn {kitFromNb, kitNbGo};')(
       (u, d) => { P.push(d); return Promise.resolve({ok: true}); }, () => {}, () => [{key: 'nk', address: 'הנוטר 12'}],
-      h => Sh.push(h), () => {}, esc, () => '<option value="">עליי</option><option>רון לוי</option>', () => ({value: 'רון לוי'}));
-    f.kitFromNb(0);
-    ck(Sh.length === 1 && Sh[0].includes('לאיזה סוכן התיק?') && P.length === 0, 'picker opens, no POST yet');
+      h => Sh.push(h), () => {}, esc, () => ({value: 'רון לוי'}),
+      u => { Gs.push(u); return Promise.resolve({ok: true, pick: true, team: ['רון לוי'], office: ['דנה כהן']}); });
+    f.kitFromNb(0); await new Promise(x => setTimeout(x, 5));
+    ck(Gs[0] === '/v2/api/kit/agents', 'agents from kit route');
+    ck(Sh.length === 1 && Sh[0].includes('לאיזה סוכן התיק?') && Sh[0].includes('עליי (רוני)') && Sh[0].includes('דנה כהן')
+       && Sh[0].includes('הצוות שלי') && P.length === 0, 'picker opens with team + office, no POST yet');
+    f.kitFromNb(0); await new Promise(x => setTimeout(x, 5));
+    ck(Gs.length === 1 && Sh.length === 2, 'list cached');
     f.kitNbGo(0, 'רון לוי'); await new Promise(x => setTimeout(x, 5));
     ck(P.length === 1 && P[0].agent === 'רון לוי' && P[0].source === 'nb', 'POST with agent');
     f.kitNbGo(0, '__more');
     ck(P.length === 1, '__more not sent');
+  }
+  // [02/12] טופס ידני — בורר סוכן למתאמת: הצוות שלה + אחר במשרד
+  {
+    const Sh = [];
+    const km = new Function('esc', 'openSheet', 'kmFld', 'ME', 'PICK', 'AG_TEAM', 'AG_OFFICE', 'AGENTS',
+      fn(kjs, 'kitManual') + '\nreturn kitManual;')(esc, h => Sh.push(h), () => '', {name: 'רוני'}, true,
+      ['רון לוי'], ['דנה כהן'], ['רון לוי', 'דנה כהן']);
+    km();
+    ck(Sh[0].includes('הסוכן של התיק') && Sh[0].includes('עליי (רוני)') && Sh[0].includes('<optgroup label="הצוות שלי">')
+       && Sh[0].includes('<optgroup label="אחר במשרד">') && Sh[0].includes('דנה כהן'), 'manual picker team+office');
+    const Sh2 = [];
+    new Function('esc', 'openSheet', 'kmFld', 'ME', 'PICK', 'AG_TEAM', 'AG_OFFICE', 'AGENTS',
+      fn(kjs, 'kitManual') + '\nreturn kitManual;')(esc, h => Sh2.push(h), () => '', {name: 'דנה'}, false, [], [], [])();
+    ck(!Sh2[0].includes('הסוכן של התיק'), 'agent: no picker');
   }
   // ── יומן: כפתור רק לפגישה שאינה ידנית, לפני המחיקה ───────────────────────
   const mjs = scripts(MEETS).join('\n');

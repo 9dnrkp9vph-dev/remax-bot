@@ -560,6 +560,41 @@ def register(app, G):
         build_bg(rec["id"], src, s)
         return jsonify({"ok": True, "id": rec["id"], "status": "pending"})
 
+    # ── [02/12] בחירת סוכן לתיק — מי רשאי לבחור ולמי ─────────────────────
+    def office_agents():
+        """כל סוכני המשרד (אותו מיזוג של /api/agents), בלי כפילויות איות."""
+        names = []
+        for key, fn in (("web_contacts_phone_name", lambda f: list((f() or {}).values())),
+                        ("_load_config", lambda f: [a.get("name", "") for a in (f().get("agents") or [])]),
+                        ("web_phone_name_map", lambda f: list((f() or {}).values()))):
+            try:
+                if G.get(key):
+                    names += fn(G[key])
+            except Exception:
+                pass
+        by = {}
+        for n in names:
+            nn = norm(n)
+            if nn and canon(nn) not in by:
+                by[canon(nn)] = nn
+        return sorted(by.values())
+
+    @app.route("/v2/api/kit/agents")
+    def kit_api_agents():
+        s, err = auth()
+        if err:
+            return err
+        me = real_name(s)
+        if is_admin(s):
+            return jsonify({"ok": True, "pick": True, "team": [],
+                            "office": [n for n in office_agents() if canon(n) != canon(me)]})
+        if not is_coord(s):
+            return jsonify({"ok": True, "pick": False, "team": [], "office": []})
+        team = sorted(coord_team(s) or [])
+        tk = {canon(n) for n in team}
+        return jsonify({"ok": True, "pick": True, "team": [n for n in team if canon(n) != canon(me)],
+                        "office": [n for n in office_agents() if canon(n) not in tk and canon(n) != canon(me)]})
+
     # ── הרשימה של הסוכן ──────────────────────────────────────────────────
     @app.route("/v2/api/kit/mine")
     def kit_api_mine():
