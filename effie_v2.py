@@ -14875,7 +14875,7 @@ body.hasNav{padding-right:216px}
 <nav id="crmNav" aria-label="ניווט ב-CRM"></nav>
 <script>
 function navGroups(mods, me, cur){
-  var G = [['היום', ['dashboard', 'care', 'calls', 'meetings']], ['לקוחות', ['buyers', 'signatures', 'processes', 'deals', 'invoices']],
+  var G = [['היום', ['dashboard', 'care', 'calls', 'meetings', 'kits']], ['לקוחות', ['buyers', 'signatures', 'processes', 'deals', 'invoices']],
            ['נכסים', ['props', 'marketing']], ['מערכת', ['flows', 'automations', 'team', 'ai', 'parallel', 'access']]];
   var T = {dashboard: 'לוח בקרה', marketing: 'שיווק', parallel: 'דוח מקבילות', access: 'הרשאות'}, have = {}, used = {};
   (mods || []).forEach(function(m){ have[m[0]] = m[1]; });
@@ -15018,7 +15018,7 @@ function api(path, opt){ opt = opt || {}; opt.headers = Object.assign({'X-Auth-T
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 function toast(t){ var e = document.getElementById('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(toast._t); toast._t = setTimeout(function(){ e.style.display = 'none'; }, 2600); }
 function fdate(ts){ if(!ts) return ''; var d = new Date(ts*1000); return d.toLocaleDateString('he-IL',{day:'2-digit',month:'2-digit',year:'2-digit'}) + ' ' + d.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'}); }
-function stCls(l){ return (l === 'נענתה' || l === 'פעילה' || l === 'תקין' || l === 'נסגר לעסקה' || l === 'מסונכרן') ? 'st-a' : (l === 'יוצאת' ? 'st-o' : (l === 'לא נענתה' || l === 'בוטלה' || l === 'תפוס' || l === 'נכשל' || l === 'כבויה' || l === 'פג — לחבר מחדש' ? 'st-n' : 'st-x')); }
+function stCls(l){ return (l === 'נענתה' || l === 'פעילה' || l === 'תקין' || l === 'נסגר לעסקה' || l === 'מסונכרן' || l === 'נשלח') ? 'st-a' : (l === 'יוצאת' || l === 'מוכן לשליחה' ? 'st-o' : (l === 'לא נענתה' || l === 'בוטלה' || l === 'תפוס' || l === 'נכשל' || l === 'כבויה' || l === 'פג — לחבר מחדש' ? 'st-n' : 'st-x')); }
 function fmtPh(v){ var d = String(v || '').replace(/\D/g, '');
   if (d.indexOf('972') === 0 && (d.length === 12 || d.length === 11)) d = '0' + d.slice(3);
   if ((d.length === 9 && d.charAt(0) === '5') || (d.length === 8 && /^[2-9]/.test(d))) d = '0' + d;   /* [10/11] טלפון שנשמר בלי 0 */
@@ -16458,6 +16458,48 @@ def crm_meeting_by_names(recs, keyfn):
     return recs
 
 
+_CRM_KIT_SRC = {"nb": "נכס נולד", "meet": "פגישה / פולו-אפ", "manual": "ידני"}
+_CRM_KIT_ST = {"approved": "מוכן לשליחה", "sent": "נשלח", "rejected": "נדחה", "expired": "פג תוקף", "taken": "כבר נשלחו 3 תיקים"}
+
+
+def crm_kit_records(rows, now, name_of=None):
+    """[CRM תיקים 03/12] תיקי פרזנטציה (presentation_kits) → רשומות, באותם מצבים של מסך התיקים באפי. קריאה בלבד.
+    'צפייה' נפתחת עם me=1 — לא נספרת כפתיחה של בעל הנכס."""
+    import kit_core as _kc
+    sent, ids = {}, {}
+    for r in rows or []:
+        p9 = _kc.phone9(r.get("owner_phone"))
+        if r.get("status") == "sent" and len(p9) == 9:
+            sent.setdefault(p9, []).append(r)
+    for p9, l in sent.items():   # הסדר של kit_sent_for_phone: sent_at (ריק בסוף), ואז id
+        ids[p9] = sorted(l, key=lambda r: (not r.get("sent_at"), crm_ts(r.get("sent_at")) or 0, str(r.get("id"))))[:_kc.MAX_PER_OWNER]
+    out = []
+    for r in rows or []:
+        snap, v = r.get("snapshot") or {}, r.get("views") or {}
+        p9, st = _kc.phone9(r.get("owner_phone")), _kc.eff_status(r, now)
+        live = st in ("approved", "sent") and bool(r.get("view_token"))   # הדף פתוח גם כשהשליחה חסומה
+        if st == "approved" and _kc.sent_blockers(ids.get(p9), r.get("id")):
+            st = "taken"
+        if st == "pending":
+            label = "בהכנה" if (snap.get("_building") or snap.get("_cma_wait")) else "לבחירת עסקאות"
+        else:
+            label = _CRM_KIT_ST.get(st, st)
+        nm = lambda n, ph: ((name_of(n, ph) if name_of and n else n) or n or "").strip()
+        agent, by = nm(r.get("agent_name"), _kc.phone9(r.get("agent_phone"))), nm(r.get("created_by"), _kc.phone9(r.get("created_by_phone")))
+        opens, secs = int(v.get("opens") or 0), int(v.get("secs") or 0)
+        out.append({"key": "k:" + str(r.get("id")), "date": crm_ts(r.get("created_at")) or 0, "status": label,
+                    "agent": agent, "by": by or agent, "source": _CRM_KIT_SRC.get(r.get("source"), str(r.get("source") or "")),
+                    "owner": str(r.get("owner_name") or snap.get("owner") or "").strip(), "phone": ("0" + p9) if len(p9) == 9 else "",
+                    "address": ", ".join(x for x in (str(snap.get("street") or "").strip(), str(snap.get("city") or "").strip()) if x),
+                    "rooms": str(snap.get("rooms") or ""), "price": int(_re.sub(r"\D", "", str(snap.get("price") or "")) or 0) or "",
+                    "meet_at": crm_ts(snap.get("meet_at")) or 0, "sent": crm_ts(r.get("sent_at")) or 0,
+                    "opens": opens if opens else "", "mins": max(1, round(secs / 60)) if secs else "",
+                    "last_view": float(v.get("last") or 0) or 0,
+                    "reason": str(r.get("reject_reason") or "").strip(),
+                    "link": ("/k/" + str(r["view_token"]) + "?me=1") if live else ""})
+    return out
+
+
 def crm_process_records(items):
     """[CRM תהליכים 12/11] תהליכים ועסקאות שנפתחו באפי (deals.json — מסך 'תהליכים ועסקאות') → רשומות.
     שונה ממודול 'עסקאות' (היסטוריית קבצי הדרופבוקס). קריאה בלבד — עריכה במסך באפי."""
@@ -16782,6 +16824,20 @@ CRM_MODULES = {
                   ("followups", "פולו-אפ"), ("newborn", "מנכס נולד"), ("manual", "נקבעו ידנית"), ("coordinated", "תואמו ע\"י אחר"),
                   ("done", "בוצעו")],
     },
+    "kits": {   # [03/12 אייל: 'טאב ב-CRM של התיק פרזנטציה בהתאמה מול אפי'] קריאה בלבד — הפעולות באפי
+        "title": "תיקי פרזנטציה",
+        "columns": [("date", "נוצר", "date"), ("status", "מצב", "status"), ("agent", "סוכן", "text"), ("by", "נפתח ע\"י", "text"),
+                    ("source", "דרך", "text"), ("owner", "בעל הנכס", "text"), ("phone", "טלפון", "phone"), ("address", "נכס", "text"),
+                    ("rooms", "חדרים", "text"), ("price", "מחיר", "price"), ("meet_at", "מועד הפגישה", "date"),
+                    ("sent", "נשלח לבעל הנכס", "date"), ("opens", "פתיחות", "text"), ("mins", "דקות צפייה", "text"),
+                    ("last_view", "צפייה אחרונה", "date"), ("link", "התיק", "link", "צפה בתיק"), ("reason", "סיבת דחייה", "long")],
+        "default_cols": ["date", "status", "agent", "by", "source", "owner", "phone", "address", "sent", "opens", "mins", "last_view", "link"],
+        "editable": [],
+        "views": [("all", "כל התיקים"), ("today", "נפתחו היום"), ("preparing", "בהכנה"), ("pick", "לבחירת עסקאות"),
+                  ("ready", "מוכנים לשליחה"), ("sent", "נשלחו"), ("opened", "בעל הנכס פתח"), ("unopened", "נשלחו ולא נפתחו"),
+                  ("closed", "פג תוקף / נדחו / 3 תיקים"), ("coordinated", "נפתחו ע\"י אחר"),
+                  ("newborn", "מנכס נולד"), ("meet", "מפגישה / פולו-אפ"), ("manual", "ידניים")],
+    },
     "processes": {
         "title": "תהליכים",
         "columns": [("date", "נפתח", "date"), ("state", "מצב", "status"), ("address", "כתובת", "text"), ("agent", "סוכנים", "text"),
@@ -17090,7 +17146,7 @@ def crm_scope_filter(module, recs, keys, canon):
     for r in recs or []:
         if module == "props" and not str(r.get("agent") or "").strip():
             out.append(r)
-        elif mine(r.get("agent")) or (module in ("meetings", "processes", "care") and mine(r.get("by"))):
+        elif mine(r.get("agent")) or (module in ("meetings", "processes", "care", "kits") and mine(r.get("by"))):
             out.append(r)
     return out
 
@@ -17179,6 +17235,18 @@ CRM_VIEWS = {
                  "manual": lambda r, t: r.get("source") == "ידני",
                  "coordinated": lambda r, t: bool(r.get("by")) and r.get("by") != r.get("agent"),
                  "done": lambda r, t: r.get("state") == "בוצע"},
+    "kits": {"today": lambda r, t: _crm_day(r.get("date"), t),
+             "preparing": lambda r, t: r.get("status") == "בהכנה",
+             "pick": lambda r, t: r.get("status") == "לבחירת עסקאות",
+             "ready": lambda r, t: r.get("status") == "מוכן לשליחה",
+             "sent": lambda r, t: r.get("status") == "נשלח",
+             "opened": lambda r, t: bool(r.get("opens")),
+             "unopened": lambda r, t: r.get("status") == "נשלח" and not r.get("opens"),
+             "closed": lambda r, t: r.get("status") in ("פג תוקף", "נדחה", "כבר נשלחו 3 תיקים"),
+             "coordinated": lambda r, t: bool(r.get("by")) and r.get("by") != r.get("agent"),
+             "newborn": lambda r, t: r.get("source") == "נכס נולד",
+             "meet": lambda r, t: r.get("source") == "פגישה / פולו-אפ",
+             "manual": lambda r, t: r.get("source") == "ידני"},
     "care": {"open": lambda r, t: r.get("state") == "פתוח",
              "late": lambda r, t: r.get("cat") == "late", "today": lambda r, t: r.get("cat") == "today",
              "sig": lambda r, t: r.get("cat") == "sig", "like": lambda r, t: r.get("cat") == "like",
@@ -17899,7 +17967,7 @@ def crm_query(records, q, filters, sort, direction, page, size, now, module="cal
             if not _dq.datetime.fromtimestamp(d, _ZQ("Asia/Jerusalem")).strftime("%Y-%m").startswith(period):
                 return False
         for f, v in filters.items():
-            if module == "meetings" and f == "agent" and v and str(r.get("by", "")) == str(v):
+            if module in ("meetings", "kits") and f == "agent" and v and str(r.get("by", "")) == str(v):
                 continue   # [02/12 אייל: 'למה אני לא רואה את הפגישות של המתאמות?'] בחירת אדם = שלו + מה שתיאם
             if v not in (None, "") and str(r.get(f, "")) != str(v):
                 return False
@@ -21772,13 +21840,21 @@ def register(app, G):
                                         lambda n: G["_canon_key"](G["_canon_agent_name"](n)), also=("by",))
             swr = G.get("_swr")
             return swr("crmcare", 120, _build_care, max_stale=_CRM_STALE) if swr else _build_care()
-        if module == "meetings":
+        if module in ("meetings", "kits"):
             _seen, _ck = {}, (lambda n: G["_canon_key"](G["_canon_agent_name"](n)))
             def _nm(n, ph):
                 if (n, ph) not in _seen:
                     _seen[(n, ph)] = G["_display_name_for"](n, ph) or n
                 return _seen[(n, ph)]
-            recs = crm_unify_agents(crm_meeting_records(G["_nb_statuses"]() or {}, _nm), _ck, also=("by",))
+            if module == "kits":   # בלי מטמון — אותו מצב שרואים באפי באותו רגע
+                import time as _tk
+                sbi = G.get("_sbdb")
+                if not (sbi and sbi.enabled()):
+                    raise _CrmReadError("supabase disabled")
+                recs = crm_kit_records(sbi.kit_list(None, days=3650) or [], _tk.time(), _nm)
+            else:
+                recs = crm_meeting_records(G["_nb_statuses"]() or {}, _nm)
+            recs = crm_unify_agents(recs, _ck, also=("by",))
             return crm_meeting_by_names(recs, _ck)
         if module == "ai":   # [21/10] רק לבעל המשרד (CRM_OWNER_ONLY)
             def _build_ai():
@@ -21931,7 +22007,7 @@ def register(app, G):
             return _crm_read_err(e)
         counts = {v: crm_query(recs, "", {"view": v}, "date", "desc", 1, 1, now, module=module)["total"] for v, _l in mod["views"]}
         agents = sorted({r.get("agent") for r in recs if r.get("agent") and not r.get("hidden")}
-                        | ({r["by"] for r in recs if r.get("by")} if module == "meetings" else set()))
+                        | ({r["by"] for r in recs if r.get("by")} if module in ("meetings", "kits") else set()))
         periods = crm_periods(recs) if any(c[0] == "date" for c in mod["columns"]) else []
         return jsonify({"ok": True, "module": module, "title": mod["title"], "columns": mod["columns"],
                         "default_cols": mod["default_cols"], "new_cols": mod.get("new_cols", []), "editable": mod["editable"], "views": mod["views"],
