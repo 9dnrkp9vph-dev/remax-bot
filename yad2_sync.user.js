@@ -3,7 +3,7 @@
 // @namespace    eyal-yad2-sync
 // @updateURL    https://script.google.com/macros/s/AKfycbxNnLyvMp2YicxUnRhQvcL2R2RC9pQ8L-XnvAL-2LM0BZT8CNEfCgakCHE4dcaxClnW/exec?key=crm-MuB-0WpGaAQ0m8l8T_f4&script=1
 // @downloadURL  https://script.google.com/macros/s/AKfycbxNnLyvMp2YicxUnRhQvcL2R2RC9pQ8L-XnvAL-2LM0BZT8CNEfCgakCHE4dcaxClnW/exec?key=crm-MuB-0WpGaAQ0m8l8T_f4&script=1
-// @version      16.0
+// @version      16.1
 // @description  Auto-scrape 07:00-23:00 (random edges) + Secretary panel + network JSON recorder + סורק בלעדיות משרדים (2×יום).
 // @match        https://plus.yad2.co.il/*
 // @match        https://www.yad2.co.il/realestate/*
@@ -53,7 +53,7 @@ const SECRET='yad2-d8DTagQ78wnBzt83xX-AZ3Pa';
 const MIN_DELAY_MIN=8, MAX_DELAY_MIN=30, CHECK_MIN=25; // ריענון אוטומטי נדיר יותר = טביעת רגל נמוכה יותר
 const FETCH_TIMEOUT_MS=25000;   // בקשה שלא חוזרת (חיבור תקוע) — נכשלת במקום להקפיא את הסריקה
 const SCAN_MAX_MIN=20;   // גדל עם תקציב הפגינציה — אחרת שומר-הראש מרענן סריקה תקינה          // סריקה שנמשכת יותר מזה = תקועה → ריענון דף (מנקה הכול ומתחיל מחדש)
-var VER='16.0'; // מוצג בפאנל ונשלח בסימן-החיים — כדי לדעת מרחוק איזו גרסה באמת רצה
+var VER='16.1'; // מוצג בפאנל ונשלח בסימן-החיים — כדי לדעת מרחוק איזו גרסה באמת רצה
 var POST_RETRY_WAITS=[20000,45000]; // שמירה שנפלה על תקלת-גוגל רגעית: שני ניסיונות נוספים
 // v13.15: שמירה של ~1,800 שורות לוקחת לשרת יותר מ-60ש׳ (קריאת גיליון + כתיבות תא-תא + העברה לאפליקציה).
 // ב-60ש׳ הסורק התייאש, שלח שוב את כל השורות (פעמיים) — כל סריקה נשמרה 2-3 פעמים והפאנל דיווח
@@ -2012,14 +2012,82 @@ function exclDiscoverOffices(fetchFn,done){
   }
   (function next(){
     fetchFn(EXCL_DIRECTORY+'&page='+page).then(function(html){
-      var found=exclParseDirectory(html),fresh=0;
-      found.forEach(function(o){if(!all[o.id]){all[o.id]=o;fresh++;}});
+      var found=exclParseDirectory(html),fresh=0,info=exclDirInfo(html);
+      found.forEach(function(o){
+        if(!all[o.id]){all[o.id]=o;fresh++;}
+        var x=info[o.id]; if(x){ if(x.main)all[o.id].main=1; if(x.count>(all[o.id].count||0))all[o.id].count=x.count; }
+      });
       perPage.push(fresh);
       if(fresh&&page<30){page++;setTimeout(next,humanGap(1300,1500));}
       else fin();
     }).catch(fin);
   })();
 }
+// v16.1 (03/12, אייל: "כן תבנה את א"): המדריך של יד2 קיבל בלוק 'משרדי תיווך נוספים' ומחזיר ~180 משרדים
+// במקום ~21 — אף סבב לא הסתיים ונפתחה ריצה מלאה בכל שעה. עכשיו כל סבב (בוקר/ערב) הוא תוכנית קבועה וסגורה:
+// Family + עד 24 ראשיים (ממותגים בראש המדריך, ואחריהם הגדולים) + 6 קטנים מהתור, הוותיק ביותר ראשון.
+// גילוי המדריך (עד 30 עמודים) — פעם ביום; המשכים והערב עובדים מהרשימה השמורה.
+var OFF_REG_KEY='ysOffReg', OFF_PLAN_KEY='ysOffPlan', OFF_MAIN_MAX=24, OFF_SMALL_PER_ROUND=6, OFF_BIG=20, OFF_MAIN_DAYS=7, OFF_FORGET_DAYS=45;
+// לכל משרד: main = מופיע לפני הכותרת 'משרדי תיווך נוספים', count = 'N נכסים מתאימים לך' בכרטיס
+function exclDirInfo(html){
+  var h=String(html).replace(/<script[\s\S]*?<\/script>/g,'');
+  var cut=h.search(/משרדי תיווך נוספים/), out={}, m;
+  var re=/<a[^>]+href="[^"]*\/realestate\/agency\/(\d+)[^"]*"[^>]*>([\s\S]*?)<\/a>/g;
+  while((m=re.exec(h))){
+    var c=/(\d[\d,]*)\s*נכסים/.exec(htmlDecode(m[2].replace(/<[^>]*>/g,' ')));
+    var x=out[m[1]]||(out[m[1]]={main:0,count:0});
+    if(cut>-1&&m.index<cut)x.main=1;
+    if(c)x.count=Math.max(x.count,Number(c[1].replace(/,/g,'')));
+  }
+  return out;
+}
+function offReg(){ try{return JSON.parse(gmGet(OFF_REG_KEY,'null'))||{disc:'',o:{}};}catch(e){return {disc:'',o:{}};} }
+function offRegSave(reg){ gmSet(OFF_REG_KEY,JSON.stringify(reg)); }
+// מיזוג הגילוי למרשם. list כולל תמיד את Family — גילוי שהחזיר רק אותם נכשל, ולא נחשב 'בוצע היום'
+function offRegMerge(reg,list,now){
+  var real=0;
+  list.forEach(function(o){
+    if(isFamId(o.id))return; real++;
+    var x=reg.o[o.id]||(reg.o[o.id]={t:0});
+    if(o.name&&(!x.name||o.name.indexOf('משרד ')!==0))x.name=o.name;
+    if(o.count)x.n=o.count;
+    if(o.main)x.mt=now;
+    x.s=now;
+  });
+  if(real){
+    reg.disc=exclDayStr(now);
+    Object.keys(reg.o).forEach(function(id){ if(now-(reg.o[id].s||0)>OFF_FORGET_DAYS*86400000)delete reg.o[id]; });
+  }
+  return real;
+}
+function offPlanBuild(reg,now){
+  var all=Object.keys(reg.o).map(function(id){var x=reg.o[id];return {id:Number(id),name:x.name||('משרד '+id),n:x.n||0,t:x.t||0,main:(now-(x.mt||0))<OFF_MAIN_DAYS*86400000?1:0};});
+  var big=all.filter(function(o){return o.main||o.n>=OFF_BIG;}).sort(function(a,b){return b.main-a.main||b.n-a.n||a.id-b.id;});
+  var main=big.slice(0,OFF_MAIN_MAX), inMain={}; main.forEach(function(o){inMain[o.id]=1;});
+  var small=all.filter(function(o){return !inMain[o.id];}).sort(function(a,b){return a.t-b.t||b.n-a.n||a.id-b.id;}).slice(0,OFF_SMALL_PER_ROUND);
+  var pick=function(o){return {id:o.id,name:o.name};};
+  return {date:exclDayStr(now),total:all.length,main:main.length,small:small.length,list:EXCL_OFFICES.map(pick).concat(shuffle(main).map(pick),small.map(pick))};
+}
+function offPlanGet(now){ var p=null; try{p=JSON.parse(gmGet(OFF_PLAN_KEY,'null'));}catch(e){} return p&&p.date===exclDayStr(now)&&p.list&&p.list.length?p:null; }
+// נרשם בתחילת כל ניסיון — משרד שנחסם/נכשל לא נתקע בראש התור
+function offMark(id,now){ if(isFamId(id))return; var reg=offReg(); if(reg.o[id]){reg.o[id].t=now;offRegSave(reg);} }
+// done(offices, dirDiag): תוכנית קיימת → בלי בקשות; גילוי כבר בוצע היום → תוכנית מהמרשם; אחרת גילוי
+function offPlanFor(fetchFn,done){
+  var now=Date.now(),pl=offPlanGet(now);
+  function go(p,d){ done(p.list.slice(),Object.assign({plan:1,total:p.total,main:p.main,small:p.small},d||{})); }
+  if(pl){ go(pl,{resume:1}); return; }
+  function build(reg,d){
+    var p=offPlanBuild(reg,Date.now());
+    if(p.main+p.small)gmSet(OFF_PLAN_KEY,JSON.stringify(p));
+    go(p,d);
+  }
+  var reg=offReg();
+  if(reg.disc===exclDayStr(now)){ build(reg); return; }
+  exclDiscoverOffices(fetchFn,function(list,d){
+    var rg=offReg(); offRegMerge(rg,list||[],Date.now()); offRegSave(rg); build(rg,{pages:d&&d.pages,perPage:d&&d.perPage});
+  });
+}
+try{window.__ysOff={info:exclDirInfo,merge:offRegMerge,plan:offPlanBuild,planFor:offPlanFor,mark:offMark,reg:offReg};}catch(e){}
 function gmGet(k,d){try{if(typeof GM_getValue==='function'){var v=GM_getValue(k);return v===undefined?d:v;}}catch(e){}try{var s=localStorage.getItem('gm_'+k);return s===null?d:s;}catch(e){return d;}}
 function gmSet(k,v){try{if(typeof GM_setValue==='function'){GM_setValue(k,v);return;}}catch(e){}try{localStorage.setItem('gm_'+k,v);}catch(e){}}
 // v15.7 (24/11, אייל: "הלפטופ רץ, יש שם ג'יבריש"): הזיכרון יובא מהמק ללפטופ דרך הגיבוי של Tampermonkey,
@@ -2913,7 +2981,7 @@ function exclRunProg(now){
   return pr;
 }
 function exclRunSave(pr){gmSet('ysExclRun',JSON.stringify(pr));}
-function exclRunClear(){gmSet('ysExclRun','null');}
+function exclRunClear(){gmSet('ysExclRun','null');gmSet(OFF_PLAN_KEY,'null');}
 // שליחת דיאגנוסטיקת הסריקה (דגלי בלעדיות/טלפונים/מדריך) — לניתוח מרחוק; מיטב-מאמץ
 function exclPostDiag(diagObj){
   try{
@@ -2971,9 +3039,9 @@ function exclRunPublic(){
   log('🏢 מגלה משרדים מהמדריך…');
   lastScanMsg='🏢 סריקת משרדים התחילה';
   try{postHB('ok');}catch(e){}
-  exclDiscoverOffices(fetchFn,function(offices,dirDiag){
+  offPlanFor(fetchFn,function(offices,dirDiag){
     if(!offices.length){log('🏢 גילוי המדריך נכשל — נופלים לרשימה הקבועה');offices=EXCL_OFFICES;}
-    log('🏢 נמצאו '+offices.length+' משרדים בקריות');
+    log('🏢 בסבב '+offices.length+' משרדים (ראשיים '+dirDiag.main+', קטנים '+dirDiag.small+') מתוך '+dirDiag.total+' מוכרים');
     exclScanOffices(offices,fetchFn,dirDiag);
   });
 }
@@ -3189,6 +3257,7 @@ function exclScanOffices(OFFICES,fetchFn,dirDiag){
     var office=OFFICES[i++];
     leaseStep('משרד '+i+'/'+OFFICES.length+' · '+office.name);
     if(prog.ids[office.id] && !isFamId(office.id)){setTimeout(nextOffice,50);return;} // נסרק בריצה הקטועה — הלאה (Family תמיד נסרק)
+    offMark(office.id,Date.now());
     exclCrawlOffice(office,fetchFn,function(name,part,page,n){
       // הפירור העמוק: כל עמוד מעדכן את שלב החכירה לתת-השלב האמיתי (סוכן/עמוד),
       // כדי שמוות בתוך משרד יצביע במדויק ולא רק "משרד N/M" (09/09).
