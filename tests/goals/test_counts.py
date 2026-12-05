@@ -19,7 +19,7 @@ def ep(iso):
     return datetime.datetime.fromisoformat(iso).timestamp()
 
 def src(**kw):
-    base = {"nb": {}, "buyers": [], "bpages": [], "activity": [], "reviews": [], "missed": []}
+    base = {"nb": {}, "buyers": [], "bpages": [], "activity": [], "videos": [], "fbposts": [], "missed": []}
     base.update(kw)
     return base
 
@@ -34,9 +34,9 @@ def test_day_bounds_il():
     ok()
 
 def test_targets_override():
-    cfg = {"v2_goals": {"default": {"meetings": 1, "reviews": "x"}, "agents": {A: {"buyers": 5, "past_clients": 99}}}}
+    cfg = {"v2_goals": {"default": {"meetings": 1, "groups": "x"}, "agents": {A: {"buyers": 5, "videos": 99}}}}
     t = g.targets_for(cfg, "בינימין אביטן", canon)
-    assert t == dict(g.DEFAULTS, meetings=1, buyers=5, past_clients=50, reviews=2), t
+    assert t == dict(g.DEFAULTS, meetings=1, buyers=5, videos=50, groups=1), t
     assert g.targets_for({}, "x", canon) == g.DEFAULTS
     ok()
 
@@ -75,22 +75,35 @@ def test_bpage_none_row_skipped():
     assert r["bpage"] == 0, r
     ok()
 
-def test_past_clients_distinct():
-    act = [{"name": A, "action": g.ACT_REMIND, "detail": "501111111"},
-           {"name": A, "action": g.ACT_REMIND, "detail": "501111111"},
-           {"name": A, "action": g.ACT_REMIND, "detail": "502222222"},
-           {"name": A, "action": g.ACT_REVIEW_MANUAL, "detail": "503333333"},
-           {"name": "מנהל", "action": g.ACT_REMIND, "detail": "504444444"}]
+def test_old_goals_gone():
+    """[06/12 אייל] 'הודעות ללקוחות עבר' ו'המלצות' ירדו מהיעדים — הכפתורים עדיין נרשמים ביומן, אבל לא נספרים."""
+    act = [{"name": A, "action": g.ACT_REMIND, "detail": "501111111"}]
     r = g.count_agent(A, B, src(activity=act), canon)
-    assert r["past_clients"] == 2, r
+    assert "past_clients" not in r and "reviews" not in r, r
+    assert set(g.DEFAULTS) == {"listings", "meetings", "nb_wa", "buyers", "videos", "groups"}
+    assert g.OFFICE_MONTH["videos"] == 100 and g.OFFICE_MONTH["groups"] == 100
     ok()
 
-def test_reviews_count():
-    rv = [{"id": 1, "agents": [A], "at": "2026-10-28T07:00:00Z", "created_by": "מנהל"},
-          {"id": 2, "agents": [A], "at": "2026-10-27T07:00:00Z"},
-          {"id": 3, "agents": ["אחר"], "at": "2026-10-28T07:00:00Z"}]
-    r = g.count_agent(A, B, src(reviews=rv), canon)
-    assert r["reviews"] == 1, r
+def test_videos_count():
+    """רילס וסטורי: כל רשומה (רילס / סטורי) בתקופה, לסוכן של הנכס."""
+    vs = [{"agent": A, "ts": ep("2026-10-28T09:00:00+02:00")}, {"agent": "בינימין  אביטן", "ts": ep("2026-10-28T09:00:00+02:00")},
+          {"agent": A, "ts": ep("2026-10-27T23:00:00+02:00")}, {"agent": "אחר", "ts": ep("2026-10-28T10:00:00+02:00")}]
+    r = g.count_agent(A, B, src(videos=vs), canon)
+    assert r["videos"] == 2, r
+    ok()
+
+def test_groups_unique_listing():
+    """קבוצות ומרקטפלייס: נכס שהופץ ב-15 קבוצות = 1; נכס אחר = עוד 1; מחוץ ליום / סוכן אחר — לא."""
+    t = ep("2026-10-28T09:00:00+02:00")
+    fp = [{"key": "L1", "agent": A, "ts": t + i} for i in range(15)] + \
+         [{"key": "L2", "agent": A, "ts": t}, {"key": "L3", "agent": A, "ts": ep("2026-10-27T09:00:00+02:00")},
+          {"key": "L4", "agent": "אחר", "ts": t}]
+    r = g.count_agent(A, B, src(fbposts=fp), canon)
+    assert r["groups"] == 2, r
+    d = g.count_days(A, [datetime.date(2026, 10, 27), DAY], src(fbposts=fp + [{"key": "L1", "agent": A,
+                                                                            "ts": ep("2026-10-27T10:00:00+02:00")}]), canon)
+    assert d["groups"] == 3, d                       # L1 בשני הימים = נכס אחד בתקופה
+    assert g.count_agent(A, B, src(fbposts=RuntimeError("x")), canon)["groups"] is None
     ok()
 
 def test_name_variants_count():
@@ -102,7 +115,7 @@ def test_name_variants_count():
 def test_source_failure():
     r = g.count_agent(A, B, src(buyers=RuntimeError("x"), missed=[{"agent": A}]), canon)
     assert r["buyers"] is None and r["bpage"] is None
-    assert r["meetings"] == 0 and r["reviews"] == 0 and r["missed"] == 1
+    assert r["meetings"] == 0 and r["videos"] == 0 and r["missed"] == 1
     ok()
 
 def test_followups():
@@ -122,11 +135,11 @@ def test_parse_ts():
     ok()
 
 def test_rollup():
-    a = {"meetings": 1, "buyers": 2, "bpage": 1, "past_clients": 3, "reviews": None, "followups": {"due": 2, "done": 1}, "missed": 0}
-    b = {"meetings": 2, "buyers": 0, "bpage": 0, "past_clients": 1, "reviews": 2, "followups": {"due": 1, "done": 1}, "missed": 1}
+    a = {"meetings": 1, "buyers": 2, "bpage": 1, "videos": 3, "groups": None, "followups": {"due": 2, "done": 1}, "missed": 0}
+    b = {"meetings": 2, "buyers": 0, "bpage": 0, "videos": 1, "groups": 2, "followups": {"due": 1, "done": 1}, "missed": 1}
     tg = {"x": dict(g.DEFAULTS), "y": dict(g.DEFAULTS)}
     r = g.rollup({"x": a, "y": b}, tg)
-    assert r["counts"]["reviews"] == 2 and r["partial"] is True
+    assert r["counts"]["groups"] == 2 and r["counts"]["videos"] == 4 and r["partial"] is True
     assert r["counts"]["meetings"] == 3 and r["counts"]["followups"] == {"due": 3, "done": 2}
     assert r["targets"]["meetings"] == 4
     ok()
@@ -209,6 +222,35 @@ def test_prev_month_period():
     assert r["counts"]["listings"] == 2, r["counts"]           # 01/09 + 30/09, בלי 02/10
     assert r["targets"]["listings"] > 0 and r["targets"]["meetings"] > 0, r["targets"]
     assert all(v is None for v in r["trend"].values()), r["trend"]
+    ok()
+
+def test_groups_split_connected():
+    """[06/12] יעד 'קבוצות ומרקטפלייס' מתחלק רק בין המחוברים לבוט; לשאר 0 והיעד מוסתר אצלם."""
+    names = ["א", "ב", "ג"]
+    p = g.office_plan({}, names, canon, DAY, limit={"groups": {"א"}})
+    wd = p["workdays"]
+    assert abs(p["rates"]["א"]["groups"] * wd - 100) < 1e-6, p["rates"]
+    assert p["rates"]["ב"]["groups"] == 0 and p["rates"]["ג"]["groups"] == 0
+    assert abs(p["rates"]["ב"]["videos"] * wd - 100 / 3) < 1e-6           # רילס וסטורי — בין כולם
+    assert g.rates_for(p, "ד", canon)["groups"] == 0                      # לא בחלוקה ולא מחובר
+    assert g.scaled(g.rates_for(p, "ב", canon), wd)["groups"] == 0
+    p0 = g.office_plan({}, names, canon, DAY, limit={"groups": set()})
+    assert all(p0["rates"][n]["groups"] == 0 for n in names), p0["rates"]
+    cfg = {"v2_goals": {"agents_month": {"ב": {"groups": 30}}}}
+    p2 = g.office_plan(cfg, names, canon, DAY, limit={"groups": {"א"}})
+    assert abs(p2["rates"]["ב"]["groups"] * wd - 30) < 1e-6 and abs(p2["rates"]["א"]["groups"] * wd - 70) < 1e-6
+    src0 = src(roster=names, connected=["ג"], cfg={})
+    assert g.src_plan(src0, canon, DAY)["rates"]["ג"]["groups"] > 0
+    assert g.src_plan(src(roster=names, connected=RuntimeError("x"), cfg={}), canon, DAY)["rates"]["ג"]["groups"] == 0
+    ok()
+
+def test_groups_hidden_goal():
+    t = dict(g.DEFAULTS, groups=0)
+    assert g.goal_hidden("groups", {"groups": 0}, t) and g.goal_hidden("groups", {"groups": None}, t)
+    assert not g.goal_hidden("groups", {"groups": 1}, t)                 # נספר לו — מוצג
+    assert not g.goal_hidden("videos", {"videos": 0}, dict(t, videos=0))
+    met, n = g._met(dict({k: 5 for k in g.DEFAULTS}, groups=0), t)
+    assert n == 5 and met == 4, (met, n)          # nb_wa 5/10 לא הושג; groups מוסתר
     ok()
 
 for name, fn in list(globals().items()):

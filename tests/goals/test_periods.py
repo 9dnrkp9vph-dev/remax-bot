@@ -28,32 +28,38 @@ buyers = [{"agent": A, "date": s(DAY)},                                    # ה�
           {"agent": A, "date": s(dt.date(2026, 10, 5))},                    # החודש, לא השבוע
           {"agent": A, "date": s(dt.date(2026, 9, 30))},                    # חודש קודם
           {"agent": B, "date": s(dt.date(2026, 10, 27))}]
-activity = [{"ts": ts(DAY), "name": A, "action": g.ACT_REMIND, "detail": "501"},
-            {"ts": ts(dt.date(2026, 10, 25)), "name": A, "action": g.ACT_REMIND, "detail": "502"},
-            {"ts": ts(dt.date(2026, 10, 2)), "name": A, "action": g.ACT_REMIND, "detail": "503"},
-            {"ts": ts(dt.date(2026, 10, 27)), "name": A, "action": g.ACT_NB_WA + " · x", "detail": "k1"}]
+activity = [{"ts": ts(dt.date(2026, 10, 27)), "name": A, "action": g.ACT_NB_WA + " · x", "detail": "k1"}]
+videos = [{"agent": A, "ts": ts(DAY)}, {"agent": A, "ts": ts(dt.date(2026, 10, 25))},
+          {"agent": A, "ts": ts(dt.date(2026, 10, 2))}]
+fbposts = [{"key": "L1", "agent": A, "ts": ts(DAY)}, {"key": "L1", "agent": A, "ts": ts(dt.date(2026, 10, 26))},
+           {"key": "L2", "agent": A, "ts": ts(dt.date(2026, 10, 3))}]
 sigs = [{"agent": A, "address": "הרצל 5", "type": "בלעדיות", "signed": True, "ts": s(dt.date(2026, 10, 27))},
         {"agent": A, "address": "ויצמן 3", "type": "בלעדיות", "signed": True, "ts": s(dt.date(2026, 10, 12))}]
-src = {"nb": {}, "buyers": buyers, "bpages": [], "activity": activity, "reviews": [], "missed": [],
+src = {"nb": {}, "buyers": buyers, "bpages": [], "activity": activity, "videos": videos, "fbposts": fbposts,
+       "connected": [A], "missed": [],
        "sigs": sigs, "roster": [A, B], "active": [A, B], "seen": [A], "staff": [], "cfg": {}}
 
 o = g.build_office(dict(src), DAY, canon)
 r = {x["name"]: x for x in o["rows"]}[A]
 
 # היום — יומן הפעולות מתחילת החודש לא מנפח את 'היום' (רק התזכורת של היום)
-ck(r["counts"]["past_clients"] == 1, r["counts"])
+ck(r["counts"]["videos"] == 1 and r["counts"]["groups"] == 1, r["counts"])
 ck(r["counts"]["buyers"] == 1, r["counts"])
 
 # השבוע (25/10–29/10)
 w = r["week"]["counts"]
 ck(w["buyers"] == 2 and w["buyers_sign"] == 1, w)
-ck(w["past_clients"] == 2 and w["nb_wa"] == 1, w)
+ck(w["videos"] == 2 and w["nb_wa"] == 1 and w["groups"] == 1, w)
 ck(w["listings"] == 1, w)
 ck("followups" not in w and "missed" not in w, w)
 
 # החודש (1/10–29/10)
 m = r["month"]["counts"]
-ck(m["buyers"] == 3 and m["past_clients"] == 3 and m["listings"] == 2, m)
+ck(m["buyers"] == 3 and m["videos"] == 3 and m["listings"] == 2 and m["groups"] == 2, m)
+# קבוצות ומרקטפלייס — רק לסוכן המחובר (A), כל 100 אצלו; B לא מחובר → 0
+ck(r["month"]["targets"]["groups"] == 100, r["month"]["targets"])
+rb = {x["name"]: x for x in o["rows"]}[B]
+ck(rb["month"]["targets"]["groups"] == 0 and rb["month"]["targets"]["videos"] == 50, rb["month"]["targets"])
 
 # היעדים: החודש = החלק של הסוכן ביעד המשרד (שני סוכנים פעילים), השבוע = קצב × 5.5 (גיוס — לשבוע)
 ck(r["month"]["targets"] == r["monthly"], (r["month"]["targets"], r["monthly"]))

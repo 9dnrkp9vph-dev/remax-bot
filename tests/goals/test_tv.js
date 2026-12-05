@@ -20,7 +20,7 @@ const run = c => vm.runInContext(c, ctx);
 
 run("B = {hotProps:[1,2,3].map(function(i){return {title:'x'+i}})}; G = null;");
 let pl = run('playlist()'); ck(pl[0].t === 'sum', 'no goals when G null');
-run("G = {counts:{meetings:1,buyers:3,past_clients:null,reviews:0}, targets:{meetings:4,buyers:6,past_clients:10,reviews:4}};");
+run("G = {counts:{meetings:1,buyers:3,videos:null,groups:0}, targets:{meetings:4,buyers:6,videos:10,groups:4}};");
 pl = run('playlist()');
 ck(pl[0].t === 'goals' && pl[1].t === 'sum' && pl[2].t === 'hot' && pl.length === 5, 'goals, sum, props');
 ck(run('durFor(playlist(), playlist()[0])') === run('durFor(playlist(), playlist()[1])'), 'goals duration == sum');
@@ -29,8 +29,8 @@ run("B = {hotProps:[]}"); pl = run('playlist()'); ck(pl.length === 2 && pl[0].t 
 
 const h = run("goalsTvHtml(G)");
 ck(h.includes('היעדים של המשרד להיום') && h.includes('/ 4') && h.includes('—'), 'totals + dash for missing');
-ck(h.includes('פגישות מנכס נולד') && h.includes('המלצות'), 'goal titles');
-const h2 = run("goalsTvHtml({counts:{meetings:4,buyers:0,past_clients:0,reviews:0}, targets:{meetings:4,buyers:1,past_clients:1,reviews:1}, name:'דוד כהן', rows:[{name:'דוד כהן'}]})");
+ck(h.includes('פגישות מנכס נולד') && h.includes('קבוצות ומרקטפלייס') && !h.includes('לקוחות עבר'), 'goal titles');
+const h2 = run("goalsTvHtml({counts:{meetings:4,buyers:0,videos:0,groups:0}, targets:{meetings:4,buyers:1,videos:1,groups:1}, name:'דוד כהן', rows:[{name:'דוד כהן'}]})");
 ck(h2.includes('הושלם') && !h2.includes('דוד'), 'completed label, no agent names');
 
 // כשל בשליפה → אין פריט יעדים; הצלחה → יש

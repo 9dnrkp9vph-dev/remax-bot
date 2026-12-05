@@ -119,3 +119,23 @@ def count(posts, videos, solds, kits, start, end, agent_of_key, canon=None, only
     agents = [dict(name=names[k], **{c: r[c] for c in KINDS}, total=r["total"]) for k, r in rows.items()]
     agents.sort(key=lambda a: (a["name"] == NO_AGENT, -a["total"], a["name"]))
     return {"totals": tot, "agents": agents}
+
+
+def video_credits(videos, agent_of_key):
+    """[06/12 אייל — יעד 'רילס וסטורי'] → [{'agent', 'ts', 'kind'}] — רשומה לכל רילס ולכל סטורי שעלו לעמוד המשרד
+    (פייסבוק או אינסטגרם — אותו סרטון בשניהם נספר פעם אחת), לסוכן של הנכס; אותם כללים כמו count()."""
+    out = []
+    for v in videos or []:
+        if not isinstance(v, dict):
+            continue
+        ts = _video_ts(v)
+        if ts is None:
+            continue
+        try:
+            ag = agent_of_key(str(v.get("property_key") or "")) or ""
+        except Exception:
+            ag = ""
+        for kind, fbc, igc in (("reels", "fb_reel", "ig_reel"), ("stories", "fb_story", "ig_story")):
+            if _ok(v, fbc) or _ok(v, igc):
+                out.append({"agent": " ".join(str(ag).split()), "ts": ts, "kind": kind})
+    return out

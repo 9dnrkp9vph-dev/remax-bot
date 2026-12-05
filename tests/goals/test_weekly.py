@@ -53,7 +53,7 @@ nb = {"a1": {"agent": "דנה כהן", "status": "meeting", "meeting_at": at(SUN
       "a2": {"agent": "דנה כהן", "status": "meeting", "meeting_at": at(dt.date(2026, 10, 30)).timestamp(), "pkey": "p2"},
       "a3": {"agent": "דנה כהן", "status": "meeting", "meeting_at": at(NEXT_SUN).timestamp(), "pkey": "p3"},  # לא בשבוע
       "a4": {"agent": "דנה  כהן", "status": "meeting", "meeting_at": at(dt.date(2026, 10, 24)).timestamp(), "pkey": "p4"}}
-src = {"nb": nb, "buyers": [], "bpages": [], "activity": [], "reviews": [], "missed": [],
+src = {"nb": nb, "buyers": [], "bpages": [], "activity": [], "videos": [], "fbposts": [], "connected": [], "missed": [],
        "roster": ["דנה כהן", "רון לוי", "יוסי חדש"], "seen": ["דנה כהן", "רון לוי"],
        # [GOALS3] יעד משרד לחודש; לרון יעד אישי 47 פגישות → דנה מקבלת את היתרה (94 − 47). אוקטובר: 23.5 ימי עבודה
        "cfg": {"v2_goals": {"office": {"meetings": 94, "buyers": 141}, "agents_month": {"רון לוי": {"meetings": 47}}}}}
@@ -63,7 +63,7 @@ d = rows[0]
 ck(d["counts"]["meetings"] == 2, d["counts"])
 ck(d["targets"]["meetings"] == 11 and d["targets"]["buyers"] == 17, d["targets"])     # 2×5.5; 3×5.5=16.5 → 17
 ck(d["daily"]["meetings"] == 2 and d["monthly"]["meetings"] == 47 and d["monthly"]["buyers"] == 71, d)
-ck(d["met"] == 0 and d["goals_n"] == 6, (d["met"], d["goals_n"]))
+ck(d["met"] == 0 and d["goals_n"] == 5, (d["met"], d["goals_n"]))   # [06/12] לא מחוברת לבוט — בלי קבוצות
 ck(d["rec"]["meetings"] == ("down", 35), d["rec"])                                        # 47 × 0.75
 ck(rows[1]["targets"]["meetings"] == 11 and rows[1]["monthly"]["meetings"] == 47, rows[1])
 ck(d["from"] == SUN.isoformat() and d["to"] == "2026-10-31", (d["from"], d["to"]))
@@ -113,12 +113,15 @@ ck("\n" not in g.summary_short(pp) and "https://x/v2/goals" in g.summary_short(p
 out = []
 GG = {"send_text": lambda to, t: out.append(("t", t)) or True, "_wa_window_open": lambda to: True,
       "_d360_post_message": lambda p: (out.append(("tpl", p)) or True, None)}
-os.environ["WA_GOALS_TPL"] = "goals_summary"
+os.environ["WA_GOALS_TPL"] = "goals_summary_v2"
 ck(g.goals_send(GG, "972501111111", pp) and out[-1][0] == "t" and "\n" in out[-1][1], out[-1])
 GG["_wa_window_open"] = lambda to: False
 ck(g.goals_send(GG, "972501111111", pp) and out[-1][0] == "tpl", out[-1])
 P = out[-1][1]["template"]
-ck(P["name"] == "goals_summary" and len(P["components"][0]["parameters"]) == 10, P)
+ck(P["name"] == "goals_summary_v2" and len(P["components"][0]["parameters"]) == 10, P)
+# [06/12] התבנית הישנה (שמות היעדים הישנים כתובים בגוף שלה) — לא נשלחת; שורה קצרה במקומה
+os.environ["WA_GOALS_TPL"] = "goals_summary"
+ck(g.goals_send(GG, "972501111111", pp) and out[-1][0] == "t" and "\n" not in out[-1][1], out[-1])
 os.environ.pop("WA_GOALS_TPL")
 ck(g.goals_send(GG, "972501111111", pp) and out[-1][0] == "t" and "\n" not in out[-1][1], out[-1])
 

@@ -38,20 +38,20 @@ const K = ctx;
 
 // [GOALS4] מתחילת השבוע ומתחילת החודש: שני פסים לכל יעד, סימון קצב, סטטוס
 const PACE = {week: 0.5, month: 0.5, week_from: '2026-10-25', month_from: '2026-10-01', month_to: '2026-10-31'};
-const T0 = {listings: 1, meetings: 1, nb_wa: 2, buyers: 1, past_clients: 1, reviews: 1};
+const T0 = {listings: 1, meetings: 1, nb_wa: 2, buyers: 1, videos: 1, groups: 1};
 const agentJ = {ok: true, view: 'agent', day: '2026-10-28', can_edit: false,
-  me: {counts: {listings: 0, meetings: 1, nb_wa: 0, buyers: 3, bpage: 1, past_clients: 0, reviews: null,
+  me: {counts: {listings: 0, meetings: 1, nb_wa: 0, buyers: 3, bpage: 1, videos: 0, groups: null,
                 followups: {due: 4, done: 2}, missed: 3},
        targets: T0, pace: PACE,
-       week: {counts: {listings: 0, meetings: 3, nb_wa: 1, buyers: 6, buyers_sign: 2, bpage: 1, past_clients: 1, reviews: null},
-              targets: {listings: 2, meetings: 4, nb_wa: 12, buyers: 6, past_clients: 6, reviews: 6}},
-       month: {counts: {listings: 3, meetings: 11, nb_wa: 20, buyers: 20, past_clients: 4, reviews: 1},
-               targets: {listings: 9, meetings: 14, nb_wa: 40, buyers: 20, past_clients: 12, reviews: 12}}}};
+       week: {counts: {listings: 0, meetings: 3, nb_wa: 1, buyers: 6, buyers_sign: 2, bpage: 1, videos: 1, groups: null},
+              targets: {listings: 2, meetings: 4, nb_wa: 12, buyers: 6, videos: 6, groups: 6}},
+       month: {counts: {listings: 3, meetings: 11, nb_wa: 20, buyers: 20, videos: 4, groups: 1},
+               targets: {listings: 9, meetings: 14, nb_wa: 40, buyers: 20, videos: 12, groups: 12}}}};
 const h = K.goalsCardHtml(agentJ, {});
 ck((h.match(/class="gk-rw/g) || []).length === 12, 'week + month row per goal: ' + (h.match(/class="gk-rw/g) || []).length);
 ck(h.includes('השבוע') && h.includes('החודש'), 'both periods');
 ck(h.includes('3<i> / 4</i>') && h.includes('11<i> / 14</i>'), 'meetings week 3/4, month 11/14');
-ck(h.includes('—<i> / 6</i>'), 'null reviews → —');
+ck(h.includes('—<i> / 6</i>'), 'null groups → —');
 // סטטוס: קונים 6/6 הושג; פגישות 3 ≥ קצב 2 → בקצב; פניות 1 < קצב 6 → חסרים 5 לקצב
 ck(/gk-st ok">הושג/.test(h), 'done status');
 ck(h.includes('gk-st pace">בקצב'), 'on pace');
@@ -63,9 +63,17 @@ ck(h.includes('היום: <b>1</b>'), 'today count shown');
 ck(h.includes('נשארו 2.5 ימי עבודה') || h.includes('נשארו 3 ימי עבודה'), 'workdays left');
 ck(h.includes('פולו-אפ להיום') && h.includes('2<i>/4</i>'), 'followups 2/4 (today)');
 ck(h.includes('שיחות שלא חזרת אליהן') && />3<\/div>/.test(h), 'missed 3');
-ck(/<button class="gBtn green" onclick="goalsGo\('\/v2\/history'\)">להיסטוריית העסקאות<\/button>/.test(h), 'green history button');
+ck(/<button class="gBtn blue" onclick="goalsGo\('\/v2\/props\?mine=1'\)">לנכסים שלי<\/button>/.test(h), 'videos/groups → my properties');
+ck(h.includes('רילס וסטורי') && h.includes('קבוצות ומרקטפלייס') && !h.includes('לקוחות עבר') && !h.includes('בקרוב'), 'new goals, old gone');
+// [06/12] סוכן שלא מחובר לבוט — בלי יעד 'קבוצות ומרקטפלייס' (5 יעדים)
+const offJ = JSON.parse(JSON.stringify(agentJ));
+['week', 'month'].forEach(p => { offJ.me[p].targets.groups = 0; offJ.me[p].counts.groups = 0; });
+offJ.me.targets.groups = 0; offJ.me.counts.groups = 0;
+const hNc = K.goalsCardHtml(offJ);
+ck(!hNc.includes('קבוצות ומרקטפלייס') && hNc.includes('/ 5 יעדים'), 'not connected → groups hidden, 5 goals');
+ck(K.goalsMiniTitle(offJ).endsWith('/5'), 'mini title out of 5: ' + K.goalsMiniTitle(offJ));
 ck(KIT.includes('.gBtn.green{background:#157A43'), 'green #157A43');
-['/v2/sign?type=owner', '/v2/newborn', '/v2/buyers', '/v2/history', '/v2/reviews', '/v2/meets', '/v2/calls'].forEach(u => ck(h.includes("goalsGo('" + u + "')"), 'button ' + u));
+['/v2/sign?type=owner', '/v2/newborn', '/v2/buyers', '/v2/props?mine=1', '/v2/meets', '/v2/calls'].forEach(u => ck(h.includes("goalsGo('" + u + "')"), 'button ' + u));
 ck(K.gDoneP(K.goalsData(agentJ).week) === 1 && K.gDoneP(K.goalsData(agentJ).month) === 1, 'done counts week/month');
 ck(K.GOALS_NAVY === '#1E3A5F' && KIT.includes('.gk-rw.ok .gBar div{background:#1E3A5F}'), 'done bar navy');
 const emo = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/u;
@@ -83,9 +91,9 @@ ck(!/\b0<i>/.test(hn) && hn.includes('—<i> / —</i>'), 'null data → — nev
 
 // מתאמת/מנהל: סכום + פירוט לפי סוכן
 const teamJ = {ok: true, view: 'team', can_edit: false, me: null,
-  total: {counts: {meetings: 3, buyers: 2, bpage: 0, past_clients: 4, reviews: 1, followups: {due: 0, done: 0}, missed: 0},
+  total: {counts: {meetings: 3, buyers: 2, bpage: 0, videos: 4, groups: 1, followups: {due: 0, done: 0}, missed: 0},
           targets: T0, partial: true, pace: PACE, agents: 2,
-          week: {counts: {listings: 1, meetings: 3, nb_wa: 9, buyers: 4, past_clients: 4, reviews: 1}, targets: {listings: 4, meetings: 8, nb_wa: 24, buyers: 12, past_clients: 12, reviews: 12}},
+          week: {counts: {listings: 1, meetings: 3, nb_wa: 9, buyers: 4, videos: 4, groups: 1}, targets: {listings: 4, meetings: 8, nb_wa: 24, buyers: 12, videos: 12, groups: 12}},
           month: {counts: {listings: 5, meetings: 20}, targets: {listings: 18, meetings: 28}}},
   agents: [{name: 'דנה כהן', counts: {followups: {due: 0, done: 0}, missed: 0}, targets: T0, seen_today: true,
             week: {counts: {meetings: 2, buyers: 3}, targets: {meetings: 4, buyers: 6}}, month: {counts: {meetings: 9}, targets: {meetings: 14}}},
@@ -96,9 +104,9 @@ ck(ht.includes('פירוט לפי סוכן') && ht.includes("goalsGo('/v2/goals'
 ck(ht.includes('3<i> / 8</i>') && ht.includes('אין שיחות פתוחות'), 'team week totals');
 ck(ht.includes('חלק מהנתונים') && ht.includes('2 סוכנים פעילים'), 'partial note + team count');
 const ha = K.goalsAgentsHtml(teamJ, false);
-ck(ha.includes('דנה כהן') && ha.includes('רועי לוי') && ha.includes('לא נכנס/ה ב-10 ימים') && ha.includes('השבוע 0/6 · החודש 0/6'), 'agents list');
+ck(ha.includes('דנה כהן') && ha.includes('רועי לוי') && ha.includes('לא נכנס/ה ב-10 ימים') && ha.includes('השבוע 0/5 · החודש 0/5'), 'agents list');
 ck(ha.includes('חודש 9/14') && ha.includes('2/4'), 'agent week + month numbers');
-ck((ha.match(/class="gBar"/g) || []).length === 12, 'bar per goal per agent');
+ck((ha.match(/class="gBar"/g) || []).length === 10, 'bar per goal per agent (groups hidden — no target)');
 ck(!ha.includes('עריכת יעד') && !ha.includes('יעד המשרד לחודש'), 'no edit for non-manager');
 const hm = K.goalsAgentsHtml(Object.assign({}, teamJ, {view: 'office', can_edit: true}), true);
 ck(hm.includes('עריכת יעד') && hm.includes('יעד המשרד לחודש') && !hm.includes('יעד ברירת מחדל'), 'manager edit buttons');
@@ -111,7 +119,7 @@ ck(K.goalsCardHtml(agentJ, {story: true}).indexOf('פירוט לפי סוכן') 
 
 // צ'יפים בבית — לפי השבוע
 const c = K.goalsChipsHtml(agentJ);
-ck(c.includes('נכס נולד 3/4') && c.includes('קונים 6/6') && c.includes('לקוחות עבר 1/6') && c.includes('המלצות —/6'), 'week chips: ' + c);
+ck(c.includes('נכס נולד 3/4') && c.includes('קונים 6/6') && c.includes('רילס וסטורי 1/6') && c.includes('קבוצות —/6'), 'week chips: ' + c);
 ck(/class="gChip ok">קונים 6\/6/.test(c), 'completed chip ok');
 ck(c.includes('פולו-אפ היום 2/4') && c.includes('שיחות 3'), 'status chips');
 ck(K.goalsMiniTitle(agentJ) === 'היעדים שלי השבוע · 1/6', 'mini title: ' + K.goalsMiniTitle(agentJ));
@@ -158,8 +166,8 @@ const hg = K.goalsCardHtml(agentJ, {greet: ''});
 ck(!hg.includes('class="gr"'), 'empty greet omitted');
 // [GOALS2 29/10] גיוס נכסים ראשון ומודגש (שבועי), פניות לנכס נולד, קונים מהחתמה, יעד המשרד לפי פעילים
 const g2 = K.goalsCardHtml({ok: true, view: 'office', total: {agents: 12,
-  counts: {listings: 1, meetings: 0, nb_wa: 7, buyers: 5, buyers_sign: 2, bpage: 1, past_clients: 0, reviews: 0, followups: {due: 0, done: 0}, missed: 0},
-  targets: {listings: 24, meetings: 24, nb_wa: 120, buyers: 36, past_clients: 60, reviews: 24}}}, {});
+  counts: {listings: 1, meetings: 0, nb_wa: 7, buyers: 5, buyers_sign: 2, bpage: 1, videos: 0, groups: 0, followups: {due: 0, done: 0}, missed: 0},
+  targets: {listings: 24, meetings: 24, nb_wa: 120, buyers: 36, videos: 60, groups: 24}}}, {});
 ck(g2.indexOf('גיוס נכסים') > 0 && g2.indexOf('גיוס נכסים') < g2.indexOf('פגישות מנכס נולד'), 'listings first');
 ck(/class="gk-g( done)? hl"/.test(g2), 'listings highlighted');
 ck(g2.includes("goalsGo('/v2/sign?type=owner')") && /class="gBtn gold"/.test(g2), 'listings gold button to owner signing');

@@ -39,16 +39,17 @@ nb = {"a1": {"agent": "דנה כהן", "status": "meeting", "meeting_at": at(WED
       "f2": {"agent": "רון לוי", "status": "followup", "date": TUE.isoformat()}}
 buyers = [{"agent": "דנה כהן", "date": dmy(WED), "row": 1}, {"agent": "דנה כהן", "date": dmy(WED), "row": 2},
           {"agent": "דנה כהן", "date": dmy(WED), "row": 3}, {"agent": "רון לוי", "date": dmy(SUN), "row": 4}]
-act = [{"action": goals.ACT_REMIND, "name": "רון לוי", "detail": "50000000%d" % i, "ts": at(WED)} for i in range(5)] + \
-      [{"action": goals.ACT_REMIND, "name": "רון לוי", "detail": "500000009", "ts": at(TUE)},
-       {"action": goals.ACT_REMIND, "name": "רון לוי", "detail": "500000009", "ts": at(LAST_TUE)}]
+act = []
+# [06/12] רילס וסטורי במקום לקוחות עבר — 5 ביום רביעי, 1 בשלישי, 1 בשלישי שעבר
+vids = [{"agent": "רון לוי", "ts": at(WED)} for i in range(5)] + \
+       [{"agent": "רון לוי", "ts": at(TUE)}, {"agent": "רון לוי", "ts": at(LAST_TUE)}]
 src = {"nb": nb, "buyers": buyers, "bpages": [{"row": 1, "last_sent_at": dmy(WED)}], "activity": act,
-       "reviews": [], "missed": [{"agent": "רון לוי"}], "seen": ["דנה כהן"],
+       "videos": vids, "fbposts": [], "connected": [], "missed": [{"agent": "רון לוי"}], "seen": ["דנה כהן"],
        "roster": ["רון לוי", "דנה כהן", "מיכל בר"],
-       # [GOALS3] יעד חודשי (אוקטובר = 23.5 ימי עבודה): יעד אישי זהה לכל סוכן → 2 ביום (לקוחות עבר 4, גיוס 7 בשבוע)
+       # [GOALS3] יעד חודשי (אוקטובר = 23.5 ימי עבודה): יעד אישי זהה לכל סוכן → 2 ביום (רילס וסטורי 4, גיוס 7 בשבוע)
        "cfg": {"v2_goals": {"office": {"meetings": 141, "buyers": 141},
-                            "agents_month": {n: {"meetings": 47, "buyers": 47, "nb_wa": 47, "past_clients": 94,
-                                                 "reviews": 47, "listings": 31}
+                            "agents_month": {n: {"meetings": 47, "buyers": 47, "nb_wa": 47, "videos": 94,
+                                                 "listings": 31}
                                              for n in ("רון לוי", "דנה כהן", "מיכל בר")}}}}
 o = goals.build_periods(src, WED, canon)
 ck(set(o) == {"today", "yesterday", "week", "month", "prev_month"}, o.keys())
@@ -62,16 +63,16 @@ ck(dana["met"] == 2 and dana["targets"]["meetings"] == 2, dana)        # פגי�
 ck(dana["trend"]["meetings"] == 1 and dana["trend"]["buyers"] == 3, ("vs last Wednesday", dana["trend"]))
 ck(dana["seen_today"] is True, dana)
 ron = next(r for r in T["rows"] if r["name"] == "רון לוי")
-ck(ron["counts"]["past_clients"] == 5 and ron["met"] == 1 and ron["counts"]["missed"] == 1, ron)
+ck(ron["counts"]["videos"] == 5 and ron["met"] == 1 and ron["counts"]["missed"] == 1, ron)
 ck(ron["counts"]["followups"] == {"due": 1, "done": 1}, ron["counts"]["followups"])
 ck(next(r for r in T["rows"] if r["name"] == "מיכל בר")["seen_today"] is False, "unseen row present, flagged")
 ck(T["total"]["counts"]["meetings"] == 2 and T["total"]["targets"]["meetings"] == 6, T["total"])
-ck(T["total"]["met"] == 0, ("office: 2/6 meetings etc.", T["total"]))
+ck(T["total"]["met"] == 1 and T["total"]["targets"]["videos"] == 5, ("office: only videos 5/5 met", T["total"]))
 
 Y = o["yesterday"]
 ck(Y["day"] == TUE.isoformat(), Y["day"])
 yr = next(r for r in Y["rows"] if r["name"] == "רון לוי")
-ck(yr["counts"]["past_clients"] == 1 and yr["trend"]["past_clients"] == 0, yr)   # מול שלישי שעבר
+ck(yr["counts"]["videos"] == 1 and yr["trend"]["videos"] == 0, yr)   # מול שלישי שעבר
 
 W = o["week"]
 ck(W["day"] == SUN.isoformat() and W["to"] == WED.isoformat(), W)
@@ -80,7 +81,7 @@ ck(wd["targets"]["meetings"] == 8 and wd["targets"]["buyers"] == 8, ("4 workdays
 ck(wd["counts"]["meetings"] == 3 and wd["counts"]["buyers"] == 3, wd["counts"])
 ck(wd["trend"]["meetings"] == 2, ("Sun–Wed vs last Sun–Wed", wd["trend"]))
 wr = next(r for r in W["rows"] if r["name"] == "רון לוי")
-ck(wr["counts"]["past_clients"] == 6 and wr["counts"]["buyers"] == 1, ("summed per day", wr["counts"]))
+ck(wr["counts"]["videos"] == 6 and wr["counts"]["buyers"] == 1, ("summed per day", wr["counts"]))
 ck(wr["counts"]["missed"] == 1, ("open calls are a current state, not summed", wr["counts"]))
 ck(wr["counts"]["followups"] == {"due": 2, "done": 1}, wr["counts"]["followups"])
 ck(W["total"]["targets"]["meetings"] == 24, W["total"]["targets"])
@@ -89,9 +90,9 @@ fw = goals.build_periods(dict(src, roster=["דנה כהן"]), FRI, canon)["week"
 ck(fw["rows"][0]["targets"]["meetings"] == 11 and fw["rows"][0]["targets"]["buyers"] == 11, ("Friday adds half", fw["rows"][0]["targets"]))
 
 # מקור שנופל → None (—), לא 0, והשאר נספר
-bad = goals.build_periods(dict(src, activity=RuntimeError("down")), WED, canon)["week"]
+bad = goals.build_periods(dict(src, videos=RuntimeError("down")), WED, canon)["week"]
 br = next(r for r in bad["rows"] if r["name"] == "רון לוי")
-ck(br["counts"]["past_clients"] is None and br["trend"]["past_clients"] is None and br["counts"]["buyers"] == 1, br)
+ck(br["counts"]["videos"] is None and br["trend"]["videos"] is None and br["counts"]["buyers"] == 1, br)
 ck(goals.build_periods(dict(src, roster=RuntimeError("x")), WED, canon)["today"]["rows"] == [], "roster down → no rows")
 
 # ── crm_dashboard_data מעביר את מקור היעדים ────────────────────────────────────
@@ -118,12 +119,12 @@ js = ("var document={getElementById:function(){return {}}},localStorage={getItem
 out = subprocess.run(["node", "-e", js], capture_output=True, text=True)
 ck(out.returncode == 0, out.stderr[-800:])
 gt, gw, gy, kp = out.stdout.split("@@")
-for col in ("סוכן", "גיוס נכסים", "פניות נכס נולד", "פגישות נכס נולד", "קונים", "דף קונה", "לקוחות עבר", "המלצות", "פולו-אפ", "שיחות פתוחות", "עמידה"):
+for col in ("סוכן", "גיוס נכסים", "פניות נכס נולד", "פגישות נכס נולד", "קונים", "דף קונה", "רילס וסטורי", "קבוצות ומרקטפלייס", "פולו-אפ", "שיחות פתוחות", "עמידה"):
     ck("<th>" + col in gt, ("column", col))
 ck(gt.index("כל המשרד") < gt.index("דנה כהן") < gt.index("מיכל בר"), "office row first, then by met")
 ck(gt.count("· לא נכנס/ה היום") == 2 and 'class="z"><td>מיכל בר' in gt, "unseen (רון, מיכל) flagged on today, greyed")
 ck("· לא נכנס/ה היום" not in gw and "· לא נכנס/ה היום" not in gy, "only on today")
-ck("2/2" in gt and "3/2" in gt and "<b>2/6</b>" in gt, gt)
+ck("2/2" in gt and "3/2" in gt and "<b>2/5</b>" in gt and "לא מחובר" in gt, gt)
 ck("3/8" in gw and "16.5" not in gw and "ימי עבודה" in gw, "week shows target × workdays")
 ck("↑4 מול רביעי שעבר" in gt and "כמו ברביעי שעבר" in gt and "מול שבוע שעבר" in gw, "trend label")
 ck("#C24040" not in gt and "red" not in gt, "no red")
@@ -145,8 +146,8 @@ ck(bad_r["rows"] == [] and bad_r["total"]["partial"] is True, bad_r)
 # ── [fix 2] היום/אתמול לפי משקל יום העבודה (שבת 0 = הושלם; שישי חצי) ────────────────
 sat = goals.build_periods(dict(src, roster=["דנה כהן"]), SAT, canon)
 st = sat["today"]["rows"][0]
-ck(st["targets"] == {"listings": 7, "meetings": 0, "nb_wa": 0, "buyers": 0, "past_clients": 0, "reviews": 0}, st["targets"])   # גיוס — שבועי, לא משוקלל
-ck(st["met"] == 5 and st["goals_n"] == 6, ("Saturday target 0 counts as met", st))
+ck(st["targets"] == {"listings": 7, "meetings": 0, "nb_wa": 0, "buyers": 0, "videos": 0, "groups": 0}, st["targets"])   # גיוס — שבועי, לא משוקלל
+ck(st["met"] == 4 and st["goals_n"] == 5, ("Saturday target 0 counts as met; groups hidden (not connected)", st))
 ck(sat["yesterday"]["rows"][0]["targets"]["meetings"] == 1 and sat["yesterday"]["rows"][0]["targets"]["buyers"] == 1, "Friday yesterday = half, rounded up")
 sun = goals.build_periods(dict(src, roster=["דנה כהן"]), dt.date(2026, 11, 1), canon)
 ck(sun["yesterday"]["day"] == SAT.isoformat() and sun["yesterday"]["rows"][0]["targets"]["meetings"] == 0, ("Sunday's yesterday = Saturday, 0", sun["yesterday"]))
@@ -155,7 +156,7 @@ D2 = {"goals": json.loads(json.dumps(sat, ensure_ascii=False))}
 js2 = js.split(";D=")[0] + ";D=" + json.dumps(D2, ensure_ascii=False) + ";console.log(goalsCard());"
 o2 = subprocess.run(["node", "-e", js2], capture_output=True, text=True)
 ck(o2.returncode == 0, o2.stderr[-500:])
-ck("0/—" in o2.stdout and "0/0" not in o2.stdout and "<b>5/6</b>" in o2.stdout, ("target 0 shown as —", o2.stdout[:600]))
+ck("0/—" in o2.stdout and "0/0" not in o2.stdout and "<b>4/5</b>" in o2.stdout, ("target 0 shown as —", o2.stdout[:600]))
 # האפליקציה: הכרטיס של הסוכן נשאר עם היעד היומי המלא (build_office לא משקלל)
 ck(goals.build_office(dict(src, roster=["דנה כהן"]), SAT, canon)["rows"][0]["targets"]["meetings"] == 2, "app keeps plain daily target")
 print("dash_goals fix1/2 OK", _load.n)
@@ -170,7 +171,7 @@ class SB:
     def bpage_all(self): return []
     def fetch_activity_actions(self, t0, prefixes):
         asked["t0"], asked["p"] = t0, prefixes
-        return [{"action": goals.ACT_REMIND, "name": "דנה כהן", "detail": "501", "ts": at(WED)}]
+        return []
 Gf = AutoG(log=None, _sbdb=SB(), _load_config=lambda: {"nbStatus": nb},
            _fetch_manual_buyers=lambda: (_ for _ in ()).throw(RuntimeError("down")),
            _canon_key=canon, _canon_agent_name=lambda n: n, _name_key=canon,
@@ -179,9 +180,12 @@ Gf = AutoG(log=None, _sbdb=SB(), _load_config=lambda: {"nbStatus": nb},
            _removed_agent_keys=lambda: set(), _resolve_roles=lambda l9: ("agent", "agent"),
            web_fetch_raw=lambda *a: [], _usage_rows=lambda start: [{"name": "דנה כהן"}])
 import effie_v2  # noqa: E402  (crm_roster / crm_todo)
+_gm = goals.g_marketing
+goals.g_marketing = lambda G, now=None: {"videos": [{"agent": "דנה כהן", "ts": at(WED)}], "fbposts": [], "connected": []}
 gd = goals.dashboard_goals(Gf, at(WED, 15))
-ck(asked["p"] == (goals.ACT_REMIND, goals.ACT_NB_WA) and asked["t0"] == goals.day_bounds(dt.date(2026, 9, 1))[0], ("from the 1st of last month (08/11 month tab)", asked))
+ck(asked["p"] == (goals.ACT_NB_WA,) and asked["t0"] == goals.day_bounds(dt.date(2026, 9, 1))[0], ("from the 1st of last month (08/11 month tab)", asked))
 r0 = gd["today"]["rows"][0]
-ck(r0["name"] == "דנה כהן" and r0["counts"]["past_clients"] == 1 and r0["counts"]["meetings"] == 2, r0["counts"])
+ck(r0["name"] == "דנה כהן" and r0["counts"]["videos"] == 1 and r0["counts"]["meetings"] == 2, r0["counts"])
+goals.g_marketing = _gm
 ck(r0["counts"]["buyers"] is None and r0["seen_today"] is True, ("buyers down → —", r0))
 print("dash_goals fetch OK", _load.n)

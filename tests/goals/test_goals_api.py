@@ -101,8 +101,11 @@ def make(sess, buyers_fail=False, cfg=None, tv_key="", swr=None, buyers_list=Non
         _deal_label=lambda c: {"OWNER_EXCLUSIVE": "בלעדיות", "OWNER_SALE": "מוכר"}.get(c, "קונים"),
     )
     goals._ACTIVE_BOX.update(k=None, t=0.0, v=None)
-    site_api.review_rows = lambda sb=None: [{"kind": "review", "key": "r1", "data": {
-        "agents": ["מיכל בר"], "text": "מעולה", "at": dt.datetime.now(IL).isoformat()}}]
+    # [06/12] רילס וסטורי (דנה) + קבוצות ומרקטפלייס (מיכל — המחוברת היחידה לבוט), כמו שמסך השיווק משייך
+    goals.g_marketing = lambda G, now=None: {
+        "videos": [{"agent": "דנה כהן", "ts": time.time()}],
+        "fbposts": [{"key": "L1", "agent": "מיכל בר", "ts": time.time()}, {"key": "L1", "agent": "מיכל בר", "ts": time.time()}],
+        "connected": ["מיכל בר"]}
     app = Flask(__name__)
     goals.register(app, G)
     return app.test_client(), state
@@ -113,7 +116,7 @@ def _today():
 
 
 def _plan(cfg, agents):
-    return goals.office_plan(cfg, agents, _key, _today())
+    return goals.office_plan(cfg, agents, _key, _today(), limit={"groups": {"מיכל בר"}})
 
 
 def _daily(cfg, agents, name):
@@ -129,7 +132,8 @@ def test_agent_own_only():
     j = c.get("/v2/api/goals/today").get_json()
     assert j["ok"] and j["view"] == "agent" and j["can_edit"] is False, j
     assert j["me"]["counts"]["meetings"] == 1 and j["me"]["counts"]["buyers"] == 1, j
-    assert j["me"]["counts"]["bpage"] == 1 and j["me"]["counts"]["past_clients"] == 1, j
+    assert j["me"]["counts"]["bpage"] == 1 and j["me"]["counts"]["videos"] == 1, j
+    assert j["me"]["targets"]["groups"] == 0 and j["me"]["counts"]["groups"] == 0, j   # דנה לא מחוברת לבוט
     assert j["me"]["targets"] == _daily({}, ACTIVE, "דנה כהן") and j["total"] is None and "agents" not in j, j
     assert j["me"]["targets"]["meetings"] >= 1 and j["me"]["targets"]["buyers"] >= 1, j   # מעוגל למעלה
     assert j["day"] == dt.datetime.now(IL).date().isoformat()
@@ -157,7 +161,7 @@ def test_team_rollup():
     names = sorted(a["name"] for a in j["agents"])
     assert names == ["מיכל בר", "רון לוי"], names
     t = j["total"]
-    assert t["counts"]["meetings"] == 3 and t["counts"]["buyers"] == 1 and t["counts"]["reviews"] == 1, t
+    assert t["counts"]["meetings"] == 3 and t["counts"]["buyers"] == 1 and t["counts"]["groups"] == 1, t
     # יעד הצוות = רק מי שנכנס ב-10 ימים (רון); מיכל מוצגת כי יש לה פגישה, בלי יעד
     want = goals.sum_scaled(_plan({}, ACTIVE), ["רון לוי"], _key, 1)
     assert t["counts"]["missed"] == 1 and t["targets"] == want and t["agents"] == 1 and t["partial"] is False, t
@@ -205,11 +209,11 @@ def test_targets_manager_only():
     c, st = make(MGR)
     j = c.post("/v2/api/goals/targets", json={"agent": "", "targets": {"meetings": 400, "zzz": 9}}).get_json()
     assert j["ok"] and j["targets"] == dict(goals.OFFICE_MONTH, meetings=400), j        # יעד המשרד לחודש
-    j = c.post("/v2/api/goals/targets", json={"agent": "רון לוי", "targets": {"buyers": 7, "reviews": "999"}}).get_json()
-    assert j["targets"] == {"buyers": 7, "reviews": 999}, j                              # יעד אישי לחודש
+    j = c.post("/v2/api/goals/targets", json={"agent": "רון לוי", "targets": {"buyers": 7, "videos": "999"}}).get_json()
+    assert j["targets"] == {"buyers": 7, "videos": 999}, j                              # יעד אישי לחודש
     assert st["mutates"] == 2
     gl = st["cfg"]["v2_goals"]
-    assert gl["office"] == {"meetings": 400} and gl["agents_month"]["רון לוי"] == {"buyers": 7, "reviews": 999}, gl
+    assert gl["office"] == {"meetings": 400} and gl["agents_month"]["רון לוי"] == {"buyers": 7, "videos": 999}, gl
     acts = [l for l in st["logs"] if l[3] == "יעדים — עדכון"]
     assert len(acts) == 2 and "רון לוי" in acts[1][4] and "7" in acts[1][4], acts
     j = c.get("/v2/api/goals/today?agent=" + "רון לוי").get_json()
@@ -218,7 +222,7 @@ def test_targets_manager_only():
     j = c.get("/v2/api/goals/today").get_json()
     row = {a["name"]: a for a in j["agents"]}
     assert row["רון לוי"]["monthly"]["buyers"] == 7 and row["דנה כהן"]["monthly"]["buyers"] == 113, row
-    assert row["רון לוי"]["own"] == ["buyers", "reviews"] and row["דנה כהן"]["own"] == [], row
+    assert row["רון לוי"]["own"] == ["buyers", "videos"] and row["דנה כהן"]["own"] == [], row
     assert row["דנה כהן"]["monthly"]["meetings"] == 200, row         # 400 / 2
     j = c.post("/v2/api/goals/targets", json={"agent": "רון לוי", "clear": True}).get_json()
     assert j["ok"] and "רון לוי" not in st["cfg"]["v2_goals"]["agents_month"], st["cfg"]
@@ -241,7 +245,7 @@ def test_source_failure_dash():
 def test_build_office_pure():
     day = dt.datetime.now(IL).date()
     src = {"roster": ["א", "ב"], "cfg": {}, "seen": ["א"], "nb": {}, "buyers": [], "bpages": [],
-           "activity": [], "reviews": [], "missed": []}
+           "activity": [], "videos": [], "fbposts": [], "missed": []}
     o = goals.build_office(src, day, _key)
     assert [r["name"] for r in o["rows"]] == ["א", "ב"] and o["rows"][0]["seen_today"] is True
     assert o["total"]["targets"] == goals.office_scaled(_plan({}, ["א", "ב"]), 1) and o["total"]["counts"]["meetings"] == 0
@@ -303,8 +307,8 @@ def test_scoped_max_stale_30min():
 def test_activity_filtered_fetch():
     c, st = make(AGENT)
     j = c.get("/v2/api/goals/today").get_json()
-    assert st["act_calls"] and st["act_calls"][0] == (goals.ACT_REMIND, goals.ACT_NB_WA), st["act_calls"]
-    assert j["me"]["counts"]["past_clients"] == 1, j
+    assert st["act_calls"] and st["act_calls"][0] == (goals.ACT_NB_WA,), st["act_calls"]
+    assert j["me"]["counts"]["videos"] == 1, j
 
 
 def test_no_yesterday_after_midnight():
@@ -349,7 +353,7 @@ def test_inactive_hidden_without_counts():
     day = dt.datetime.now(IL).date()
     src = {"roster": ["א", "ב", "ג"], "cfg": {}, "seen": [], "active": ["א"], "nb": {},
            "buyers": [{"agent": "ב", "date": now_dmy(), "summary": "מהחתמת מתעניין · הרצל 1"}],
-           "bpages": [], "activity": [], "reviews": [], "missed": [], "sigs": []}
+           "bpages": [], "activity": [], "videos": [], "fbposts": [], "missed": [], "sigs": []}
     o = goals.build_office(src, day, _key)
     rows = {r["name"]: r for r in o["rows"]}
     assert set(rows) == {"א", "ב"}, rows                          # ג לא נכנס ולא עשה כלום → לא מוצג
@@ -387,10 +391,10 @@ def test_plan_division():
     day = dt.date(2026, 11, 10)                      # נובמבר 2026: 24 ימי עבודה, 30 יום
     p = goals.office_plan({}, ["א", "ב", "ג", "ד"], _key, day)
     r = goals.rates_for(p, "א", _key)
-    assert goals.scaled(r, 1) == {"listings": 5, "meetings": 2, "nb_wa": 11, "buyers": 2, "past_clients": 4,
-                                  "reviews": 4}, goals.scaled(r, 1)
+    assert goals.scaled(r, 1) == {"listings": 5, "meetings": 2, "nb_wa": 11, "buyers": 2, "videos": 2,
+                                  "groups": 2}, goals.scaled(r, 1)
     assert {k: goals._ceil(v) for k, v in goals.monthly_for(p, "א", _key).items()} == \
-        {"listings": 20, "meetings": 40, "nb_wa": 250, "buyers": 30, "past_clients": 75, "reviews": 75}
+        {"listings": 20, "meetings": 40, "nb_wa": 250, "buyers": 30, "videos": 25, "groups": 25}
     assert goals.office_scaled(p, 24, 30 / 7.0) == goals.OFFICE_MONTH
     cfg = {"v2_goals": {"office": {"meetings": 100}, "agents_month": {"א": {"meetings": 40}}}}
     p = goals.office_plan(cfg, ["א", "ב", "ג"], _key, day)

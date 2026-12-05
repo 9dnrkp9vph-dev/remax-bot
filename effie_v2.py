@@ -1087,7 +1087,10 @@ V2_GOALS_KIT = r"""<style>
 </style>
 <script>
 var GOALS_NAVY = '#1E3A5F';
-var GOALS_KEYS = ['listings', 'meetings', 'nb_wa', 'buyers', 'past_clients', 'reviews'];
+var GOALS_KEYS = ['listings', 'meetings', 'nb_wa', 'buyers', 'videos', 'groups'];
+/* [06/12 אייל] 'קבוצות ומרקטפלייס' רק לסוכן שמחובר לבוט: בלי יעד ובלי ספירה → היעד לא מוצג ולא נספר */
+function gHide(k, p){ return k === 'groups' && !!p && !gNum((p.targets || {})[k]) && !gNum((p.counts || {})[k]); }
+function gKeys(p){ return GOALS_KEYS.filter(function(k){ return !gHide(k, p); }); }
 var GOALS_DAYS = ['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת'];
 function gEsc(s){
   return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
@@ -1134,7 +1137,7 @@ function goalIsDone(c, t){
 }
 function goalsDone(d){
   var c = (d && d.counts) || {}, t = (d && d.targets) || {}, n = 0;
-  GOALS_KEYS.forEach(function(k){ if (goalIsDone(c[k], t[k])) n++; });
+  gKeys({counts: c, targets: t}).forEach(function(k){ if (goalIsDone(c[k], t[k])) n++; });
   return n;
 }
 function goalsGo(u){
@@ -1145,6 +1148,8 @@ var GOALS_IC = {
   home: '<svg width="20" height="20" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="none" stroke="#2E6BD6" stroke-width="1.9" stroke-linejoin="round"/></svg>',
   user: '<svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="#2E6BD6" stroke-width="1.9"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6" fill="none" stroke="#2E6BD6" stroke-width="1.9" stroke-linecap="round"/></svg>',
   chat: '<svg width="20" height="20" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0-7.8 13.5L3 21l4.6-1.2A9 9 0 1 0 12 3z" fill="none" stroke="#157A43" stroke-width="1.9" stroke-linejoin="round"/></svg>',
+  play: '<svg width="20" height="20" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="#2E6BD6" stroke-width="1.9"/><path d="M10 9.5v5l4.5-2.5z" fill="#2E6BD6"/></svg>',
+  share: '<svg width="20" height="20" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.6" fill="none" stroke="#2E6BD6" stroke-width="1.9"/><circle cx="18" cy="6" r="2.6" fill="none" stroke="#2E6BD6" stroke-width="1.9"/><circle cx="18" cy="18" r="2.6" fill="none" stroke="#2E6BD6" stroke-width="1.9"/><path d="M8.4 10.8l7.2-3.6M8.4 13.2l7.2 3.6" fill="none" stroke="#2E6BD6" stroke-width="1.9"/></svg>',
   quote: '<svg width="20" height="20" viewBox="0 0 22 22"><path d="M5 10c0-3 2-5 5-5v2c-2 0-3 1-3 3h3v6H5zM13 10c0-3 2-5 5-5v2c-2 0-3 1-3 3h3v6h-5z" fill="none" stroke="#2E6BD6" stroke-width="1.7" stroke-linejoin="round"/></svg>',
   cal: '<svg width="20" height="20" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3" fill="none" stroke="#1E3A5F" stroke-width="1.9"/><path d="M3 10h18M8 3v4M16 3v4" stroke="#1E3A5F" stroke-width="1.9" stroke-linecap="round"/></svg>',
   phone: '<svg width="20" height="20" viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2" fill="none" stroke="#1E3A5F" stroke-width="1.9" stroke-linejoin="round"/></svg>',
@@ -1157,8 +1162,8 @@ var GOALS_DEFS = [
   {k: 'meetings', t: 'פגישות מנכס נולד', s: 'נקבעו מכרטיס של מודעה', btn: 'לנכס נולד', u: '/v2/newborn', ic: 'home', chip: 'נכס נולד', left: 'פגישות', one: 'פגישה אחת'},
   {k: 'nb_wa', t: 'פניות לנכס נולד', s: 'וואטסאפ לבעלי נכסים מכרטיס המודעה', btn: 'לנכס נולד', u: '/v2/newborn', ic: 'chat', green: true, chip: 'פניות', left: 'פניות', one: 'פנייה אחת'},
   {k: 'buyers', t: 'קונים חדשים', s: '', btn: 'לקונים', u: '/v2/buyers', ic: 'user', chip: 'קונים', left: 'קונים', one: 'קונה אחד'},
-  {k: 'past_clients', t: 'הודעות ללקוחות עבר', s: '"תזכורת ללקוח" מהיסטוריית העסקאות', btn: 'להיסטוריית העסקאות', u: '/v2/history', ic: 'chat', green: true, chip: 'לקוחות עבר', left: 'לקוחות עבר', one: 'לקוח עבר אחד'},
-  {k: 'reviews', t: 'המלצות', s: 'המלצות שנוספו עליך', btn: 'להמלצות', u: '/v2/reviews', ic: 'quote', chip: 'המלצות', left: 'המלצות', one: 'המלצה אחת'}
+  {k: 'videos', t: 'רילס וסטורי', s: 'רילס וסטורי של הנכסים שלך שעלו לעמוד המשרד', btn: 'לנכסים שלי', u: '/v2/props?mine=1', ic: 'play', chip: 'רילס וסטורי', left: 'רילס / סטורי', one: 'רילס או סטורי אחד'},
+  {k: 'groups', t: 'קבוצות ומרקטפלייס', s: 'נכסים שלך שהבוט הפיץ בקבוצות ובמרקטפלייס', btn: 'לנכסים שלי', u: '/v2/props?mine=1', ic: 'share', chip: 'קבוצות', left: 'נכסים להפצה', one: 'נכס אחד להפצה'}
 ];
 function gShow(v){ v = gNum(v); return v == null ? '—' : String(v); }
 /* קונים: כולל מי שנכנס אוטומטית מהחתמת מתעניין + כמה קיבלו דף קונה */
@@ -1174,8 +1179,8 @@ function gPct(c, t){
   if (!t) return 100;
   return Math.max(0, Math.min(100, Math.round(c / t * 100)));
 }
-function gRing(done){
-  var C = 194.8, p = done / GOALS_KEYS.length;
+function gRing(done, n){
+  var C = 194.8, p = done / (n || GOALS_KEYS.length);
   return '<svg viewBox="0 0 74 74" aria-hidden="true"><circle cx="37" cy="37" r="31" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="8"/>' +
     '<circle cx="37" cy="37" r="31" fill="none" stroke="#E4C56B" stroke-width="8" stroke-linecap="round" stroke-dasharray="' + C +
     '" stroke-dashoffset="' + (C * (1 - p)).toFixed(1) + '" transform="rotate(-90 37 37)"/>' +
@@ -1193,10 +1198,10 @@ function gStatus(c, t, f){
 }
 function gDoneP(p){
   if (!p) return 0;
-  var n = 0; GOALS_KEYS.forEach(function(k){ if (goalIsDone(p.counts[k], p.targets[k])) n++; }); return n;
+  var n = 0; gKeys(p).forEach(function(k){ if (goalIsDone(p.counts[k], p.targets[k])) n++; }); return n;
 }
-function gMiniRing(done){
-  var C = 138.2, q = done / GOALS_KEYS.length;
+function gMiniRing(done, n){
+  var C = 138.2, q = done / (n || GOALS_KEYS.length);
   return '<svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="22" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="6"/>' +
     '<circle cx="26" cy="26" r="22" fill="none" stroke="#E4C56B" stroke-width="6" stroke-linecap="round" stroke-dasharray="' + C +
     '" stroke-dashoffset="' + (C * (1 - q)).toFixed(1) + '" transform="rotate(-90 26 26)"/></svg>';
@@ -1225,7 +1230,7 @@ function gPush(d, group){
   var best = null;
   GOALS_DEFS.forEach(function(g){
     var c = gNum(w.counts[g.k]), t = gNum(w.targets[g.k]) || 0;
-    if (c == null || c >= t) return;
+    if (gHide(g.k, w) || c == null || c >= t) return;
     var r = t - c;
     if (!best || r < best.r) best = {g: g, r: r};
   });
@@ -1241,25 +1246,26 @@ function goalsCardHtml(j, opts){
   var sub = group ? (d.office_month ? 'יעד המשרד מתחלק בין ' + (d.share_agents === 1 ? 'סוכן אחד פעיל' : (d.share_agents || 0) + ' סוכנים פעילים') + '. הכל נספר לבד.' :
       d.agents != null ? 'סכום היעדים של ' + (d.agents === 1 ? 'סוכן אחד פעיל' : d.agents + ' סוכנים פעילים') + ' בצוות. הכל נספר לבד.' : 'הכל נספר לבד.') :
     'החלק שלך ביעד המשרד. הכל נספר לבד.';
-  var left = gDaysLeft(d.pace), wd = gDoneP(W), md = gDoneP(M), N = GOALS_KEYS.length;
+  var left = gDaysLeft(d.pace), wd = gDoneP(W), md = gDoneP(M), HP = M || W || d, N = gKeys(HP).length;
   var h = '<div class="gk"><div class="gk-hero">' +
     '<div class="d">' + gEsc(goalsDateLine()) + '</div>' +
     (opts.greet ? '<div class="gr">' + gEsc(opts.greet) + '</div>' : '') +
     '<h2>' + gEsc(title) + '</h2><div class="sb">' + sub + '</div>';
   if (W){
     h += '<div class="gk-pr">' +
-      '<div class="gk-pt">' + gMiniRing(wd) + '<div><div class="l">השבוע</div><div class="v">' + wd + '<i> / ' + N + ' יעדים</i></div><div class="s">' + gEsc(left.w) + '</div></div></div>' +
-      '<div class="gk-pt">' + gMiniRing(md) + '<div><div class="l">החודש</div><div class="v">' + md + '<i> / ' + N + ' יעדים</i></div><div class="s">' + gEsc(left.m) + '</div></div></div>' +
+      '<div class="gk-pt">' + gMiniRing(wd, N) + '<div><div class="l">השבוע</div><div class="v">' + wd + '<i> / ' + N + ' יעדים</i></div><div class="s">' + gEsc(left.w) + '</div></div></div>' +
+      '<div class="gk-pt">' + gMiniRing(md, N) + '<div><div class="l">החודש</div><div class="v">' + md + '<i> / ' + N + ' יעדים</i></div><div class="s">' + gEsc(left.m) + '</div></div></div>' +
       '</div>' + gPush(d, group);
   } else {
     var done = goalsDone(d);
-    h += '<div class="gk-score">' + gRing(done) + '<div><b>' + done + ' מתוך ' + N + ' יעדים הושלמו היום</b></div></div>';
+    h += '<div class="gk-score">' + gRing(done, N) + '<div><b>' + done + ' מתוך ' + N + ' יעדים הושלמו היום</b></div></div>';
   }
   h += (d.partial ? '<div class="gk-note">חלק מהנתונים לא נטענו — מוצג מה שידוע</div>' : '') +
     (group && opts.story ? '<button class="gk-link" onclick="goalsGo(\'/v2/goals\')">פירוט לפי סוכן</button>' : '') +
     '</div>';
   if (W) h += '<div class="gk-leg"><i></i>הקו על הפס = הקצב: כמה צריך להיות עד היום כדי לעמוד ביעד</div>';
   GOALS_DEFS.forEach(function(g){
+    if (gHide(g.k, HP)) return;
     var s = g.k === 'buyers' ? goalsBuyersSub(W ? W.counts : c) : g.s;
     var st = W ? gStatus(W.counts[g.k], W.targets[g.k], P.week) : (goalIsDone(c[g.k], gNum(t[g.k]) || 0) ? {k: 'ok', tx: 'הושג'} : {k: '', tx: ''});
     h += '<div class="gk-g' + (st.k === 'ok' ? ' done' : '') + (g.gold ? ' hl' : '') + '"><div class="h"><div class="gk-ic' + (g.green ? ' green' : g.gold ? ' gold' : '') + '">' + GOALS_IC[g.gold ? 'homeGold' : g.ic] + '</div>' +
@@ -1289,7 +1295,6 @@ function goalsCardHtml(j, opts){
     (m === 0 ? '<div class="gk-foot" style="margin-top:10px"><span class="gk-done">' + GOALS_IC.check + 'אין שיחות פתוחות</span></div>' :
       '<div style="height:10px"></div><button class="gBtn blue" onclick="goalsGo(\'/v2/calls\')">לשיחות</button>') +
     '</div>';
-  h += '<div class="gk-sec">בקרוב</div><div class="gk-plain"><div>2 נכסים בפייסבוק ובאינסטגרם<span>· יופעל בקרוב</span></div></div>';
   return h + '</div>';
 }
 /* פירוט לפי סוכן (מתאמת/מנהל) — השבוע (פס + קצב) והחודש במספר; מנהל: עריכת יעד אישי ויעד המשרד [GOALS3/4] */
@@ -1302,10 +1307,12 @@ function goalsAgentsHtml(j, canEdit){
     var c = a.counts || {}, W = a.week || {counts: c, targets: a.targets || {}}, M = a.month || null;
     var inact = a.active === false;
     var wd = gDoneP({counts: W.counts || {}, targets: W.targets || {}}), md = M ? gDoneP({counts: M.counts || {}, targets: M.targets || {}}) : null;
+    var AP = M ? {counts: M.counts || {}, targets: M.targets || {}} : {counts: W.counts || {}, targets: W.targets || {}}, AN = gKeys(AP).length;
     h += '<div class="gk-ag' + (inact ? ' off' : '') + '"><div class="an"><span>' + gEsc(a.name) + '</span>' +
       (inact ? '<small>לא נכנס/ה ב-10 ימים · לא נספר ביעד המשרד</small>' :
-        '<small>השבוע ' + wd + '/' + GOALS_KEYS.length + (md != null ? ' · החודש ' + md + '/' + GOALS_KEYS.length : '') + '</small>') + '</div>';
+        '<small>השבוע ' + wd + '/' + AN + (md != null ? ' · החודש ' + md + '/' + AN : '') + '</small>') + '</div>';
     GOALS_DEFS.forEach(function(g){
+      if (gHide(g.k, AP)) return;
       var cv = (W.counts || {})[g.k], tv = gNum((W.targets || {})[g.k]) || 0, ok = goalIsDone(cv, tv);
       var tick = (P.week > 0 && P.week < 1 && !ok) ? '<span class="tk" style="position:absolute;top:-2px;bottom:-2px;width:2px;background:#14192B;opacity:.5;inset-inline-start:' + Math.round(P.week * 100) + '%"></span>' : '';
       h += '<div class="ln' + (ok ? ' done' : '') + '"><span class="l">' + g.t + '</span><div class="gBar" style="position:relative;overflow:visible"><div style="width:' + gPct(cv, tv) + '%"></div>' + tick + '</div>' +
@@ -1323,12 +1330,13 @@ function goalsAgentsHtml(j, canEdit){
 function goalsMiniTitle(j){
   var v = (j && j.view) || 'agent', d = j ? goalsData(j) : null;
   if (d && d.week)
-    return (v === 'team' ? 'יעדי הצוות השבוע' : v === 'office' ? 'יעדי המשרד השבוע' : 'היעדים שלי השבוע') + ' · ' + gDoneP(d.week) + '/' + GOALS_KEYS.length;
-  return (v === 'team' ? 'יעדי הצוות להיום' : v === 'office' ? 'יעדי המשרד להיום' : 'היעדים שלי להיום') + ' · ' + (d ? goalsDone(d) : 0) + '/' + GOALS_KEYS.length;
+    return (v === 'team' ? 'יעדי הצוות השבוע' : v === 'office' ? 'יעדי המשרד השבוע' : 'היעדים שלי השבוע') + ' · ' + gDoneP(d.week) + '/' + gKeys(d.month || d.week).length;
+  return (v === 'team' ? 'יעדי הצוות להיום' : v === 'office' ? 'יעדי המשרד להיום' : 'היעדים שלי להיום') + ' · ' + (d ? goalsDone(d) : 0) + '/' + (d ? gKeys(d).length : GOALS_KEYS.length);
 }
 function goalsChipsHtml(j){
   var d = goalsData(j), p = d.week || {counts: d.counts, targets: d.targets}, h = '';
   GOALS_DEFS.forEach(function(g){
+    if (gHide(g.k, d.month || p)) return;
     var tv = gNum(p.targets[g.k]) || 0;
     h += '<span class="gChip' + (goalIsDone(p.counts[g.k], tv) ? ' ok' : '') + '">' + g.chip + ' ' + gShow(p.counts[g.k]) + '/' + gShow(p.targets[g.k]) + '</span>';
   });
@@ -1401,8 +1409,8 @@ V2_GOALS_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset
     <label>פגישות מנכס נולד<input id="t_meetings" type="number" inputmode="numeric" min="0" style="font-size:16px"></label>
     <label>פניות לנכס נולד<input id="t_nb_wa" type="number" inputmode="numeric" min="0" style="font-size:16px"></label>
     <label>קונים חדשים<input id="t_buyers" type="number" inputmode="numeric" min="0" style="font-size:16px"></label>
-    <label>הודעות ללקוחות עבר<input id="t_past_clients" type="number" inputmode="numeric" min="0" style="font-size:16px"></label>
-    <label>המלצות<input id="t_reviews" type="number" inputmode="numeric" min="0" style="font-size:16px"></label>
+    <label>רילס וסטורי<input id="t_videos" type="number" inputmode="numeric" min="0" style="font-size:16px"></label>
+    <label>קבוצות ומרקטפלייס (נכסים)<input id="t_groups" type="number" inputmode="numeric" min="0" style="font-size:16px"></label>
     <button class="gBtn blue" id="shSave" onclick="sheetSave()">שמירה</button>
     <button class="gBtn sec" id="shClear" onclick="sheetClear()" style="display:none">בטל יעד אישי</button>
     <button class="gBtn sec" onclick="sheetClose()">ביטול</button>
@@ -13320,7 +13328,7 @@ function statCard(n, label, col){
 }
 var TV_GOALS = [
   {k: 'listings', t: 'גיוס נכסים'}, {k: 'meetings', t: 'פגישות מנכס נולד'}, {k: 'nb_wa', t: 'פניות לנכס נולד'}, {k: 'buyers', t: 'קונים חדשים'},
-  {k: 'past_clients', t: 'הודעות ללקוחות עבר'}, {k: 'reviews', t: 'המלצות'}
+  {k: 'videos', t: 'רילס וסטורי'}, {k: 'groups', t: 'קבוצות ומרקטפלייס'}
 ];
 function gNumTv(v){ return (v == null || v === '' || isNaN(Number(v))) ? null : Number(v); }
 function goalsTvHtml(g){
@@ -15512,7 +15520,7 @@ function waKinds(){var wo=(D.wa_official||{})[P];if(!wo||!wo.kinds)return '';
  var ks=Object.keys(wo.kinds).sort(function(a,b){return wo.kinds[b]-wo.kinds[a];});
  if(!ks.length)return '';
  return '<div class="mut" style="margin-top:8px">לפי סוג · '+PL[P]+'</div><table>'+ks.map(function(k){return '<tr><td>'+esc(k)+'</td><td>'+n(wo.kinds[k])+'</td></tr>';}).join('')+'</table>';}
-var GP='today',GPL={today:'היום',yesterday:'אתמול',week:'השבוע',month:'החודש',prev_month:'חודש שעבר'},GKEYS=['listings','meetings','nb_wa','buyers','past_clients','reviews'];
+var GP='today',GPL={today:'היום',yesterday:'אתמול',week:'השבוע',month:'החודש',prev_month:'חודש שעבר'},GKEYS=['listings','meetings','nb_wa','buyers','videos','groups'];
 var GDAYS=['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת'];
 function gNum(v){return v==null?'—':(+v).toLocaleString('he-IL');}
 function gCell(c,t){if(c==null)return '—';if(!t)return '<span class="gc full">'+gNum(c)+'/—</span>';var p=Math.min(100,Math.round(c*100/t));
@@ -15523,7 +15531,7 @@ function gTrend(tr,G){if(!tr)return '';var s=0,k=0;GKEYS.forEach(function(g){if(
 function gRow(x,G,tot){var c=x.counts||{},t=x.targets||{},fu=c.followups,ina=!tot&&x.active===false,un=!tot&&!ina&&GP==='today'&&!x.seen_today;
  return '<tr'+(tot?' class="tot"':((un||ina)?' class="z"':''))+'><td>'+(tot?'כל המשרד':esc(x.name))+(ina?' <span class="mut">· לא נכנס/ה ב-10 ימים, בלי יעד</span>':(un?' <span class="mut">· לא נכנס/ה היום</span>':''))+gTrend(x.trend,G)+'</td>'+
   '<td>'+gCell(c.listings,t.listings)+'</td><td>'+gCell(c.meetings,t.meetings)+'</td><td>'+gCell(c.nb_wa,t.nb_wa)+'</td><td>'+gCell(c.buyers,t.buyers)+(c.buyers_sign?' <span class="mut">('+gNum(c.buyers_sign)+' מהחתמה)</span>':'')+'</td><td>'+gNum(c.bpage)+'</td>'+
-  '<td>'+gCell(c.past_clients,t.past_clients)+'</td><td>'+gCell(c.reviews,t.reviews)+'</td>'+
+  '<td>'+gCell(c.videos,t.videos)+'</td><td>'+(!tot&&!t.groups&&!c.groups?'<span class="mut">לא מחובר</span>':gCell(c.groups,t.groups))+'</td>'+
   '<td>'+(fu&&fu.due?gNum(fu.done)+'/'+gNum(fu.due):'—')+'</td><td>'+gNum(c.missed)+'</td>'+
   '<td><b>'+(x.goals_n?gNum(x.met)+'/'+gNum(x.goals_n):'—')+'</b></td></tr>';}
 function goalsCard(){var A=D.goals;if(!A)return '';var G=A[GP]||{rows:[],total:{}},rows=G.rows||[];
@@ -15532,9 +15540,9 @@ function goalsCard(){var A=D.goals;if(!A)return '';var G=A[GP]||{rows:[],total:{
    :(GP==='today'?(seen===1?'סוכן אחד נכנס היום':gNum(seen)+' סוכנים נכנסו היום'):G.day.split('-').reverse().join('/'));
  return '<div class="card"><div class="gh"><h2>יעדי היום · '+GPL[GP]+' <span class="mut" style="font-size:13px;font-weight:400">'+esc(meta)+'</span></h2>'+
   '<div class="seg gseg" id="gseg">'+['today','yesterday','week','month','prev_month'].map(function(k){return '<button data-g="'+k+'" class="'+(k===GP?'on':'')+'">'+GPL[k]+'</button>';}).join('')+'</div></div>'+
-  '<div class="tw"><table class="ag"><tr><th>סוכן</th><th>גיוס נכסים · '+(GP==='prev_month'?'חודש שעבר':GP==='month'?'החודש':'השבוע')+'</th><th>פגישות נכס נולד</th><th>פניות נכס נולד</th><th>קונים חדשים</th><th>דף קונה</th><th>לקוחות עבר</th><th>המלצות</th><th>פולו-אפ</th><th>שיחות פתוחות</th><th>עמידה</th></tr>'+
+  '<div class="tw"><table class="ag"><tr><th>סוכן</th><th>גיוס נכסים · '+(GP==='prev_month'?'חודש שעבר':GP==='month'?'החודש':'השבוע')+'</th><th>פגישות נכס נולד</th><th>פניות נכס נולד</th><th>קונים חדשים</th><th>דף קונה</th><th>רילס וסטורי</th><th>קבוצות ומרקטפלייס</th><th>פולו-אפ</th><th>שיחות פתוחות</th><th>עמידה</th></tr>'+
   gRow(G.total||{},G,true)+(rows.map(function(x){return gRow(x,G,false);}).join('')||'<tr><td class="mut" colspan="11">אין סוכנים להצגה</td></tr>')+'</table></div>'+
-  '<div class="mut">עמידה = כמה משישת היעדים הושלמו במלואם. גיוס נכסים = הסכמי בלעדיות שנחתמו מתחילת השבוע, מול יעד שבועי. יעד המשרד = היעד החודשי שנקבע, לתקופה, ומתחלק בין הסוכנים הפעילים — לפחות 10 דקות באפי ב-10 הימים האחרונים, בלי מנהלים ומתאמות'+(G.total&&G.total.agents!=null?' ('+gNum(G.total.agents)+')':'')+'; היעד של כל סוכן מעוגל למעלה. מי שלא פעיל מוצג רק אם נספר לו משהו, בלי יעד. הקונים כוללים את מי שנכנס אוטומטית מהחתמה. המגמה = סכום היעדים מול אותה תקופה לפני שבוע. "—" = הנתון לא זמין כרגע. שיחות פתוחות = מצב נוכחי.</div></div>';}
+  '<div class="mut">עמידה = כמה מהיעדים הושלמו במלואם. רילס וסטורי = כל רילס / סטורי שעלה לעמוד המשרד, לסוכן של הנכס. קבוצות ומרקטפלייס = נכסים שהבוט הפיץ (נכס אחד פעם אחת בתקופה), ורק לסוכנים שמחוברים לבוט. גיוס נכסים = הסכמי בלעדיות שנחתמו מתחילת השבוע, מול יעד שבועי. יעד המשרד = היעד החודשי שנקבע, לתקופה, ומתחלק בין הסוכנים הפעילים — לפחות 10 דקות באפי ב-10 הימים האחרונים, בלי מנהלים ומתאמות'+(G.total&&G.total.agents!=null?' ('+gNum(G.total.agents)+')':'')+'; היעד של כל סוכן מעוגל למעלה. מי שלא פעיל מוצג רק אם נספר לו משהו, בלי יעד. הקונים כוללים את מי שנכנס אוטומטית מהחתמה. המגמה = סכום היעדים מול אותה תקופה לפני שבוע. "—" = הנתון לא זמין כרגע. שיחות פתוחות = מצב נוכחי.</div></div>';}
 function siteCt(){var c=D.site_contacts;if(!c||!c.periods)return '';var P4=['day','week','month','year'],L={day:'היום',week:'השבוע',month:'החודש',year:'השנה'};
  function row(lb,k){return '<tr><td>'+lb+'</td>'+P4.map(function(p){return '<td>'+n((c.periods[p]||{})[k]||0)+'</td>';}).join('')+'</tr>';}
  var t='<h2 style="margin-top:14px">פניות מהאתר</h2><table class="vt"><tr><th></th>'+P4.map(function(p){return '<th>'+L[p]+'</th>';}).join('')+'</tr>'+
@@ -15987,6 +15995,48 @@ def crm_agent_table(calls, sigs, buyers, act, usage_by, bounds, h):
                     r["min"] += int(u.get("min") or 0)
     score = lambda r: r["answered"] + r["sigs"] * 5 + r["buyers"] * 3 + r["bpage"] * 2 + r["nb"] + r["min"] / 30.0
     return {p: sorted(d.values(), key=lambda r: (-score(r), r["name"])) for p, d in per.items()}
+
+
+def mkt_attribution(G, posts, videos):
+    """[06/12] השיוך לסוכנים של מסך השיווק — משותף למסך וליעדים ('רילס וסטורי', 'קבוצות ומרקטפלייס').
+    → (amap, agent_of_url, aidx, ok): amap = מספר מודעה → הסוכן של הנכס; agent_of_url = הסוכן של פוסט בקבוצה לפי
+    הפוסט המקורי בדף העסקי; aidx = רחוב+עיר → סוכן. ok=False כשנכסי המשרד לא נקראו."""
+    import fb_posts as _fp
+    amap, office, ok = {}, [], True
+    try:
+        import social_publish as _sp
+        office = list(_sp.soc_office_rows(G) or [])
+        for r in office:
+            k = _sp._key(r.get("מספר מודעה"))
+            if k and k not in amap:
+                amap[k] = " ".join(str(r.get("סוכן 1") or r.get("סוכן") or "").split())
+    except Exception:
+        ok = False
+    byurl, byid = {}, {}
+    for rec in list(posts or []) + list(videos or []):
+        ag = amap.get(str(rec.get("property_key") or ""), "")
+        if not ag:
+            continue
+        u = _fp.clean_url(rec.get("fb_permalink"))
+        if u:
+            byurl[u] = ag
+        for idf in ("fb_post_id", "fb_reel_id", "fb_video_id"):
+            v = str(rec.get(idf) or "").split("_")[-1].strip()
+            if len(v) >= 8:
+                byid[v] = ag
+
+    def agent_of_url(u):
+        if u in byurl:
+            return byurl[u]
+        for v, ag in byid.items():
+            if v in u:
+                return ag
+        return ""
+    try:
+        aidx = _fp.address_index(office)
+    except Exception:
+        aidx = {}
+    return amap, agent_of_url, aidx, ok
 
 
 def crm_roster(G):
@@ -23040,15 +23090,9 @@ def register(app, G):
             import social_sold as _ss
             return _ss._db().all()
         solds = _get("SOLD", _solds)
-        amap = {}
-        try:
-            import social_publish as _sp
-            for r in _sp.soc_office_rows(G):
-                k = _sp._key(r.get("מספר מודעה"))
-                if k and k not in amap:
-                    amap[k] = " ".join(str(r.get("סוכן 1") or r.get("סוכן") or "").split())
-        except Exception as e:
-            if log: log.warning(f"crm marketing: office rows: {e}")
+        amap, _agent_of_url, aidx, _ok = mkt_attribution(G, posts, videos)
+        if not _ok:
+            if log: log.warning("crm marketing: office rows failed")
             miss.append("שיוך לסוכנים")
         def _canon(n):
             try:
@@ -23065,29 +23109,6 @@ def register(app, G):
         try:
             import fb_posts as _fp
             fbrows = _get("קבוצות פייסבוק", lambda: sb.fb_posts_recent(40))
-            byurl, byid = {}, {}
-            for rec in list(posts) + list(videos):
-                ag = amap.get(str(rec.get("property_key") or ""), "")
-                if not ag:
-                    continue
-                u = _fp.clean_url(rec.get("fb_permalink"))
-                if u:
-                    byurl[u] = ag
-                for idf in ("fb_post_id", "fb_reel_id", "fb_video_id"):
-                    v = str(rec.get(idf) or "").split("_")[-1].strip()
-                    if len(v) >= 8:
-                        byid[v] = ag
-            def _agent_of_url(u):
-                if u in byurl:
-                    return byurl[u]
-                for v, ag in byid.items():
-                    if v in u:
-                        return ag
-                return ""
-            try:
-                aidx = _fp.address_index(_sp.soc_office_rows(G))
-            except Exception:
-                aidx = {}
             fb = _fp.count(fbrows, start, end, _agent_of_url, aidx, only=agent or None, canon=_canon)
             byname = {_canon(a["name"]): a for a in out["agents"]}
             for name, k in fb["agents"].items():

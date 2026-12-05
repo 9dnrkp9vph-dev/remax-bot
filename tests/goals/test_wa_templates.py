@@ -11,11 +11,11 @@ def ck(c, m=""):
 
 K = g.GOAL_KEYS
 row = {"name": "אור צוקרמן", "from": "2026-10-18", "to": "2026-10-24", "met": 2, "goals_n": 6,
-       "counts": {"listings": 0, "meetings": 0, "nb_wa": 1, "buyers": 14, "buyers_sign": 3, "past_clients": 0, "reviews": None},
-       "targets": {"listings": 2, "meetings": 11, "nb_wa": 55, "buyers": 16.5, "past_clients": 27.5, "reviews": 11},
-       "daily": {"listings": 2, "meetings": 2, "nb_wa": 10, "buyers": 3, "past_clients": 5, "reviews": 2},
+       "counts": {"listings": 0, "meetings": 0, "nb_wa": 1, "buyers": 14, "buyers_sign": 3, "videos": None, "groups": 2},
+       "targets": {"listings": 2, "meetings": 11, "nb_wa": 55, "buyers": 16.5, "videos": 6, "groups": 6},
+       "daily": {"listings": 2, "meetings": 2, "nb_wa": 10, "buyers": 3, "videos": 1, "groups": 1},
        "rec": {"listings": ("keep", 2), "meetings": ("down", 1), "nb_wa": ("down", 7), "buyers": ("keep", 3),
-               "past_clients": ("down", 3), "reviews": ("keep", 2)}}
+               "videos": ("keep", 6), "groups": ("keep", 6)}}
 
 # ── תאריכים בלי '/' (בעברית '18/10–24/10' מתהפך) ───────────────────────────
 ck(g.span_he("2026-10-18", "2026-10-24") == "18–24 באוקטובר", g.span_he("2026-10-18", "2026-10-24"))
@@ -33,7 +33,7 @@ ck(len(p) == 10, p)
 ck(p[0] == "אור" and p[1] == "שבוע 18–24 באוקטובר", p[:2])
 ck(p[2] == "0 מתוך 2", p[2])
 ck(p[5] == "14 מתוך 16.5 (3 מהחתמה)", p[5])
-ck(p[7] == "אין נתון", p[7])
+ck(p[6] == "אין נתון" and p[7] == "2 מתוך 6", p[6:8])
 ck("2 מתוך 6" in p[8], p[8])
 ck(p[9] == LINK, p[9])
 ck(all("\n" not in x and "\t" not in x and x.strip() for x in p), "Meta: no newlines / empty")
@@ -44,9 +44,15 @@ ck(g.weekly_params(row_ok, LINK)[5] == "20 מתוך 16.5 (3 מהחתמה) — ה
 msg = g.weekly_message(row, "RE/MAX Family", LINK)
 ck("בRE/MAX" not in msg and "18–24 באוקטובר" in msg, msg.split("\n")[0])
 ck("\n\nגיוס נכסים: 0 מתוך 2\n" in msg, msg)
+ck("רילס וסטורי: אין נתון" in msg and "קבוצות ומרקטפלייס: 2 מתוך 6" in msg, msg)
+ck("לקוחות עבר" not in msg and "המלצות" not in msg, msg)
+# [06/12] סוכן שלא מחובר לבוט: בלי שורת 'קבוצות ומרקטפלייס' בטקסט; בתבנית — 'לא פעיל אצלך'
+row_off = dict(row, counts=dict(row["counts"], groups=0), targets=dict(row["targets"], groups=0))
+ck(g.weekly_params(row_off, LINK)[7] == g.GOAL_OFF, g.weekly_params(row_off, LINK)[7])
+ck("קבוצות ומרקטפלייס" not in g.weekly_message(row_off, "", LINK), g.weekly_message(row_off, "", LINK))
 
 # ── חודשי ────────────────────────────────────────────────────────────────────
-mrow = dict(row, prev={"listings": 1, "meetings": 3, "nb_wa": 0, "buyers": 10, "past_clients": 0, "reviews": 1},
+mrow = dict(row, prev={"listings": 1, "meetings": 3, "nb_wa": 0, "buyers": 10, "videos": 0, "groups": 1},
             prev_met=1, from_="2026-10-01")
 mp = g.monthly_params(mrow, "אוקטובר 2026", LINK)
 ck(len(mp) == 10 and mp[1] == "חודש אוקטובר 2026", mp)

@@ -221,3 +221,40 @@ def count(rows, start, end, agent_of_url=None, addr_idx=None, only=None, canon=N
     listings.sort(key=lambda x: -x["last"])
     accounts = sorted(accs.values(), key=lambda x: -(x["groups"] + x["marketplace"]))
     return {"totals": tot, "accounts": accounts, "listings": listings, "agents": agents}
+
+
+def listing_credits(rows, agent_of_url=None, addr_idx=None):
+    """[06/12 אייל — יעד 'קבוצות ומרקטפלייס'] → [{'key', 'agent', 'ts'}] — שורה לכל פרסום שנספר (live/pending),
+    עם הסוכן של הנכס, באותו סדר הכרעה כמו count(): השם שהבוט שלח, הפוסט המקורי בדף, ואז רחוב+עיר.
+    key = הנכס (קישור המודעה או ההערה) — היעד סופר נכס אחד פעם אחת בתקופה, גם אם פורסם ב-15 קבוצות."""
+    lst = {}
+    for r in rows or []:
+        if not isinstance(r, dict) or r.get("status") not in COUNTED:
+            continue
+        ts = r.get("ts")
+        try:
+            ts = float(ts)
+        except (TypeError, ValueError):
+            ts = _ts(ts)
+        if ts is None:
+            continue
+        note = _s(r.get("note"))
+        if note.lower().startswith("backfill:"):
+            note = _s(note[9:])
+        lk = r.get("listing_url") or ("note:" + note)
+        L = lst.setdefault(lk, {"note": note, "url": r.get("listing_url") or "", "ts": [], "ag": ""})
+        L["ts"].append(ts)
+        if _s(r.get("agent")):
+            L["ag"] = _s(r.get("agent"))
+    out = []
+    for lk, L in lst.items():
+        ag = L["ag"]
+        if not ag and L["url"] and agent_of_url:
+            try:
+                ag = _s(agent_of_url(L["url"]))
+            except Exception:
+                ag = ""
+        if not ag:
+            ag = agent_from_note(L["note"], addr_idx)
+        out.extend({"key": lk, "agent": ag, "ts": t} for t in L["ts"])
+    return out

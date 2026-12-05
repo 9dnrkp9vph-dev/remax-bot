@@ -16,12 +16,15 @@ try:
 except Exception:  # pragma: no cover
     _IL = _dt.timezone(_dt.timedelta(hours=2))
 
-DEFAULTS = {"listings": 2, "meetings": 2, "nb_wa": 10, "buyers": 3, "past_clients": 5, "reviews": 2}
+DEFAULTS = {"listings": 2, "meetings": 2, "nb_wa": 10, "buyers": 3, "videos": 1, "groups": 1}
+# [06/12 אייל] 'הודעות ללקוחות עבר' ו'המלצות' ירדו מהיעדים; במקומם 'רילס וסטורי' (כל רילס / סטורי שעלה לעמוד
+# המשרד, לסוכן של הנכס) ו'קבוצות ומרקטפלייס' (נכס שהבוט הפיץ — פעם אחת בתקופה, ורק לסוכנים המחוברים לבוט).
+GROUPS_CONNECTED_DAYS = 60              # מחובר לבוט = נזקף לו פרסום בקבוצות / מרקטפלייס ב-60 הימים האחרונים
 WEEKLY_GOALS = ("listings",)            # [GOALS2 29/10, אייל] גיוס נכסים — יעד שבועי (2 בשבוע), לא יומי
 ACT_NB_WA = "📲 וואטסאפ — נכס נולד"      # [GOALS2 29/10] פניות לנכס נולד (אייל: כמות הוואטסאפים שנשלחו)
 ACTIVE_DAYS = 10                        # יעד המשרד = הסוכנים שנכנסו לאפי ב-10 הימים האחרונים (אייל 29/10)
 # [GOALS3 29/10, אייל] יעד המשרד לחודש — מתחלק בין הסוכנים הפעילים; היעד של כל סוכן מעוגל למעלה
-OFFICE_MONTH = {"listings": 80, "meetings": 160, "nb_wa": 1000, "buyers": 120, "past_clients": 300, "reviews": 300}
+OFFICE_MONTH = {"listings": 80, "meetings": 160, "nb_wa": 1000, "buyers": 120, "videos": 100, "groups": 100}
 ACTIVE_MIN_MINUTES = 10                 # [GOALS3] פעיל = לפחות 10 דק' באפי ב-ACTIVE_DAYS הימים האחרונים
 STAFF_ROLES = ("manager", "developer", "coordinator", "secretary", "accountant")   # לא סוכנים — בלי יעד ולא בחלוקה
 _MAX_MONTH = 100000
@@ -29,7 +32,7 @@ ACT_REMIND = "תזכורת ללקוח עבר"
 ACT_REVIEW_MANUAL = "בקשת ביקורת — ידני"
 ACT_BPAGE = "דף קונה — שליחה"
 _MAX_TARGET = 50
-_SUM_KEYS = ("listings", "meetings", "nb_wa", "buyers", "buyers_sign", "bpage", "past_clients", "reviews", "missed")
+_SUM_KEYS = ("listings", "meetings", "nb_wa", "buyers", "buyers_sign", "bpage", "videos", "groups", "missed")
 SRC_TTL = 60
 
 
@@ -173,9 +176,10 @@ def _unit(k, workdays, dim):
     return dim / 7.0 if k in WEEKLY_GOALS else float(workdays)
 
 
-def office_plan(cfg, agents, canon, day):
+def office_plan(cfg, agents, canon, day, limit=None):
     """חלוקת יעד המשרד לחודש של day בין `agents`. סוכן עם יעד אישי (agents_month) — היעד שלו; היתרה מתחלקת
-    שווה בין השאר (לא פחות מ-0). rates = קצב לכל סוכן: ליום עבודה (גיוס נכסים — לשבוע), לפני עיגול."""
+    שווה בין השאר (לא פחות מ-0). rates = קצב לכל סוכן: ליום עבודה (גיוס נכסים — לשבוע), לפני עיגול.
+    [06/12] limit = {יעד: קבוצת canon} — היעד מתחלק רק בין מי שבקבוצה (או עם יעד אישי); לשאר 0."""
     first, last = month_of(day)
     wd = float(month_scale(first, last)) or 1.0
     dim = (last - first).days + 1
@@ -188,19 +192,26 @@ def office_plan(cfg, agents, canon, day):
             names.append(c)
     rates = {c: {} for c in names}
     default = {}
+    lim = {k: set(v) for k, v in (limit or {}).items() if k in OFFICE_MONTH and v is not None}
     for k in OFFICE_MONTH:
         u = _unit(k, wd, dim)
-        fixed = [c for c in names if k in ov.get(c, {})]
-        rest = [c for c in names if k not in ov.get(c, {})]
+        elig = [c for c in names if k not in lim or c in lim[k] or k in ov.get(c, {})]
+        fixed = [c for c in elig if k in ov.get(c, {})]
+        rest = [c for c in elig if k not in ov.get(c, {})]
         left = max(0.0, om[k] - sum(ov[c][k] for c in fixed))
-        r = (left / len(rest) / u) if rest else (om[k] / max(1, len(names)) / u)
+        if rest:
+            r = left / len(rest) / u
+        else:
+            r = 0.0 if k in lim else om[k] / max(1, len(names)) / u
         default[k] = r
+        for c in names:
+            rates[c][k] = 0.0
         for c in fixed:
             rates[c][k] = ov[c][k] / u
         for c in rest:
             rates[c][k] = r
     return {"office": om, "n": len(names), "workdays": wd, "dim": dim, "rates": rates, "default": default,
-            "overrides": ov, "month": first.strftime("%Y-%m")}
+            "overrides": ov, "month": first.strftime("%Y-%m"), "limit": {k: sorted(v) for k, v in lim.items()}}
 
 
 def rates_for(plan, agent, canon):
@@ -210,6 +221,9 @@ def rates_for(plan, agent, canon):
     if r is not None:
         return dict(r)
     out = dict(plan["default"])
+    for k, allowed in (plan.get("limit") or {}).items():
+        if c not in allowed:
+            out[k] = 0.0                    # [06/12] לא מחובר לבוט — בלי יעד 'קבוצות ומרקטפלייס'
     for k, v in (plan["overrides"].get(c) or {}).items():
         out[k] = v / _unit(k, plan["workdays"], plan["dim"])
     return out
@@ -261,11 +275,18 @@ def plan_agents(src, canon):
     return [n for n in names if (active is None or canon(n) in active) and canon(n) not in staff]
 
 
+def connected_set(src, canon):
+    """[06/12] מי מחובר לבוט הקבוצות (src['connected']). מקור שנכשל / חסר → אף אחד (היעד מוסתר לסוכנים)."""
+    v = src.get("connected")
+    return set() if _bad(v) else {canon(n) for n in (v or []) if n}
+
+
 def src_plan(src, canon, day):
     """החלוקה — פעם אחת לכל src (נשמרת ב-src['plan'], כך שתצוגת סוכן/צוות משתמשת בחלוקה של כל המשרד)."""
     p = src.get("plan")
     if not isinstance(p, dict):
-        p = office_plan(_cfg_of(src), plan_agents(src, canon), canon, day)
+        p = office_plan(_cfg_of(src), plan_agents(src, canon), canon, day,
+                        limit={"groups": connected_set(src, canon)})
         src["plan"] = p
     return p
 
@@ -314,6 +335,14 @@ def count_listings(agent, bounds, sigs, canon):
     return len(seen)
 
 
+def count_groups(agent, bounds, fbposts, canon):
+    """[06/12] 'קבוצות ומרקטפלייס' = נכסים שונים שהבוט הפיץ בתקופה (נכס ב-15 קבוצות = 1). None = המקור לא זמין."""
+    if _bad(fbposts):
+        return None
+    return len({p.get("key") for p in (fbposts or [])
+                if _same(p.get("agent"), agent, canon) and _in(parse_ts(p.get("ts")), bounds)})
+
+
 def week_bounds(day):
     """מתחילת השבוע (ראשון) עד סוף `day` — ליעד השבועי."""
     s = day - _dt.timedelta(days=(day.weekday() + 1) % 7)
@@ -322,10 +351,10 @@ def week_bounds(day):
 
 def count_agent(agent, bounds, src, canon):
     nb = src.get("nb"); buyers = src.get("buyers"); bpages = src.get("bpages")
-    activity = src.get("activity"); reviews = src.get("reviews"); missed = src.get("missed")
+    activity = src.get("activity"); missed = src.get("missed")
     today = _dt.datetime.fromtimestamp(bounds[0], _IL).date()
     out = {"listings": None, "meetings": None, "nb_wa": None, "buyers": None, "buyers_sign": None, "bpage": None,
-           "past_clients": None, "reviews": None, "followups": None, "missed": None}
+           "videos": None, "groups": None, "followups": None, "missed": None}
 
     if not _bad(nb):
         mt = 0; fdue = 0; fdone = 0
@@ -363,28 +392,23 @@ def count_agent(agent, bounds, src, canon):
             out["bpage"] = len(sent)
 
     if not _bad(activity):
-        phones, nbw = set(), set()
+        nbw = set()
         for a in activity or []:
             act = str(a.get("action") or "")
             if not _same(a.get("name"), agent, canon):
                 continue
-            if act == ACT_REMIND:
-                phones.add(str(a.get("detail") or "").strip())
-            elif act.startswith(ACT_NB_WA):
+            if act.startswith(ACT_NB_WA):
                 ts = parse_ts(a.get("ts"))
                 if _in(ts, bounds):             # אותה מודעה פעמיים באותו יום = פנייה אחת
                     d = _dt.datetime.fromtimestamp(ts, _IL).date().isoformat()
                     nbw.add((d, str(a.get("detail") or "").strip()))
-        out["past_clients"] = len(phones)
         out["nb_wa"] = len(nbw)
 
-    if not _bad(reviews):
-        n = 0
-        for r in reviews or []:
-            ag = r.get("agents") or []
-            if ag and _same(ag[0], agent, canon) and _in(parse_ts(r.get("at")), bounds):
-                n += 1
-        out["reviews"] = n
+    videos = src.get("videos")
+    if not _bad(videos):
+        out["videos"] = sum(1 for v in (videos or [])
+                            if _same(v.get("agent"), agent, canon) and _in(parse_ts(v.get("ts")), bounds))
+    out["groups"] = count_groups(agent, bounds, src.get("fbposts"), canon)
 
     if not _bad(missed):
         out["missed"] = sum(1 for m in (missed or []) if _same(m.get("agent"), agent, canon))
@@ -574,7 +598,7 @@ def _num(v):
 
 def _sum_counts(parts):
     out = {}
-    for k in ("meetings", "nb_wa", "buyers", "buyers_sign", "bpage", "past_clients", "reviews"):
+    for k in ("meetings", "nb_wa", "buyers", "buyers_sign", "bpage", "videos"):
         vals = [p.get(k) for p in parts]
         out[k] = None if (not vals or any(v is None for v in vals)) else sum(vals)
     fu = [p.get("followups") for p in parts]
@@ -584,7 +608,7 @@ def _sum_counts(parts):
 
 
 def count_days(agent, days, src, canon):
-    """ספירה לכמה ימים — כל יום לחוד (פולו-אפ ולקוחות עבר הם לפי יום) ומסכמים. יומן הפעולות מסונן לכל יום;
+    """ספירה לכמה ימים — כל יום לחוד (פולו-אפ הוא לפי יום) ומסכמים. יומן הפעולות מסונן לכל יום;
     'שיחות פתוחות' הוא מצב נוכחי — נספר פעם אחת, לא לכל יום."""
     act = src.get("activity")
     parts = []
@@ -595,6 +619,9 @@ def count_days(agent, days, src, canon):
     out = _sum_counts(parts)
     # יעד שבועי (גיוס נכסים): מתחילת השבוע של היום האחרון בתקופה — לא סכום של ימים
     out["listings"] = parts[-1].get("listings") if parts else None
+    # [06/12] קבוצות ומרקטפלייס — נכס אחד פעם אחת בכל התקופה (לא סכום של ימים)
+    out["groups"] = count_groups(agent, (day_bounds(days[0])[0], day_bounds(days[-1])[1]),
+                                 src.get("fbposts"), canon) if days else None
     missed = src.get("missed")
     out["missed"] = None if _bad(missed) else sum(1 for m in (missed or []) if _same(m.get("agent"), agent, canon))
     return out
@@ -603,12 +630,22 @@ def count_days(agent, days, src, canon):
 def _met(counts, targets):
     """כמה מהיעדים הושלמו במלואם, ומתוך כמה."""
     met = 0
-    for k in GOAL_KEYS:
+    keys = goal_keys_for(counts, targets)
+    for k in keys:
         t = (targets or {}).get(k) or 0
         c = counts.get(k)
         if c is not None and c >= t:        # כמו goalIsDone באפליקציה: יעד 0 (שבת) = הושלם
             met += 1
-    return met, len(GOAL_KEYS)
+    return met, len(keys)
+
+
+def goal_hidden(k, counts, targets):
+    """[06/12] 'קבוצות ומרקטפלייס' לא מוצג למי שאין לו יעד בו ולא נספר לו כלום — סוכן שלא מחובר לבוט."""
+    return k == "groups" and not ((targets or {}).get(k) or 0) and not ((counts or {}).get(k) or 0)
+
+
+def goal_keys_for(counts, targets):
+    return [k for k in GOAL_KEYS if not goal_hidden(k, counts, targets)]
 
 
 def _trend(cur, prev):
@@ -673,7 +710,7 @@ def build_periods(src, today, canon):
 
 # ── [GOALS-WEEKLY 29/10] סיכום יעדים שבועי לכל סוכן בוואטסאפ הרשמי (אייל) ─────────────────────────
 GOAL_LABELS = {"listings": "גיוס נכסים", "meetings": "פגישות מנכס נולד", "nb_wa": "פניות לנכס נולד",
-               "buyers": "קונים חדשים", "past_clients": "הודעות ללקוחות עבר", "reviews": "המלצות"}
+               "buyers": "קונים חדשים", "videos": "רילס וסטורי", "groups": "קבוצות ומרקטפלייס"}
 WEEKLY_HOUR = 10                 # אייל 29/10: ביום ראשון ב-10:00
 WEEKLY_SEEN_DAYS = 10            # רק מי שנכנס לאפי ב-10 הימים שלפני ההודעה
 WEEKLY_RETRY_SEC = 900           # כשל → ניסיון חוזר כל 15 דק'
@@ -814,11 +851,17 @@ def _mood(met, n, unit):
     return f"{unit} חדש מתחיל עכשיו — זה הזמן לצאת לדרך. בהצלחה!"
 
 
+GOAL_OFF = "לא פעיל אצלך"     # [06/12] יעד שלא שייך לסוכן (קבוצות ומרקטפלייס בלי חיבור לבוט)
+# [06/12] התבנית הישנה כותבת בגוף ההודעה 'הודעות ללקוחות עבר' / 'המלצות' — לא שולחים בה (שורה קצרה במקומה)
+GOALS_TPL_OLD = ("goals_summary",)
+
+
 def summary_params(row, period, mood, link):
     """[GOALS4 29/10] 10 הפרמטרים לתבנית הוואטסאפ (WA_GOALS_TPL) — שורה לכל יעד, בסדר GOAL_KEYS.
     בלי ירידות שורה ובלי פרמטר ריק (כללי Meta)."""
     first = (str(row.get("name") or "").split() or ["שלום"])[0]
-    vals = [_goal_val(row, k, prev=("prev" in row)) for k in GOAL_KEYS]
+    vals = [GOAL_OFF if goal_hidden(k, row.get("counts"), row.get("targets")) else _goal_val(row, k, prev=("prev" in row))
+            for k in GOAL_KEYS]
     out = [first, period] + vals + [mood, link]
     return [(" ".join(str(x).split()) or "-")[:300] for x in out]
 
@@ -826,7 +869,7 @@ def summary_params(row, period, mood, link):
 def summary_text(p):
     """אותה הודעה כטקסט חופשי (בחלון 24 השעות / בלי תבנית) — שורה לכל יעד."""
     lines = [f"שלום {p[0]}, סיכום היעדים שלך ל{p[1]}:", ""]
-    lines += [f"{GOAL_LABELS[k]}: {p[2 + i]}" for i, k in enumerate(GOAL_KEYS)]
+    lines += [f"{GOAL_LABELS[k]}: {p[2 + i]}" for i, k in enumerate(GOAL_KEYS) if p[2 + i] != GOAL_OFF]
     lines += ["", p[8], f"למסך היעדים שלך באפי: {p[9]}", "בהצלחה!"]
     return "\n".join(lines)
 
@@ -858,6 +901,8 @@ def goals_send(G, to, params):
     שורה אחת קצרה דרך family_update. החזרה: נשלח או לא."""
     import os as _o
     tpl = (_o.environ.get("WA_GOALS_TPL") or "").strip()
+    if tpl in GOALS_TPL_OLD:
+        tpl = ""
     try:
         open_win = bool(G["_wa_window_open"](to)) if "_wa_window_open" in G else False
     except Exception:
@@ -1095,9 +1140,69 @@ def g_sigs(G, since_day):
     return out
 
 
-def g_reviews(G):
-    import site_api as _sa
-    return _sa.reviews_active(_sa.review_rows(G.get("_sbdb")))
+_MKT_BOX = {"t": 0.0, "v": None}
+_MKT_LOCK = _threading.Lock()
+MKT_TTL = 300
+MKT_DAYS = 70                            # החודש הקודם כולו (סיכום חודשי) + 60 הימים של 'מחובר לבוט'
+
+
+def mkt_build(posts, videos, fbrows, amap, agent_of_url, aidx, now):
+    """[06/12] מהנתונים של מסך השיווק → המקורות של היעדים: videos [{agent, ts}], fbposts [{key, agent, ts}],
+    connected = מי שנזקף לו פרסום בקבוצות / מרקטפלייס ב-GROUPS_CONNECTED_DAYS הימים האחרונים."""
+    import marketing_stats as _mk
+    import fb_posts as _fp
+    vids = [v for v in _mk.video_credits(videos, amap.get) if v.get("agent")]
+    fbp = [p for p in _fp.listing_credits(fbrows, agent_of_url, aidx) if p.get("agent")]
+    t0 = now - GROUPS_CONNECTED_DAYS * 86400
+    conn, seen = [], set()
+    for p in fbp:
+        if (parse_ts(p.get("ts")) or 0) >= t0 and p["agent"] not in seen:
+            seen.add(p["agent"])
+            conn.append(p["agent"])
+    return {"videos": vids, "fbposts": fbp, "connected": conn}
+
+
+def g_marketing(G, now=None):
+    """המקורות של 'רילס וסטורי' ו'קבוצות ומרקטפלייס' — אותו שיוך לסוכנים כמו מסך השיווק ב-CRM. מטמון 5 דק'."""
+    bx = _MKT_BOX
+    if bx["v"] is not None and (_clock() - bx["t"]) < MKT_TTL:
+        return bx["v"]
+    with _MKT_LOCK:
+        if bx["v"] is not None and (_clock() - bx["t"]) < MKT_TTL:
+            return bx["v"]
+        import effie_v2 as _ev
+        sb = G.get("_sbdb")
+        if sb is None or not sb.enabled():
+            raise RuntimeError("supabase off")
+        videos = list(sb.video_recent(MKT_DAYS) or [])
+        try:
+            fbrows, fb_err = list(sb.fb_posts_recent(MKT_DAYS) or []), None
+        except Exception as e:           # טבלת הקבוצות לא זמינה — רילס וסטורי עדיין נספרים
+            fbrows, fb_err = [], e
+        try:
+            posts = list(sb.social_recent(MKT_DAYS) or [])
+        except Exception:
+            posts = []                       # רק לשיוך פוסט בקבוצה לפוסט המקורי בדף
+        amap, agent_of_url, aidx, ok = _ev.mkt_attribution(G, posts, videos)
+        if not ok:
+            raise RuntimeError("office rows failed")
+        canon_disp = lambda n: g_display(G, n)
+        v = mkt_build(posts, videos, fbrows, amap, agent_of_url, aidx, now or _clock())
+        for item in v["videos"] + v["fbposts"]:
+            item["agent"] = canon_disp(item["agent"])
+        v["connected"] = [canon_disp(n) for n in v["connected"]]
+        if fb_err is not None:
+            v["fbposts"] = v["connected"] = fb_err
+        bx.update(t=_clock(), v=v)
+        return v
+
+
+def mkt_src(mk):
+    """{'videos', 'fbposts', 'connected'} למקורות; מקור שנכשל → החריגה בשלושתם (היעדים '—', 'קבוצות' מוסתר)."""
+    if _bad(mk):
+        return {"videos": mk, "fbposts": mk, "connected": mk}
+    return {k: (mk.get(k) if _bad(mk.get(k)) and mk.get(k) is not None else (mk.get(k) or []))
+            for k in ("videos", "fbposts", "connected")}
 
 
 def g_seen(G, day):
@@ -1175,7 +1280,7 @@ def dashboard_goals(G, now):
     def activity():
         sb = G.get("_sbdb")
         if sb is not None and sb.enabled():
-            return sb.fetch_activity_actions(t0, (ACT_REMIND, ACT_NB_WA)) or []
+            return sb.fetch_activity_actions(t0, (ACT_NB_WA,)) or []
         return G["_activity_fetch"](t0, today=False)
 
     cfg = g_safe(G, G["_load_config"])
@@ -1184,13 +1289,13 @@ def dashboard_goals(G, now):
            "buyers": g_safe(G, G["_fetch_manual_buyers"]),
            "bpages": g_safe(G, lambda: G["_sbdb"].bpage_all()),
            "activity": g_safe(G, activity),
-           "reviews": g_safe(G, lambda: g_reviews(G)),
            "missed": g_safe(G, lambda: g_missed(G, now)),
            "seen": g_safe(G, lambda: g_seen(G, day)),
            "active": g_safe(G, lambda: g_active(G, day)),
            "staff": g_safe(G, lambda: g_staff(G)),
            "sigs": g_safe(G, lambda: g_sigs(G, min(first, week_start(day - _dt.timedelta(days=8))))),   # גם שבוע-קודם של 'אתמול' ביום ראשון
            "roster": g_safe(G, lambda: g_roster(G))}
+    src.update(mkt_src(g_safe(G, lambda: g_marketing(G, now))))
     return build_periods(src, day, lambda n: g_canon(G, n))
 
 
@@ -1275,7 +1380,7 @@ def weekly_src(G, sunday, now, src_override=None):
     def activity():
         sb = G.get("_sbdb")
         if sb is not None and sb.enabled():
-            return sb.fetch_activity_actions(t0, (ACT_REMIND, ACT_NB_WA)) or []
+            return sb.fetch_activity_actions(t0, (ACT_NB_WA,)) or []
         return G["_activity_fetch"](t0, today=False)
 
     def seen():   # [29/10] אותו 'מי נכנס ב-10 ימים' כמו יעד המשרד (g_active, מטמון 10 דק')
@@ -1286,11 +1391,22 @@ def weekly_src(G, sunday, now, src_override=None):
            "cfg": cfg if isinstance(cfg, dict) else {}, "missed": []}
     over = src_override or {}
     for k, fn in (("buyers", lambda: G["_fetch_manual_buyers"]()), ("bpages", lambda: G["_sbdb"].bpage_all()),
-                  ("activity", activity), ("reviews", lambda: g_reviews(G)), ("seen", seen),
+                  ("activity", activity), ("seen", seen),
                   ("sigs", lambda: g_sigs(G, sunday)), ("staff", lambda: g_staff(G)),
                   ("roster", lambda: g_roster(G))):
         src[k] = over[k] if k in over else g_safe(G, fn)
+    _mkt_into(src, over, G, now)
     return src
+
+
+def _mkt_into(src, over, G, now):
+    """[06/12] רילס וסטורי + קבוצות ומרקטפלייס למקורות של הסיכום השבועי / החודשי (src_override גובר)."""
+    keys = ("videos", "fbposts", "connected")
+    if all(k in over for k in keys):
+        src.update({k: over[k] for k in keys})
+        return
+    mk = mkt_src(g_safe(G, lambda: g_marketing(G, now)))
+    src.update({k: (over[k] if k in over else mk[k]) for k in keys})
 
 
 def _weekly_phone(G, name, ag_ph, vph):
@@ -1437,7 +1553,7 @@ def monthly_src(G, first, last, now, src_override=None):
     def activity():
         sb = G.get("_sbdb")
         if sb is not None and sb.enabled():
-            return sb.fetch_activity_actions(t0, (ACT_REMIND, ACT_NB_WA)) or []
+            return sb.fetch_activity_actions(t0, (ACT_NB_WA,)) or []
         return G["_activity_fetch"](t0, today=False)
 
     def seen():
@@ -1453,10 +1569,11 @@ def monthly_src(G, first, last, now, src_override=None):
            "cfg": cfg if isinstance(cfg, dict) else {}, "missed": []}
     over = src_override or {}
     for k, fn in (("buyers", lambda: G["_fetch_manual_buyers"]()), ("bpages", lambda: G["_sbdb"].bpage_all()),
-                  ("activity", activity), ("reviews", lambda: g_reviews(G)), ("seen", seen),
+                  ("activity", activity), ("seen", seen),
                   ("seen_month", seen_month), ("sigs", lambda: g_sigs(G, pfirst)), ("staff", lambda: g_staff(G)),
                   ("roster", lambda: g_roster(G))):
         src[k] = over[k] if k in over else g_safe(G, fn)
+    _mkt_into(src, over, G, now)
     return src
 
 
@@ -1747,16 +1864,13 @@ def register(app, G):
     def _missed(now):
         return g_missed(G, now)
 
-    def _reviews():
-        return g_reviews(G)
-
     def _seen(day):
         return g_seen(G, day)
 
     def _activity(t0):
         sb = G.get("_sbdb")
         if sb is not None and hasattr(sb, "fetch_activity_actions") and sb.enabled():
-            return sb.fetch_activity_actions(t0, (ACT_REMIND, ACT_NB_WA)) or []     # סינון בשרת — רק מה שנספר
+            return sb.fetch_activity_actions(t0, (ACT_NB_WA,)) or []     # סינון בשרת — רק מה שנספר
         return G["_activity_fetch"](t0, today=True)
 
     def _fetch_src():
@@ -1769,7 +1883,7 @@ def register(app, G):
                 "buyers": _safe(G["_fetch_manual_buyers"]),
                 "bpages": _safe(lambda: G["_sbdb"].bpage_all()),
                 "activity": _safe(lambda: _activity(t0)),
-                "reviews": _safe(_reviews),
+                **mkt_src(_safe(lambda: g_marketing(G, now))),
                 "missed": _safe(lambda: _missed(now)),
                 "seen": _safe(lambda: _seen(day)),
                 "active": _safe(lambda: g_active(G, day)),
