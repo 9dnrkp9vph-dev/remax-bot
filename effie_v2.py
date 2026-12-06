@@ -14883,12 +14883,12 @@ body.hasNav{padding-right:216px}
 <nav id="crmNav" aria-label="ניווט ב-CRM"></nav>
 <script>
 function navGroups(mods, me, cur){
-  var G = [['היום', ['dashboard', 'care', 'calls', 'meetings', 'kits']], ['לקוחות', ['buyers', 'signatures', 'processes', 'deals', 'invoices']],
+  var G = [['היום', ['dashboard', 'goals', 'care', 'calls', 'meetings', 'kits']], ['לקוחות', ['buyers', 'signatures', 'processes', 'deals', 'invoices']],
            ['נכסים', ['props', 'marketing']], ['מערכת', ['flows', 'automations', 'team', 'ai', 'parallel', 'access']]];
-  var T = {dashboard: 'לוח בקרה', marketing: 'שיווק', parallel: 'דוח מקבילות', access: 'הרשאות'}, have = {}, used = {};
+  var T = {dashboard: 'לוח בקרה', goals: 'יעדים', marketing: 'שיווק', parallel: 'דוח מקבילות', access: 'הרשאות'}, have = {}, used = {};
   (mods || []).forEach(function(m){ have[m[0]] = m[1]; });
   me = me || {};
-  if (me.dashboard){ have.dashboard = T.dashboard; have.parallel = T.parallel; }
+  if (me.dashboard){ have.dashboard = T.dashboard; have.goals = T.goals; have.parallel = T.parallel; }
   if (me.access){ have.marketing = T.marketing; have.access = T.access; }
   var out = G.map(function(g){ return [g[0], g[1].filter(function(k){ return have[k]; }).map(function(k){ used[k] = 1; return [k, have[k], k === cur]; })]; });
   (mods || []).forEach(function(m){ if (!used[m[0]]) out[3][1].push([m[0], m[1], m[0] === cur]); });
@@ -14986,6 +14986,7 @@ body.ro #newBtn,body.ro #svBtn,body.ro #dlBtn,body.ro .ra,body.ro .rb{display:no
 s.old{color:#6B7280;font-size:12px}.st-y{background:#E6F2EC;color:#157A43}.st-new{background:#F4EEDD;color:#7A5E1C}.lnk{color:#2E6BD6;font-weight:500}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;border-radius:12px;padding:10px 16px;display:none;z-index:40}
 body.hasNav #top{display:none}
+.tdy{margin:0 18px 12px;padding:12px 14px;border-radius:16px;background:#fff;border:1px solid var(--line);box-shadow:0 6px 20px rgba(30,58,95,.06)}.tdy h3{margin:0 0 8px;font-size:16px}.tdw{max-height:320px;overflow:auto}.tdy td,.tdy th{padding:6px 8px;text-align:right;border-bottom:1px solid var(--line);font-size:14px}
 .exs{margin:0 18px 12px;padding:10px 14px;border-radius:12px;background:#FBF6E8;border:1px solid #EADBB0;font-size:15px}.exs b{color:var(--goldt)}body.hasNav .views{top:18px}
 .dots{display:inline-flex;gap:3px;vertical-align:middle}.dots i.dt{width:7px!important;height:7px!important;min-width:0;padding:0;flex:none;border-radius:50%;background:#E4DFD3;display:inline-block}.dots i.dt.f{background:var(--gold)}
 .chipl{display:inline-block;border:1px solid var(--line);border-radius:8px;padding:2px 10px;font-size:12.5px;color:var(--blue);font-weight:700;text-decoration:none;background:#fff}
@@ -15007,7 +15008,7 @@ body.hasNav #top{display:none}
 <button class="tb pri" id="newBtn">+ חדש</button>
 </div>
 <div id="banner"></div>
-<div id="sumBar"></div><div id="exclBar"></div>
+<div id="todayBar"></div><div id="sumBar"></div><div id="exclBar"></div>
 <div class="wrapt"><table id="tbl"></table></div>
 <div class="foot"><span id="range"></span><span><button class="tb" id="prev">הקודם</button> <button class="tb" id="next">הבא</button></span></div>
 </section></div>
@@ -15106,7 +15107,13 @@ function renderTable(){ var cs = cols(), h = '<tr>';
   document.getElementById('prev').disabled = ST.page <= 1; document.getElementById('next').disabled = b >= TOTAL; }
 function load(){ return api('/v2/api/crm/' + MOD + '/list?' + qs()).then(function(r){ return r.json(); }).then(function(j){
   if (!j.ok){ document.getElementById('tbl').innerHTML = '<tr><td class="empty">' + (j.reason === 'forbidden' ? 'אין הרשאה — ה-CRM לבעל המשרד בלבד.' : 'שגיאה: ' + esc(j.reason)) + '</td></tr>'; return; }
-  ROWS = j.rows; TOTAL = j.total; renderTable(); renderSum(j.summary); renderExcl(j.excl); }); }
+  ROWS = j.rows; TOTAL = j.total; renderTable(); renderSum(j.summary); renderExcl(j.excl); renderToday(j.today); }); }
+function renderToday(M){ var el = document.getElementById('todayBar'); if (!el) return;   /* [06/12] פגישות היום — עבר מלוח הבקרה */
+  if (!M){ el.innerHTML = ''; return; }
+  function hm(ts){ var d = new Date(ts * 1000), h = d.getHours(), m = d.getMinutes(); return (h || m) ? (('0' + h).slice(-2) + ':' + ('0' + m).slice(-2)) : 'כל היום'; }
+  var r = (M.rows || []).map(function(x){ return '<tr' + (x.state === 'בוצע' ? ' style="color:#9AA0AB"' : '') + '><td><b>' + hm(x.date) + '</b></td><td>' + esc(x.kind) + '</td><td>' + esc(x.agent) + '</td><td>' + (x.by && x.by !== x.agent ? esc(x.by) : '<span class="mut">הסוכן עצמו</span>') + '</td><td>' + esc(x.source) + '</td><td>' + esc(x.address || '—') + '</td><td>' + (x.state === 'בוצע' ? 'בוצע' : '') + '</td></tr>'; }).join('');
+  el.innerHTML = '<div class="tdy"><h3>פגישות היום · ' + (M.meetings || 0) + ' פגישות · ' + (M.followups || 0) + ' פולו-אפ' + (M.done ? ' <span class="mut">(' + M.done + ' בוצעו)</span>' : '') + '</h3>' +
+    '<div class="tdw"><table><tr><th>שעה</th><th>סוג</th><th>לסוכן</th><th>תיאם</th><th>דרך</th><th>כתובת</th><th></th></tr>' + (r || '<tr><td class="mut" colspan="7">אין פגישות היום</td></tr>') + '</table></div></div>'; }
 function renderExcl(X){ var el = document.getElementById('exclBar'); if (!el) return;   /* [16/11] בלעדי · רגיל לפי הסינון */
   if (!X || !(X.excl + X.reg)){ el.innerHTML = ''; return; }
   el.innerHTML = '<div class="exs"><b>בלעדי ' + X.excl.toLocaleString('he-IL') + '</b> · רגיל ' + X.reg.toLocaleString('he-IL') + ' <span class="mut">מתוך ' + (X.excl + X.reg).toLocaleString('he-IL') + ' בתצוגה הזו</span></div>'; }
@@ -15443,7 +15450,8 @@ table.ag tr.tot td{background:#FBF6E8;font-weight:700}table.ag tr.z td{color:#6B
 <button class="btn pri" id="rf">רענן</button></header>
 <div id="app"><div class="card ld">טוען… (בפעם הראשונה עד כחצי דקה)</div></div></div>
 <script>
-var P='month', D=null, CH={};
+var P='month', D=null, CH={}, MODE=(typeof location!=='undefined'&&location.pathname.split('/')[3]==='goals')?'goals':'dash';   /* [06/12] /v2/crm/goals = רק טבלת היעדים */
+if(MODE==='goals'){document.title='יעדים';document.getElementById('hi').textContent='יעדים';}
 var PL={day:'היום',week:'השבוע',month:'החודש',prev_month:'חודש שעבר',year:'השנה'};
 var ST={ok:'תקין',warn:'איטי מהרגיל',bad:'תקלה',quiet:'שבת/חג',none:'אין נתון'};
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
@@ -15551,6 +15559,8 @@ function siteCt(){var c=D.site_contacts;if(!c||!c.periods)return '';var P4=['day
  t+=lst('הכי פנו החודש — סוכנים',T.agents)+lst('נכסים',T.listings)+lst('מאיפה הגיעו',T.src);
  return t+'<div class="mut" style="font-size:12px;margin-top:6px">'+(c.since?'לחיצות נספרות מ-'+new Date(c.since*1000).toLocaleDateString('he-IL'):'לחיצות וואטסאפ/טלפון נספרות מהלחיצה הבאה באתר')+' · כל גולש פעם בחצי שעה לכל סוכן ונכס</div>';}
 function render(){
+ if(MODE==='goals'){document.getElementById('app').innerHTML=goalsCard()||'<div class="card">אין עדיין נתוני יעדים</div>';
+  var g0=document.getElementById('gseg');if(g0)g0.onclick=function(ev){var b=ev.target.closest('button');if(!b)return;GP=b.dataset.g;render();};return;}
  var h=D.health.map(function(x){return '<div class="hc '+x.status+'"><div class="t">'+esc(x.label)+'</div><div class="s">'+ST[x.status]+'</div><div class="a">'+ago(x.last)+'</div></div>';}).join('');
  var a=D.ai.site,pct=a.cap?Math.min(100,Math.round(a.today*100/a.cap)):0,e=D.ai.effie_today;
  var W=D.wa||{agents_today:{},agents_7d:[0,0,0,0,0,0,0],official_today:{sent:0,failed:0},official_7d:[0,0,0,0,0,0,0]};
@@ -15565,7 +15575,7 @@ function render(){
   healthLine(D.health)+'<div class="health" id="hgrid">'+h+'</div>'+inboxCard()+
   '<div class="hd"><h2>'+PL[P]+' במספרים</h2>'+
   '<div class="seg" id="seg">'+['day','week','month','prev_month','year'].map(function(k){return '<button data-p="'+k+'" class="'+(k===P?'on':'')+'">'+PL[k]+'</button>';}).join('')+'</div></div>'+
-  ledger()+'<div class="kpis sm">'+kpis()+'</div>'+goalsCard()+
+  ledger()+'<div class="kpis sm">'+kpis()+'</div>'+   // [06/12] היעדים עברו לטאב 'יעדים'
   '<div class="ctl"><div class="card"><h2>באתר עכשיו <span class="mut" id="slN"></span></h2><div class="on-list" id="slList"><span class="mut">טוען…</span></div><div id="slStats"></div>'+siteCt()+
   '<h2 style="margin-top:14px">מחוברים לאפי עכשיו <span class="mut" id="onN"></span></h2><div class="on-list" id="onList"><span class="mut">טוען…</span></div></div>'+
   '<div class="card"><h2>שליטה</h2>'+
@@ -15586,7 +15596,7 @@ function render(){
   '<h2 style="margin-top:16px">מהמספר הרשמי</h2><div class="big">'+n(W.official_today.sent)+' <span class="mut">נשלחו'+(W.official_today.failed?' · '+n(W.official_today.failed)+' נכשלו':'')+'</span></div>'+
   waKinds()+
   '<div class="mut">נספרת פתיחת הצ׳אט מאפי, לא מסירה. נספר מ-19/10.</div></div></div>'+
-  meetsCard()+agentsCard()+listingsCard()+searchesCard();   // [10/11] 'מחכה לטיפול' עבר לראש הלוח
+  agentsCard()+listingsCard()+searchesCard();   // [06/12] 'פגישות היום' עבר למסך הפגישות   // [10/11] 'מחכה לטיפול' עבר לראש הלוח
  var hb=document.getElementById('hlT');if(hb)hb.onclick=function(){document.getElementById('hgrid').classList.toggle('open');};
  var ib=document.getElementById('inbox');if(ib)ib.onclick=function(ev){var b=ev.target.closest('[data-more]');if(!b)return;var c=b.closest('.icol');c.classList.toggle('open');b.textContent=c.classList.contains('open')?'פחות':'עוד '+(c.querySelectorAll('.ir.more').length);};
  document.getElementById('seg').onclick=function(ev){var b=ev.target.closest('button');if(!b)return;P=b.dataset.p;render();};
@@ -15652,7 +15662,7 @@ function load(fresh){var t='';try{t=localStorage.getItem('crmTok')||localStorage
   if(!j.ok){document.getElementById('app').innerHTML='<div class="card">'+(j.reason==='forbidden'?'אין לך הרשאה ללוח הבקרה. <a href="/v2/crm/meetings">ל-CRM</a>':'שגיאה: '+esc(j.reason))+'</div>';return;}
   D=j;document.getElementById('upd').textContent='עודכן '+new Date(j.built_at*1000).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});render();
  }).catch(function(){if(!D)document.getElementById('app').innerHTML='<div class="card">לא הצלחתי לטעון — נסה שוב.</div>';});}
-function greet(me){var h=new Date().getHours(),g=h<5?'לילה טוב':h<12?'בוקר טוב':h<17?'צהריים טובים':h<21?'ערב טוב':'לילה טוב',nm=String((me||{}).name||'').trim().split(/\s+/)[0];
+function greet(me){if(MODE==='goals')return;var h=new Date().getHours(),g=h<5?'לילה טוב':h<12?'בוקר טוב':h<17?'צהריים טובים':h<21?'ערב טוב':'לילה טוב',nm=String((me||{}).name||'').trim().split(/\s+/)[0];
  if(nm&&/[\u0590-\u05FF]/.test(nm)&&nm!=='מנהל')document.getElementById('hi').textContent=g+', '+nm;}
 document.addEventListener('crmnav',function(e){greet((e.detail||{}).me);});
 document.getElementById('rf').onclick=function(){document.getElementById('upd').textContent='מתעדכן…';load(true);setTimeout(function(){load(false);},25000);};
@@ -22098,6 +22108,11 @@ def register(app, G):
         except _CrmReadError as e:
             return _crm_read_err(e)
         out = {"ok": True, "rows": res["rows"], "total": res["total"], "page": page, "size": 50}
+        if module == "meetings":   # [06/12 אייל] 'פגישות היום' עבר מלוח הבקרה לראש מסך הפגישות (לפי ההיקף)
+            try:
+                out["today"] = crm_meetings_today(recs, _tm.time())
+            except Exception as e:
+                if log: log.warning(f"crm meetings today: {e}")
         if module == "props":   # [16/11] בלעדי · רגיל מעל הטבלה
             try:
                 out["excl"] = crm_excl_split(recs, q, filters, _tm.time())
@@ -22905,6 +22920,11 @@ def register(app, G):
         G["_log_activity"](s.get("name") or "", "crm", s.get("phone", ""), "CRM — הרשאות",
                            (em + (" · הוסרה" if b.get("delete") else " · " + rec["scope"] + " · " + ",".join(rec["modules"])))[:120])
         return jsonify({"ok": True})
+
+    @app.route("/v2/crm/goals", methods=["GET"])
+    def v2_crm_goals_page():
+        """[06/12 אייל] טאב 'יעדים' — אותו דף ואותם נתונים של לוח הבקרה, רק טבלת היעדים."""
+        return Response(_CRM_DASH_HTML, mimetype="text/html")
 
     @app.route("/v2/crm/dashboard", methods=["GET"])
     def v2_crm_dashboard_page():

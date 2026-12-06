@@ -34,7 +34,7 @@ console.log(JSON.stringify(g));""")
 titles = [x[0] for x in out]
 ck(titles == ["היום", "לקוחות", "נכסים", "מערכת"], titles)
 today = [i[0] for i in out[0][1]]
-ck(today[:2] == ["dashboard", "calls"], today)
+ck(today[:3] == ["dashboard", "goals", "calls"], today)   # [06/12] טאב יעדים
 ck("access" in [i[0] for i in out[3][1]] and "xyz" in [i[0] for i in out[3][1]], out[3])
 ck("marketing" in [i[0] for i in out[2][1]], out[2])
 
