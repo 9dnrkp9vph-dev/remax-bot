@@ -3538,9 +3538,10 @@ function fbAdmRender(j, names){
     seen[k] = 1; rows.push({name: nm, agent9: null, status: null, rec: null});
   });
   FBADM = {rows: rows, pending: j.pending || [], unlinked: j.unlinked || [], names: names};
-  if (!j.enabled)
-    return '<div style="font-size:13px;color:#5B6472;padding:4px 0">החיבור לא זמין כרגע — מפתח ההצפנה (FB_CRED_KEY) לא מוגדר בשרת.</div>';
   var h = '<div style="font-size:14px;font-weight:800">' + (j.active || 0) + ' חשבונות פעילים</div>';
+  /* בלי מפתח רק אישור בקשות חסום (הבוט לא יוכל לפתוח את הסיסמה). שיוך מפתחות וגיבוי לא צריכים אותו. */
+  if (!j.enabled)
+    h += '<div style="background:#F0EDE3;color:#5B6472;border-radius:12px;padding:8px 12px;font-size:12.5px;font-weight:700">אישור בקשות לא זמין — מפתח ההצפנה (FB_CRED_KEY) לא מוגדר בשרת. שיוך מפתחות וגיבוי עובדים כרגיל.</div>';
   if (j.warn) h += '<div style="background:#F6EEDB;color:#7A5E1C;border:1px solid #E4C56B;border-radius:12px;padding:8px 12px;font-size:12.5px;font-weight:700">מעל 10 חשבונות מאותה רשת — סיכון לחסימה</div>';
   if (FBADM.pending.length){
     h += '<div style="font-size:13px;font-weight:800;margin-top:4px">ממתינים לאישור</div>';
@@ -3550,7 +3551,7 @@ function fbAdmRender(j, names){
         '<div style="font-size:12px;color:#6B7280"><span dir="ltr">' + esc(a.login_masked || '') + '</span>' +
         (a.requested_ts ? ' · ביקש ' + esc(fbAdmDate(a.requested_ts)) : '') + '</div></div>' +
         '<div style="display:flex;gap:8px">' +
-        '<button onclick="fbAdmAct(\'approve\',' + i + ')" style="flex:1;min-height:44px;border:none;border-radius:12px;background:#2E6BD6;color:#fff;font-size:13px;font-weight:800;font-family:inherit;cursor:pointer">אשר</button>' +
+        (j.enabled ? '<button onclick="fbAdmAct(\'approve\',' + i + ')" style="flex:1;min-height:44px;border:none;border-radius:12px;background:#2E6BD6;color:#fff;font-size:13px;font-weight:800;font-family:inherit;cursor:pointer">אשר</button>' : '') +
         '<button onclick="fbAdmAct(\'reject\',' + i + ')" style="flex:1;min-height:44px;border:1.5px solid #DCD6C8;border-radius:12px;background:#fff;color:#5B6472;font-size:13px;font-weight:800;font-family:inherit;cursor:pointer">דחה</button>' +
         '</div></div>';
     }).join('');
