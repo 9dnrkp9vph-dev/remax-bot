@@ -23492,7 +23492,7 @@ def register(app, G):
                         "approved": ("approved", "needs_code", "needs_device"),
                         "connected": ("connected",), "rejected": ("none",), "paused": ("paused",),
                         "error": ("error",), "removed": ("none",)}
-    _FB_CONSENT_V = "1"
+    _FB_CONSENT_V = "2"   # 06/12 ערב: הסכמה בלבד — פרטי הכניסה רק בטופס המאובטח של הבוט, לא באפי
     _fb_state = {"store": None}
     _fb_store_lock = _fbth.Lock()
 
@@ -23524,7 +23524,7 @@ def register(app, G):
 
     _FB_MSG = {
         "requested": "{agent} ביקש/ה לחבר חשבון פייסבוק לבוט. לאישור במסך הניהול:",
-        "approved": "הבקשה לחבר את חשבון הפייסבוק שלך אושרה. הבוט יתחבר בדקות הקרובות:",
+        "approved": "הבקשה לחבר את חשבון הפייסבוק שלך אושרה. אייל ישלח לך קישור לטופס המאובטח של הבוט — שם מזינים את פרטי הכניסה לפייסבוק (לא באפי). אחר כך הבוט יתחבר בסבב הקרוב שלו. לפרטים:",
         "rejected": "הבקשה לחבר את חשבון הפייסבוק שלך לא אושרה. לפרטים:",
         "needs_code": "פייסבוק שלחה לך קוד אימות. הזן אותו באפליקציה עכשיו (תקף 10 דקות):",
         "needs_device": "פייסבוק מבקשת לאשר את הכניסה בטלפון שלך. אשר שם ולחץ \"אישרתי\" באפליקציה:",
@@ -23684,30 +23684,24 @@ def register(app, G):
         if not s:
             return jsonify({"ok": False, "auth": False}), 401
         G["_fb_tick"]()
-        key = G["_fb_key"]()
         if request.method == "GET":
             v = _fb_view(a9)
-            return jsonify({"ok": True, "enabled": key is not None, "rec": v, "recent": _fb_recent(v.get("account"))})
-        if key is None:
-            return jsonify({"ok": False, "reason": "disabled"})
+            # enabled — הבקשה זמינה תמיד; code_enabled — הזנת קוד אימות (צריכה FB_CRED_KEY)
+            return jsonify({"ok": True, "enabled": True, "code_enabled": G["_fb_key"]() is not None,
+                            "rec": v, "recent": _fb_recent(v.get("account"))})
+        # בקשה = הסכמה בלבד. login/password שנשלחים בכל זאת (לקוח ישן) — לא נקראים בכלל
         b = request.get_json(silent=True) or {}
         if b.get("consent") is not True:
             return jsonify({"ok": False, "reason": "consent"}), 400
         if not a9:
             return jsonify({"ok": False, "reason": "no_phone"}), 400
-        login = str(b.get("login") or "").strip()[:200]
-        pw = str(b.get("password") or "")[:200]
         purl = str(b.get("profile_url") or "").strip()[:500]
-        if not login or not pw:
-            return jsonify({"ok": False, "reason": "missing"}), 400
-        blob = _fba.encrypt(key, pw)
         now = time.time()
         name = " ".join(str(s.get("name") or "").split())
 
         def _sub(d):
             r = d.setdefault(a9, {})
-            ev = _fba.submit(r, agent9=a9, agent=name, login=login, pw_blob=blob,
-                             profile_url=purl, consent_v=_FB_CONSENT_V, now=now)
+            ev = _fba.submit(r, agent9=a9, agent=name, profile_url=purl, consent_v=_FB_CONSENT_V, now=now)
             return ev, dict(r)
         try:
             ev, snap = G["_fb_store"]().mutate(_sub)
@@ -23808,7 +23802,7 @@ def register(app, G):
         return jsonify({"ok": True, "rec": _fba.public_view(snap)})
 
     # ── נתיבי הגרוקבוט /v2/api/fbbot/* — X-Bot-Key מול FB_BOT_KEY (ריק = הכל 403) ──
-    # רק credentials ו-code מחזירים סוד; שום סוד לא נכנס ללוג או ליומן.
+    # אין כאן פרטי כניסה (הם בכספת של הבוט). רק code מחזיר סוד — קוד אימות חד-פעמי; לא ללוג ולא ליומן.
     def _fb_bot_ok():
         import hmac as _hmac
         key = (os.environ.get("FB_BOT_KEY") or "").strip()
@@ -23853,31 +23847,6 @@ def register(app, G):
             out.append({"account": r["account"], "agent": "" if str(k).startswith("k:") else (r.get("agent") or ""),
                         "agent_phone": _fb_phone(r), "status": r.get("status"), "action": _fba.action(r)})
         return jsonify({"ok": True, "accounts": out, "fallback_account": _fb_fallback_acc()})
-
-    @app.route("/v2/api/fbbot/credentials", methods=["GET"])
-    def v2_api_fbbot_credentials():
-        if not _fb_bot_ok():
-            return _fb_bot_deny()
-        G["_fb_tick"]()
-        acc = str(request.args.get("account", "") or "").strip()
-        _k, r = _fb_find(G["_fb_store"]().all(), acc)
-        if r is None:
-            return jsonify({"ok": False, "reason": "unknown"}), 404
-        if not _fba.credentials_allowed(r):
-            return jsonify({"ok": False, "reason": "state"}), 409
-        key = G["_fb_key"]()
-        if key is None:
-            return jsonify({"ok": False, "reason": "unavailable"}), 409
-        try:
-            pw = _fba.decrypt(key, r.get("pw") or "")
-        except ValueError:
-            if log: log.warning("fbbot credentials: decrypt failed")
-            return jsonify({"ok": False, "reason": "unavailable"}), 409
-        try:
-            G["_log_activity"]("גרוקבוט", "system", "", "פייסבוק: פרטי כניסה", r.get("agent") or acc)
-        except Exception:
-            pass
-        return jsonify({"ok": True, "login": r.get("login") or "", "password": pw})
 
     @app.route("/v2/api/fbbot/code", methods=["GET"])
     def v2_api_fbbot_code():
@@ -24028,7 +23997,7 @@ def register(app, G):
         return jsonify({"ok": True, "posts": out})
 
     # ── נתיבי הניהול /v2/api/admin/fb* — אייל בלבד (_is_dev). מנהלים אחרים: 403 ──
-    # תשובות רק דרך public_view — בלי pw, בלי code, בלי login מלא.
+    # תשובות רק דרך public_view — בלי code.
     def _fb_admin_gate():
         s = G["_web_auth"]()
         if not s:
@@ -24104,7 +24073,7 @@ def register(app, G):
         pending = sorted((v for v in agents if v.get("status") == "pending_approval"),
                          key=lambda v: v.get("requested_ts") or 0, reverse=True)
         active = sum(1 for v in agents if v.get("status") == "connected")
-        return jsonify({"ok": True, "enabled": G["_fb_key"]() is not None, "active": active,
+        return jsonify({"ok": True, "enabled": True, "code_enabled": G["_fb_key"]() is not None, "active": active,
                         "warn": active >= 10, "pending": pending, "agents": agents, "unlinked": unlinked})
 
     def _fb_admin_a9():
@@ -24242,9 +24211,10 @@ def register(app, G):
             for f in ("profile_name", "profile_url", "groups_pending"):
                 if f in src:
                     r[f] = src[f]
-            for f in ("pw", "code", "code_ts", "outbox", "message", "paused_until",
+            for f in ("code", "code_ts", "outbox", "message", "paused_until",
                       "device_ts", "device_ack_ts"):
                 r.pop(f, None)
+            _fba.strip_legacy(r)
             r.update(status="connected", account=acc, agent=name, agent9=a9, updated_ts=now)
             d[a9] = r
             return dict(r)

@@ -39,7 +39,7 @@ KEY = F.load_key(os.environ)
 ME, ACC = "541234567", "a541234567"
 
 # בלי FB_BOT_KEY — 403 לכל הנתיבים, גם עם כותרת ריקה
-for m, p in (("get", "/v2/api/fbbot/accounts"), ("get", "/v2/api/fbbot/credentials?account=" + ACC),
+for m, p in (("get", "/v2/api/fbbot/accounts"),
              ("get", "/v2/api/fbbot/code?account=" + ACC), ("post", "/v2/api/fbbot/status"),
              ("get", "/v2/api/fbbot/posts")):
     ck(getattr(c, m)(p, json={}).status_code == 403, "no key env " + p)
@@ -52,8 +52,7 @@ ck(c.get("/v2/api/fbbot/accounts").status_code == 403, "missing hdr")
 now = time.time()
 def _setup(d):
     r = d.setdefault(ME, {})
-    F.submit(r, agent9=ME, agent="נדב", login="a@b.co", pw_blob=F.encrypt(KEY, "Secr3t!"),
-             profile_url="", consent_v="1", now=now)
+    F.submit(r, agent9=ME, agent="נדב", profile_url="", consent_v="2", now=now)
     F.approve(r, now)
     d["542222222"] = {"agent9": "542222222", "agent": "ריק", "account": "a542222222", "status": "none"}
 store.mutate(_setup)
@@ -65,22 +64,12 @@ ck(j["ok"] and j["fallback_account"] == "eyal", j)
 ck(len(j["accounts"]) == 1, "none skipped: %r" % j)
 a0 = j["accounts"][0]
 ck(a0 == {"account": ACC, "agent": "נדב", "agent_phone": "0" + ME, "status": "approved", "action": "connect"}, a0)
-ck("Secr3t!" not in str(j) and "a@b.co" not in str(j), "no secrets in accounts")
+ck("login" not in str(j) and "password" not in str(j), "no credentials in accounts")
 
-# credentials
-ck(c.get("/v2/api/fbbot/credentials?account=nope", headers=H).status_code == 404, "unknown account")
-r = c.get("/v2/api/fbbot/credentials?account=" + ACC, headers=H)
-j = r.json
-ck(r.status_code == 200 and j["ok"] and j["login"] == "a@b.co" and j["password"] == "Secr3t!", "decrypted for bot")
-ck(acts and acts[-1][3] == "פייסבוק: פרטי כניסה" and all("Secr3t!" not in str(x) for x in acts), acts)
-# מפתח לא תקין → 409 unavailable
-os.environ["FB_CRED_KEY"] = "bad"
-r = c.get("/v2/api/fbbot/credentials?account=" + ACC, headers=H)
-ck(r.status_code == 409 and r.json["reason"] == "unavailable" and "Secr3t!" not in r.get_data(as_text=True), r.json)
-os.environ["FB_CRED_KEY"] = base64.b64encode(os.urandom(32)).decode()
-r = c.get("/v2/api/fbbot/credentials?account=" + ACC, headers=H)
-ck(r.status_code == 409 and r.json["reason"] == "unavailable", "wrong key → unavailable")
-os.environ["FB_CRED_KEY"] = base64.b64encode(KEY).decode()
+# אין יותר נתיב credentials — פרטי הכניסה רק בכספת של הבוט (גם עם מפתח בוט תקין: 404)
+ck(c.get("/v2/api/fbbot/credentials?account=" + ACC, headers=H).status_code == 404, "credentials route gone")
+ck(c.post("/v2/api/fbbot/credentials", headers=H, json={"account": ACC}).status_code in (404, 405), "no POST either")
+ck(not any(str(getattr(rule, "rule", "")).endswith("/credentials") for rule in A.app.url_map.iter_rules()), "no route rule")
 
 # code
 ck(c.get("/v2/api/fbbot/code?account=nope", headers=H).status_code == 404, "code unknown")
@@ -96,18 +85,15 @@ ck(c.get("/v2/api/fbbot/code?account=" + ACC, headers=H).json["reason"] == "no_c
 store.mutate(lambda d: F.put_code(d[ME], F.encrypt(KEY, "111111"), time.time() - 700))
 ck(c.get("/v2/api/fbbot/code?account=" + ACC, headers=H).json["reason"] == "no_code", "expired code")
 
-# connected → הסיסמה נמחקה
+# connected
 r = c.post("/v2/api/fbbot/status", headers=H, json={"account": ACC, "status": "connected", "profile_name": "N"})
 ck(r.json["ok"], r.json)
 ck(store.all()[ME]["status"] == "connected" and store.all()[ME]["profile_name"] == "N", store.all()[ME])
-ck("Secr3t!" not in r.get_data(as_text=True), "no pw in status reply")
-ck(c.get("/v2/api/fbbot/credentials?account=" + ACC, headers=H).status_code == 409, "pw gone after connected")
 
 # חשבון לא מוכר
 ck(c.post("/v2/api/fbbot/status", headers=H, json={"account": "zzz", "status": "connected"}).json["ok"], "unknown account stored")
 z = store.all().get("k:zzz")
 ck(z and z["agent"] == "" and z["account"] == "zzz" and z["status"] == "connected", z)
-ck(c.get("/v2/api/fbbot/credentials?account=zzz", headers=H).status_code == 409, "unlinked creds 409")
 ck(c.post("/v2/api/fbbot/status", headers=H, json={"account": "zzz", "status": "weird"}).status_code == 400, "bad status")
 ck(c.post("/v2/api/fbbot/status", headers=H, json={"account": "yyy", "status": "weird"}).status_code == 400, "bad status new")
 ck("k:yyy" not in store.all(), "bad status creates nothing")

@@ -72,14 +72,14 @@ AUTH["dev"] = True
 # setup: סוכן ממתין לאישור
 def _setup(d):
     r = d.setdefault(ME, {})
-    F.submit(r, agent9=ME, agent="משה", login="moshe@example.com", pw_blob=F.encrypt(KEY, "Secr3t!"),
-             profile_url="", consent_v="1", now=NOW)
+    F.submit(r, agent9=ME, agent="משה", profile_url="", consent_v="2", now=NOW)
 store.mutate(_setup)
 ticks.clear()
 j = call("get", "/v2/api/admin/fb").json
 ck(ticks, "tick called")
-ck(j["ok"] and j["enabled"] is True and j["active"] == 0 and j["warn"] is False, j)
-ck([x["agent9"] for x in j["pending"]] == [ME] and j["pending"][0]["login_masked"].startswith("mo***"), j)
+ck(j["ok"] and j["enabled"] is True and j["code_enabled"] is True and j["active"] == 0 and j["warn"] is False, j)
+ck([x["agent9"] for x in j["pending"]] == [ME] and abs(j["pending"][0]["requested_ts"] - NOW) < 2, j)
+ck("login_masked" not in j["pending"][0], j["pending"][0])
 ck([x["agent9"] for x in j["agents"]] == [ME] and j["agents"][0]["last_post_ts"] is not None, j)
 ck(abs(j["agents"][0]["last_post_ts"] - (NOW - 200)) < 2, j["agents"][0])
 ua = {x["account"] for x in j["unlinked"]}
@@ -97,23 +97,20 @@ ck(call("post", "/v2/api/admin/fb/reject", {"agent9": ME}).status_code == 409, "
 
 # reject
 store.mutate(lambda d: d.__setitem__("547777777", {}) or F.submit(
-    d["547777777"], agent9="547777777", agent="דנה", login="d@example.com", pw_blob=F.encrypt(KEY, "Secr3t!"),
-    profile_url="", consent_v="1", now=NOW))
+    d["547777777"], agent9="547777777", agent="דנה", profile_url="", consent_v="2", now=NOW))
 sent.clear(); woke.clear()
 r = call("post", "/v2/api/admin/fb/reject", {"agent9": "547777777"})
 ck(r.json["ok"] and r.json["rec"]["status"] == "none" and not woke, r.json)
 ck(sent and sent[-1][0].endswith("547777777") and "לא אושרה" in sent[-1][1], sent)
-ck(not store.all()["547777777"].get("pw"), "pw dropped on reject")
 
 # disconnect: approved → disconnecting + wake; none → 409; pending → reject בלי wake
 woke.clear()
 r = call("post", "/v2/api/admin/fb/disconnect", {"agent9": ME})
 ck(r.json["ok"] and r.json["rec"]["status"] == "disconnecting" and woke == [("disconnect", ACC)], (r.json, woke))
-ck(not store.all()[ME].get("pw") and not store.all()[ME].get("outbox"), "disconnect drops pw/outbox")
+ck(not store.all()[ME].get("outbox"), "disconnect drops outbox")
 ck(call("post", "/v2/api/admin/fb/disconnect", {"agent9": "547777777"}).status_code == 409, "disconnect none")
 ck(call("post", "/v2/api/admin/fb/disconnect", {"agent9": "549999998"}).status_code == 404, "disconnect unknown")
-store.mutate(lambda d: F.submit(d["547777777"], agent9="547777777", agent="דנה", login="d@example.com",
-                                pw_blob=F.encrypt(KEY, "Secr3t!"), profile_url="", consent_v="1", now=NOW))
+store.mutate(lambda d: F.submit(d["547777777"], agent9="547777777", agent="דנה", profile_url="", consent_v="2", now=NOW))
 woke.clear()
 r = call("post", "/v2/api/admin/fb/disconnect", {"agent9": "547777777"})
 ck(r.json["ok"] and r.json["rec"]["status"] == "none" and not woke, (r.json, woke))

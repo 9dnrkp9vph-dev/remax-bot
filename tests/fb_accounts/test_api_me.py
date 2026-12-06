@@ -62,29 +62,29 @@ store = A._fb_store()
 
 # GET ראשון — none, enabled
 j = c.get("/v2/api/me/fb").json
-ck(j["ok"] and j["enabled"] is True and j["rec"]["status"] == "none", j)
+ck(j["ok"] and j["enabled"] is True and j["code_enabled"] is True and j["rec"]["status"] == "none", j)
 
 # בלי הסכמה → 400
-r = c.post("/v2/api/me/fb", json={"login": "a", "password": "b"})
+r = c.post("/v2/api/me/fb", json={})
 ck(r.status_code == 400 and r.json["reason"] == "consent", r.json)
 ck(not sent, "no message on rejected form")
 
-# שליחה תקינה
-r = c.post("/v2/api/me/fb", json={"login": "a@b.co", "password": "Secr3t!", "profile_url": "https://facebook.com/x", "consent": True})
+# שליחה תקינה — הסכמה בלבד. סיסמה/כניסה שנשלחות בכל זאת (לקוח ישן) — מתעלמים, לא נשמרות בשום מקום
+r = c.post("/v2/api/me/fb", json={"login": "a@b.co", "password": "Secr3t!", "pw": "Secr3t!",
+                                  "profile_url": "https://facebook.com/x", "consent": True})
 ck(r.status_code == 200 and r.json["ok"] and r.json["rec"]["status"] == "pending_approval", r.json)
 ck(no_secrets(r.get_data(as_text=True), "Secr3t!", "a@b.co"), "no secrets in POST response")
 g = c.get("/v2/api/me/fb").get_data(as_text=True)
-ck(no_secrets(g, "Secr3t!", "a@b.co"), "no pw / full login in GET")
-ck(json.loads(g)["rec"]["login_masked"] == "a***@b.co", g)
+ck(no_secrets(g, "Secr3t!", "a@b.co") and "login_masked" not in g, "no pw / login in GET")
 ck(sent and sent[-1][0].endswith(ADMIN9), "eyal notified: %r" % sent)
 ck(LINK in sent[-1][1] and no_secrets(sent[-1][1], "Secr3t!", "a@b.co"), sent[-1][1])
 ck(not woke, "no wake on submit")
-ck(no_secrets(disk(), "Secr3t!"), "encrypted on disk")
-ck(F.decrypt(F.load_key(os.environ), rec()["pw"]) == "Secr3t!", "decrypts")
-ck(rec()["account"] == ACC and rec()["agent"] == "נדב", rec())
+ck(no_secrets(disk(), "Secr3t!", "a@b.co"), "nothing pw-like on disk")
+ck(not any(k in rec() for k in ("pw", "login", "login_masked", "password")), "no credential fields: %r" % rec())
+ck(rec()["account"] == ACC and rec()["agent"] == "נדב" and rec()["consent_v"] == "2", rec())
 
 # שליחה שנייה כשממתין → 409
-r = c.post("/v2/api/me/fb", json={"login": "a@b.co", "password": "x", "consent": True})
+r = c.post("/v2/api/me/fb", json={"consent": True})
 ck(r.status_code == 409, r.status_code)
 
 # קוד לפני needs_code → 409, ולא נשמר
@@ -93,8 +93,11 @@ ck(not rec().get("code"), "code not stored")
 # device לפני needs_device → 409
 ck(c.post("/v2/api/me/fb/device", json={}).status_code == 409, "device before needs_device")
 
-# אישור (Task 6 יעשה דרך נתיב) → needs_code בשעות שקט נשלח מיד
+# אישור → ההודעה לסוכן מסבירה שפרטי הכניסה מוזנים בטופס המאובטח של הבוט, לא באפי
 store.mutate(lambda d: F.approve(d[ME], __import__("time").time()))
+at = A._fb_text(rec(), "approved")
+ck("טופס המאובטח" in at and "לא באפי" in at and LINK in at, at)
+# needs_code בשעות שקט נשלח מיד
 bot("needs_code")
 QUIET["on"] = True
 before = len(sent)
@@ -165,28 +168,28 @@ ck(rec()["status"] == "none", rec())
 # ניתוק מ-none → 409
 ck(c.post("/v2/api/me/fb/disconnect", json={}).status_code == 409, "disconnect from none")
 
-# ביטול בקשה ממתינה: חוזר ל-none, הסיסמה נמחקת, בלי הערה ובלי הודעה
-r = c.post("/v2/api/me/fb", json={"login": "a@b.co", "password": "Pw2", "consent": True})
+# ביטול בקשה ממתינה: חוזר ל-none, בלי הערה ובלי הודעה
+r = c.post("/v2/api/me/fb", json={"consent": True})
 ck(r.status_code == 200, r.json)   # שליחה 2 היום
 nw, ns = len(woke), len(sent)
 r = c.post("/v2/api/me/fb/disconnect", json={})
-ck(r.status_code == 200 and r.json["rec"]["status"] == "none" and not rec().get("pw"), r.json)
+ck(r.status_code == 200 and r.json["rec"]["status"] == "none", r.json)
 ck(len(woke) == nw and len(sent) == ns, "cancel: no wake, no message")
 
 # הגבלת קצב: 3 שליחות ביום
-ck(c.post("/v2/api/me/fb", json={"login": "a", "password": "b", "consent": True}).status_code == 200, "submit 3")
+ck(c.post("/v2/api/me/fb", json={"consent": True}).status_code == 200, "submit 3")
 c.post("/v2/api/me/fb/disconnect", json={})
-r = c.post("/v2/api/me/fb", json={"login": "a", "password": "b", "consent": True})
+r = c.post("/v2/api/me/fb", json={"consent": True})
 ck(r.status_code == 429, r.status_code)
 
-# sweep ב-tick: סיסמה שלא נמשכה 7 ימים → error + הודעה לסוכן
+# הגירה: רשומה ישנה עם סיסמה/כניסה — ה-tick מוחק את השדות; אושר נשאר אושר (אין יותר תפוגת סיסמה)
 def old(d):
-    d[ME].update(status="approved", pw="v1:x", approved_ts=1.0)
+    d[ME].update(status="approved", pw="v1:x", login="old@example.com", login_masked="ol***@example.com", approved_ts=1.0)
 store.mutate(old)
 ns = len(sent)
 j = c.get("/v2/api/me/fb").json
-ck(j["rec"]["status"] == "error" and not rec().get("pw"), j)
-ck(len(sent) == ns + 1 and sent[-1][0].endswith(ME), "error notified")
+ck(j["rec"]["status"] == "approved" and len(sent) == ns, j)
+ck(not any(k in rec() for k in ("pw", "login", "login_masked")) and "old@example.com" not in disk(), rec())
 
 # לסוכן יש רק מספר מרכזיה → אין הודעה, אין קריסה
 VPH.add(ME)
@@ -199,7 +202,7 @@ A._fb_notify({"agent9": "31234567", "status": "approved"}, "approved")
 ck(len(sent) == ns, "no message to landline")
 # משתמש בלי טלפון → 400, לא קורס
 SESS["phone"] = ""
-ck(c.post("/v2/api/me/fb", json={"login": "a", "password": "b", "consent": True}).status_code == 400, "no phone")
+ck(c.post("/v2/api/me/fb", json={"consent": True}).status_code == 400, "no phone")
 SESS["phone"] = "0541234567"
 
 # outbox שלא תואם יותר למצב — לא נשלח
@@ -209,7 +212,7 @@ S2 = {"phone": "0541111111", "name": "רוני", "role": "agent"}
 SESS.update(S2)
 QUIET["on"] = True
 ns = len(sent)
-ck(c.post("/v2/api/me/fb", json={"login": "r@example.com", "password": "q", "consent": True}).status_code == 200, "q submit")
+ck(c.post("/v2/api/me/fb", json={"consent": True}).status_code == 200, "q submit")
 ck(store.all()["541111111"].get("outbox") == ["requested"] and len(sent) == ns, "requested queued")
 ck(c.post("/v2/api/me/fb/disconnect", json={}).json["rec"]["status"] == "none", "cancel in quiet")
 ck(not store.all()["541111111"].get("outbox"), "cancel clears outbox")
@@ -243,10 +246,14 @@ A.send_text = _st
 if _fs: A._fb_send = _fs
 SESS.update({"phone": "0541234567", "name": "נדב", "role": "agent"})
 
-# FB_CRED_KEY חסר → disabled
+# FB_CRED_KEY חסר → רק הזנת הקוד לא זמינה; הבקשה עצמה עובדת
 os.environ.pop("FB_CRED_KEY")
-ck(c.get("/v2/api/me/fb").json["enabled"] is False, "enabled false")
-ck(c.post("/v2/api/me/fb", json={"login": "a", "password": "b", "consent": True}).json["reason"] == "disabled", "disabled submit")
+j = c.get("/v2/api/me/fb").json
+ck(j["enabled"] is True and j["code_enabled"] is False, j)
+SESS.update({"phone": "0546666666", "name": "בלי מפתח", "role": "agent"})
+r = c.post("/v2/api/me/fb", json={"consent": True})
+ck(r.status_code == 200 and r.json["rec"]["status"] == "pending_approval", r.json)
+SESS.update({"phone": "0541234567", "name": "נדב", "role": "agent"})
 ck(c.post("/v2/api/me/fb/code", json={"code": "123456"}).json["reason"] == "disabled", "disabled code")
 os.environ["FB_CRED_KEY"] = KEY
 

@@ -31,9 +31,17 @@ class DB:
 A._sbdb = DB()
 c = A.app.test_client()
 
-# צד שרת: בלי מפתח
+# צד שרת: בלי מפתח — רק קליטת הקוד לא זמינה; בקשה, אישור, שיוך ומתגים עובדים
 j = c.get("/v2/api/admin/fb").get_json()
-ck(j["ok"] and j["enabled"] is False and any(u["account"] == "nadav" for u in j["unlinked"]), j)
+ck(j["ok"] and j["enabled"] is True and j["code_enabled"] is False and any(u["account"] == "nadav" for u in j["unlinked"]), j)
+A._web_auth = lambda: {"phone": "0548888888", "name": "רוני", "role": "agent"}
+r = c.post("/v2/api/me/fb", json={"consent": True})
+ck(r.status_code == 200 and r.get_json()["rec"]["status"] == "pending_approval", r.get_json())
+A._web_auth = lambda: {"phone": "0509999999", "name": "אייל", "role": "admin"}
+r = c.post("/v2/api/admin/fb/approve", json={"agent9": "548888888"})
+ck(r.status_code == 200 and r.get_json()["rec"]["status"] == "approved", ("approve without key", r.get_json()))
+r = c.post("/v2/api/admin/fb/disconnect", json={"agent9": "548888888"})
+ck(r.status_code == 200, r.get_json())
 r = c.post("/v2/api/admin/fb/link", json={"account": "nadav", "agent": "נדב"})
 ck(r.status_code == 200 and r.get_json()["ok"] and r.get_json()["rec"]["status"] == "connected", r.get_json())
 r = c.post("/v2/api/admin/fb/fallback", json={"agent": "רון לוי", "on": True})

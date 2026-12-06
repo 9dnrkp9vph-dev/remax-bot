@@ -10,29 +10,30 @@ def ck(cond, msg=""):
     n += 1
 
 r = {}
-ck(F.submit(r, agent9="541234567", agent="נדב", login="a@b.co", pw_blob="X", profile_url="", consent_v="1", now=100) == "requested", "")
+ck(F.submit(r, agent9="541234567", agent="נדב", profile_url="", consent_v="2", now=100) == "requested", "")
 ck(r["status"] == "pending_approval" and r["account"] == "a541234567" and r["consent_ts"] == 100, r)
-ck(F.action(r) == "none" and not F.credentials_allowed(r), "no creds before approval")
-ck(F.approve(r, 200) == "approved" and F.action(r) == "connect" and F.credentials_allowed(r), "")
+ck(F.action(r) == "none", "nothing to do before approval")
+ck(not any(k in r for k in ("pw", "login", "login_masked")), "no credential fields on submit: %r" % r)
+ck(F.approve(r, 200) == "approved" and F.action(r) == "connect", "")
 ck(F.bot_status(r, "needs_code", {}, 300) == "needs_code", "")
 F.put_code(r, "C", 310)
 ck(F.public_view(r)["has_code"] is True and "code" not in F.public_view(r), "has_code view")
 ck(F.take_code(r, 320) == "C" and F.take_code(r, 321) is None, "code once")
 F.put_code(r, "C2", 400); ck(F.take_code(r, 400 + 601) is None and not r.get("code"), "code TTL 600")
 ck(F.bot_status(r, "connected", {"profile_name": "Nadav R"}, 500) == "connected", "")
-ck(not r.get("pw") and not r.get("code") and not F.credentials_allowed(r), "secrets wiped on connected")
+ck(not r.get("code"), "code wiped on connected")
 pv = F.public_view(r)
-ck("pw" not in pv and "login" not in pv and "outbox" not in pv and pv["login_masked"] == "a***@b.co", pv)
+ck("pw" not in pv and "login" not in pv and "login_masked" not in pv and "outbox" not in pv, pv)
 F.request_disconnect(r, 600); ck(F.action(r) == "disconnect", "")
 ck(F.bot_status(r, "removed", {}, 700) == "removed" and r["status"] == "none", "")
 # limits / bad states
 r2 = {}
 for i in range(3):
-    F.submit(r2, agent9="1", agent="x", login="l", pw_blob="p", profile_url="", consent_v="1", now=10 + i); F.reject(r2, 10 + i)
-try: F.submit(r2, agent9="1", agent="x", login="l", pw_blob="p", profile_url="", consent_v="1", now=20); ck(False, "4th submit")
+    F.submit(r2, agent9="1", agent="x", profile_url="", consent_v="1", now=10 + i); F.reject(r2, 10 + i)
+try: F.submit(r2, agent9="1", agent="x", profile_url="", consent_v="1", now=20); ck(False, "4th submit")
 except F.LimitError: ck(True, "")
-ck(F.submit(r2, agent9="1", agent="x", login="l", pw_blob="p", profile_url="", consent_v="1", now=20 + 86400 + 5) == "requested", "window slides")
-try: F.submit(r2, agent9="1", agent="x", login="l", pw_blob="p", profile_url="", consent_v="1", now=20 + 86400 + 6); ck(False, "submit while pending")
+ck(F.submit(r2, agent9="1", agent="x", profile_url="", consent_v="1", now=20 + 86400 + 5) == "requested", "window slides")
+try: F.submit(r2, agent9="1", agent="x", profile_url="", consent_v="1", now=20 + 86400 + 6); ck(False, "submit while pending")
 except F.StateError: ck(True, "")
 try: F.put_code({"status": "connected"}, "C", 1); ck(False, "code wrong state")
 except F.StateError: ck(True, "")
@@ -46,41 +47,45 @@ try: F.put_code(r5, "c", 1010); ck(False, "6th code")
 except F.LimitError: ck(True, "")
 ck(len(r5["code_puts"]) == 5, "limit list")
 # bot_status: code always deleted, error message trimmed, paused
-r6 = {"status": "needs_code", "code": "Z", "code_ts": 1, "pw": "P"}
+r6 = {"status": "needs_code", "code": "Z", "code_ts": 1}
 F.bot_status(r6, "paused", {"paused_until": "2026-12-10"}, 5)
 ck(not r6.get("code") and r6["paused_until"] == "2026-12-10" and r6["status"] == "paused", r6)
 F.bot_status(r6, "error", {"message": "x" * 500}, 6)
-ck(len(r6["message"]) == 300 and not r6.get("pw"), "error trimmed")
-# sweep
-r3 = {"status": "approved", "pw": "X", "approved_ts": 0}
-ck(F.sweep(r3, 7 * 86400 + 1) == "error" and not r3.get("pw"), "stale pw -> error")
+ck(len(r6["message"]) == 300, "error trimmed")
+# sweep: אין יותר תפוגת סיסמה — אושר נשאר אושר; שדות סיסמה ישנים נמחקים (הגירה)
+r3 = {"status": "approved", "pw": "v1:X", "login": "a@example.com", "login_masked": "a***@example.com", "approved_ts": 0}
+ck(F.sweep(r3, 30 * 86400) is None and r3["status"] == "approved", "approved never expires: %r" % r3)
+ck(not any(k in r3 for k in ("pw", "login", "login_masked")), "legacy credential fields stripped: %r" % r3)
+ck(not hasattr(F, "credentials_allowed") and not hasattr(F, "PW_TTL") and not hasattr(F, "mask_login"), "password helpers removed")
+try: F.submit({}, agent9="1", agent="x", login="l", pw_blob="p", profile_url="", consent_v="2", now=1); ck(False, "submit must not take a password")
+except TypeError: ck(True, "")
 r4 = {"status": "needs_device", "device_ts": 0, "updated_ts": 0}
 ck(F.sweep(r4, 1801) == "error", "device timeout 30m")
 ck(F.sweep({"status": "connected"}, 10 ** 9) is None, "sweep noop")
-# תיקון ביקורת 3: needs_code בלי קוד יותר מ-30 דקות → error, הסיסמה נמחקת
-rc = {"status": "approved", "agent9": "1", "account": "a1", "pw": "P", "approved_ts": 1000}
+# תיקון ביקורת 3: needs_code בלי קוד יותר מ-30 דקות → error
+rc = {"status": "approved", "agent9": "1", "account": "a1", "approved_ts": 1000}
 F.bot_status(rc, "needs_code", {}, 1000)
 ck(rc.get("code_wait_ts") == 1000 and F.public_view(rc).get("code_wait_ts") == 1000, "code_wait_ts set + public")
 ck(F.sweep(rc, 1000 + 1799) is None and rc["status"] == "needs_code", "still waiting at 29:59")
-ck(F.sweep(rc, 1000 + 1801) == "error" and rc["status"] == "error" and "pw" not in rc
+ck(F.sweep(rc, 1000 + 1801) == "error" and rc["status"] == "error"
    and "קוד" in rc["message"], rc)
 # קוד שהוזן לאחרונה מאריך את ההמתנה (הבוט באמצע הכניסה)
-rc2 = {"status": "approved", "agent9": "1", "account": "a1", "pw": "P", "approved_ts": 1000}
+rc2 = {"status": "approved", "agent9": "1", "account": "a1", "approved_ts": 1000}
 F.bot_status(rc2, "needs_code", {}, 1000); F.put_code(rc2, "C", 2700); F.take_code(rc2, 2710)
 ck(F.sweep(rc2, 1000 + 1900) is None and rc2["status"] == "needs_code", "recent code put extends wait")
 ck(F.sweep(rc2, 2700 + 1801) == "error", "then times out")
 # קוד שמור ותקף — לא פג
-rc3 = {"status": "needs_code", "agent9": "1", "pw": "P", "code_wait_ts": 0, "code": "C", "code_ts": 1795, "approved_ts": 0}
+rc3 = {"status": "needs_code", "agent9": "1", "code_wait_ts": 0, "code": "C", "code_ts": 1795, "approved_ts": 0}
 ck(F.sweep(rc3, 1801) is None and rc3["status"] == "needs_code", "stored valid code keeps it")
 # רשומה ישנה בלי code_wait_ts — מקבלת חותמת עכשיו ולא נכשלת מיד
-rc4 = {"status": "needs_code", "agent9": "1", "pw": "P", "updated_ts": 0, "approved_ts": 0}
+rc4 = {"status": "needs_code", "agent9": "1", "updated_ts": 0, "approved_ts": 0}
 ck(F.sweep(rc4, 5000) is None and rc4["code_wait_ts"] == 5000, "legacy gets timestamp")
 ck(F.sweep(rc4, 5000 + 1801) == "error", "legacy times out later")
 # יציאה מ-needs_code מוחקת את החותמת
 rc5 = {"status": "needs_code", "agent9": "1", "code_wait_ts": 5}
 F.bot_status(rc5, "connected", {}, 6); ck("code_wait_ts" not in rc5, "cleared on leave")
 # fix 1: action()
-ra = {"status": "approved", "pw": "x", "agent9": "1"}
+ra = {"status": "approved", "agent9": "1"}
 ck(F.action(ra) == "connect", "approved")
 F.bot_status(ra, "needs_code", {}, 10)
 ck(F.action(ra) == "none", "needs_code w/o code")
@@ -101,17 +106,17 @@ rr = {"status": "connected", "agent9": "1", "account": "a1"}
 ck(F.bot_status(rr, "removed", {}, 7) == "removed" and rr["status"] == "none", "first removed")
 snap = dict(rr)
 ck(F.bot_status(rr, "removed", {}, 8) is None and rr == snap, "retried removed: no event, no change")
-rq = {"status": "pending_approval", "agent9": "1", "account": "a1", "pw": "P", "requested_ts": 50, "login": "l"}
+rq = {"status": "pending_approval", "agent9": "1", "account": "a1", "requested_ts": 50}
 snap = dict(rq)
 ck(F.bot_status(rq, "removed", {}, 9) is None and rq == snap, "late removed keeps fresh request")
 for st0 in ("disconnecting", "connected", "paused", "error", "approved", "needs_code", "needs_device"):
-    rx = {"status": st0, "agent9": "1", "account": "a1", "pw": "P"}
-    ck(F.bot_status(rx, "removed", {}, 10) == "removed" and rx["status"] == "none" and "pw" not in rx, st0)
+    rx = {"status": st0, "agent9": "1", "account": "a1"}
+    ck(F.bot_status(rx, "removed", {}, 10) == "removed" and rx["status"] == "none", st0)
 ck(F.bot_status({"status": "disconnecting", "agent9": "1"}, "removed", {}, 6) == "removed", "disc->removed")
 ru = {"account": "eyal"}
 ck(F.bot_status(ru, "connected", {}, 5) == "connected" and ru["status"] == "connected", "unlinked accepts")
 # fix 3: payload fields
-rm = {"status": "approved", "agent9": "1", "pw": "x"}
+rm = {"status": "approved", "agent9": "1"}
 ck(F.bot_status(rm, "needs_code", {"message": "m" * 400}, 5) == "needs_code" and len(rm["message"]) == 300, "msg needs_code")
 ck(F.bot_status(rm, "needs_code", {"message": "m" * 400}, 6) == "needs_code", "repeat needs_code event")
 F.bot_status(rm, "needs_device", {"message": "ok?"}, 7); ck(rm["message"] == "ok?", "msg needs_device")
