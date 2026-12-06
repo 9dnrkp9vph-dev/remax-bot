@@ -47,7 +47,7 @@ ck(p.returncode == 0, p.stderr[:600])
 o = json.loads(p.stdout)
 for k in ("approved", "code", "device"):
     ck("v2FbDisconnect" in o[k] and "ביטול החיבור" in o[k] and "#FBEDED" in o[k], (k, o[k]))
-ck(o["expired"] == "לא הוזן קוד בזמן — לחץ נסה שוב", o["expired"])
+ck(o["expired"] == "הזמן להזנת הקוד עבר", ("neutral between 10 and 12 minutes — the retry button comes with the error state", o["expired"]))
 ck("פייסבוק תשלח קוד חדש" not in m.group(1), "no false promise")
 ck(o["keptSame"] == "123456", ("typed code kept on refresh of the same request", o["keptSame"]))
 ck(o["keptNew"] == "" and o["latest"] is True, ("new code request clears the typed code and shows only the latest detail", o))

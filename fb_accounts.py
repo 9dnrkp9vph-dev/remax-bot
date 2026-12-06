@@ -45,7 +45,7 @@ def decrypt(key, blob):
 CONSENT_V = "2"   # 06/12 ערב: הסכמה בלבד — פרטי הכניסה רק בטופס המאובטח של הבוט
 BOT_STATUSES = ("needs_code", "needs_device", "connected", "paused", "error", "removed")
 CODE_TTL = 600
-CODE_WAIT_TTL = 1800   # needs_code בלי קוד שהוזן — אחרי 30 דקות → error
+CODE_WAIT_TTL = 720    # needs_code בלי קוד — אחרי 12 דקות → error ("נסה שוב"). הבוט מחכה לקוד רק CODE_TTL (10 דק')
 DEVICE_TTL = 1800
 SUBMITS_MAX, SUBMITS_WINDOW = 3, 86400
 CODES_MAX, CODES_WINDOW = 5, 3600
@@ -257,7 +257,7 @@ def sweep(rec, now):
         if now - since > CODE_WAIT_TTL:
             _drop(rec, "code")
             rec.pop("code_wait_ts", None)
-            rec.update(status="error", message="לא הוזן קוד אימות בזמן — נסה שוב")
+            rec.update(status="error", message="לא הוזן קוד אימות בזמן — לחץ נסה שוב")
             _touch(rec, now)
             return "error"
     return None

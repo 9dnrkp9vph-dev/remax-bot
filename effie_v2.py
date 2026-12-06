@@ -824,7 +824,7 @@ function v2FbDate(v, withTime){
 }
 function v2FbClock(){
   var left = Math.max(0, Math.round((_v2fbEnd - Date.now()) / 1000));
-  if (!left) return 'לא הוזן קוד בזמן — לחץ נסה שוב';
+  if (!left) return 'הזמן להזנת הקוד עבר';   /* "לחץ נסה שוב" — רק במצב error, יחד עם הכפתור (עד 2 דק' אחרי) */
   return 'הקוד בתוקף עוד ' + Math.floor(left / 60) + ':' + (left % 60 < 10 ? '0' : '') + (left % 60);
 }
 var V2FB_IN = 'width:100%;box-sizing:border-box;background:#fff;border:1.5px solid #DCD6C8;border-radius:13px;padding:12px 13px;font-size:16px;font-family:inherit;color:#1E3A5F;outline:none';

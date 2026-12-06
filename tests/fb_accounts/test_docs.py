@@ -27,6 +27,7 @@ for t in ('"detail"', '"active"', "6–8", "yarin", "chai", "binyamin", "revital
           "wa.me", "agent_phone", "וירטואלי", "8 קבוצות", "CODE_WAIT_TTL", "X-Ingest-Key", "checkpoint",
           "17:08", "חתימה", "לפרטים נוספים"):
     ck(t in doc, ("doc missing", t))
+ck("`CODE_WAIT_TTL` = 720 שניות (12 דקות)" in doc and "1800" not in doc, "CODE_WAIT_TTL 12 minutes documented")
 ck("ניסיון חוזר בלי אישור חדש" in doc and "נסה שוב" in doc, "retry documented")
 ck("`agent_phone` ריק" in doc, "empty agent_phone documented")
 ck("5–15" not in doc, "no 5–15 minutes polling")
