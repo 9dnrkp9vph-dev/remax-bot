@@ -32,7 +32,7 @@ open(path, "w").write(BAD)
 c = A.app.test_client()
 H = {"X-Auth-Token": "t"}
 for meth, url, body, hdr in (("get", "/v2/api/me/fb", None, H),
-                             ("post", "/v2/api/me/fb", {"login": "a@example.com", "password": "x", "consent": True}, H),
+                             ("post", "/v2/api/me/fb", {"consent": True}, H),
                              ("post", "/v2/api/me/fb/disconnect", {}, H),
                              ("get", "/v2/api/admin/fb", None, H),
                              ("post", "/v2/api/admin/fb/fallback", {"agent9": "541234567", "on": True}, H),
