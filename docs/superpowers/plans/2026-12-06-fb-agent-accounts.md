@@ -54,7 +54,7 @@ ck(F.decrypt(key, b1) == "pw!", "roundtrip")
 ck("pw!" not in b1, "no plaintext")
 try: F.decrypt(F.load_key({"FB_CRED_KEY": base64.b64encode(os.urandom(32)).decode()}), b1); ck(False, "wrong key")
 except ValueError: ck(True, "")
-ck(F.mask_login("eyal.test@gmail.com") == "ey***@gmail.com", F.mask_login("eyal.test@gmail.com"))
+ck(F.mask_login("agent.test@example.com") == "ag***@example.com", F.mask_login("agent.test@example.com"))
 ck(F.mask_login("0541234567") == "05*****567", F.mask_login("0541234567"))
 ck(F.mask_login("") == "", "empty")
 ```
