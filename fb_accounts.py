@@ -1,6 +1,8 @@
 """Facebook agent accounts: credential encryption and masking (pure, no Flask)."""
 import base64
+import json
 import os
+import threading
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -44,3 +46,222 @@ def mask_login(s):
     if s.isdigit() and len(s) > 5:
         return s[:2] + "*" * (len(s) - 5) + s[-3:]
     return s[:2] + "***"
+
+
+# ---------------------------------------------------------------- states
+
+BOT_STATUSES = ("needs_code", "needs_device", "connected", "paused", "error", "removed")
+CODE_TTL = 600
+DEVICE_TTL = 1800
+PW_TTL = 7 * 86400
+SUBMITS_MAX, SUBMITS_WINDOW = 3, 86400
+CODES_MAX, CODES_WINDOW = 5, 3600
+
+
+class LimitError(Exception):
+    pass
+
+
+class StateError(Exception):
+    pass
+
+
+def account_for(agent9):
+    return "a" + agent9
+
+
+def _touch(rec, now):
+    rec["updated_ts"] = now
+
+
+def _drop(rec, *keys):
+    for k in keys:
+        rec.pop(k, None)
+    if "code" in keys:
+        rec.pop("code_ts", None)
+
+
+def _recent(lst, now, window):
+    return [t for t in (lst or []) if now - t < window]
+
+
+def submit(rec, *, agent9, agent, login, pw_blob, profile_url, consent_v, now):
+    if rec.get("status", "none") not in ("none", "error"):
+        raise StateError("submit not allowed from " + str(rec.get("status")))
+    subs = _recent(rec.get("submits"), now, SUBMITS_WINDOW)
+    if len(subs) >= SUBMITS_MAX:
+        rec["submits"] = subs
+        raise LimitError("too many submits")
+    subs.append(now)
+    _drop(rec, "code", "message", "paused_until", "profile_name")
+    rec.update(agent9=agent9, agent=agent, account=rec.get("account") or account_for(agent9),
+               status="pending_approval", login=login, pw=pw_blob, profile_url=profile_url,
+               consent_v=consent_v, consent_ts=now, requested_ts=now, submits=subs)
+    _touch(rec, now)
+    return "requested"
+
+
+def approve(rec, now):
+    if rec.get("status") != "pending_approval":
+        raise StateError("approve only from pending_approval")
+    _drop(rec, "code")
+    rec.update(status="approved", approved_ts=now)
+    _touch(rec, now)
+    return "approved"
+
+
+def reject(rec, now):
+    if rec.get("status") != "pending_approval":
+        raise StateError("reject only from pending_approval")
+    _drop(rec, "pw", "code")
+    rec["status"] = "none"
+    _touch(rec, now)
+    return "rejected"
+
+
+def request_disconnect(rec, now):
+    _drop(rec, "pw", "code")
+    rec["status"] = "disconnecting"
+    _touch(rec, now)
+
+
+def put_code(rec, code_blob, now):
+    if rec.get("status") != "needs_code":
+        raise StateError("code only in needs_code")
+    puts = _recent(rec.get("code_puts"), now, CODES_WINDOW)
+    if len(puts) >= CODES_MAX:
+        rec["code_puts"] = puts
+        raise LimitError("too many codes")
+    puts.append(now)
+    rec.update(code=code_blob, code_ts=now, code_puts=puts)
+    _touch(rec, now)
+
+
+def device_ack(rec, now):
+    if rec.get("status") != "needs_device":
+        raise StateError("ack only in needs_device")
+    _touch(rec, now)
+
+
+def take_code(rec, now):
+    blob = rec.get("code")
+    if not blob:
+        return None
+    ts = rec.get("code_ts") or 0
+    _drop(rec, "code")
+    _touch(rec, now)
+    return blob if now - ts <= CODE_TTL else None
+
+
+def bot_status(rec, status, payload, now):
+    """Apply a bot report. Returns the status as the event to notify, or None
+    when a status other than needs_code repeats unchanged. A stored code is always dropped."""
+    if status not in BOT_STATUSES:
+        raise StateError("bad status " + str(status))
+    payload = payload or {}
+    prev = rec.get("status")
+    _drop(rec, "code")
+    if status == "removed":
+        keep = {k: rec[k] for k in ("agent9", "agent", "account", "fallback", "submits", "code_puts") if k in rec}
+        rec.clear()
+        rec.update(keep, status="none")
+        _touch(rec, now)
+        return "removed"
+    rec["status"] = status
+    if status == "needs_device":
+        rec["device_ts"] = now
+    elif status == "connected":
+        _drop(rec, "pw")
+        rec.pop("message", None)
+        rec.pop("paused_until", None)
+        if payload.get("profile_name"):
+            rec["profile_name"] = str(payload["profile_name"])[:200]
+    elif status == "paused":
+        _drop(rec, "pw")
+        rec["paused_until"] = payload.get("paused_until")
+        if payload.get("message"):
+            rec["message"] = str(payload["message"])[:300]
+    elif status == "error":
+        _drop(rec, "pw")
+        rec["message"] = str(payload.get("message") or "")[:300]
+    _touch(rec, now)
+    if prev == status and status != "needs_code":
+        return None
+    return status
+
+
+def sweep(rec, now):
+    st = rec.get("status")
+    if (st in ("approved", "needs_code", "needs_device") and rec.get("pw")
+            and rec.get("approved_ts") is not None and now - rec["approved_ts"] > PW_TTL):
+        _drop(rec, "pw", "code")
+        rec.update(status="error", message="הסיסמה לא נמשכה — נסה שוב")
+        _touch(rec, now)
+        return "error"
+    if st == "needs_device":
+        since = rec.get("device_ts") if rec.get("device_ts") is not None else rec.get("updated_ts", 0)
+        if now - since > DEVICE_TTL:
+            _drop(rec, "pw", "code")
+            rec.update(status="error", message="לא התקבל אישור — נסה שוב")
+            _touch(rec, now)
+            return "error"
+    if rec.get("code") and now - (rec.get("code_ts") or 0) > CODE_TTL:
+        _drop(rec, "code")
+    return None
+
+
+def credentials_allowed(rec):
+    return rec.get("status") in ("approved", "needs_code", "needs_device") and bool(rec.get("pw"))
+
+
+def action(rec):
+    st = rec.get("status")
+    if st in ("approved", "needs_code", "needs_device"):
+        return "connect"
+    if st == "disconnecting":
+        return "disconnect"
+    return "none"
+
+
+_PUBLIC = ("agent9", "agent", "account", "status", "consent_ts", "consent_v", "profile_url",
+           "profile_name", "message", "paused_until", "groups_pending", "fallback",
+           "requested_ts", "approved_ts", "device_ts", "updated_ts")
+
+
+def public_view(rec):
+    v = {k: rec[k] for k in _PUBLIC if k in rec}
+    v.setdefault("status", "none")
+    v["login_masked"] = mask_login(rec.get("login"))
+    v["has_code"] = bool(rec.get("code"))
+    return v
+
+
+class Store:
+    def __init__(self, path):
+        self.path = path
+        self._lock = threading.Lock()
+
+    def _load(self):
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                d = json.load(f)
+            return d if isinstance(d, dict) else {}
+        except Exception:
+            return {}
+
+    def _save(self, data):
+        tmp = self.path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+        os.replace(tmp, self.path)
+
+    def all(self):
+        with self._lock:
+            return self._load()
+
+    def mutate(self, fn):
+        with self._lock:
+            data = self._load()
+            out = fn(data)
+            self._save(data)
+            return out

@@ -1,0 +1,71 @@
+import os, sys, tempfile, threading
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
+import fb_accounts as F
+
+n = 0
+def ck(cond, msg=""):
+    global n
+    if not cond:
+        print("FAIL", msg); sys.exit(1)
+    n += 1
+
+r = {}
+ck(F.submit(r, agent9="541234567", agent="נדב", login="a@b.co", pw_blob="X", profile_url="", consent_v="1", now=100) == "requested", "")
+ck(r["status"] == "pending_approval" and r["account"] == "a541234567" and r["consent_ts"] == 100, r)
+ck(F.action(r) == "none" and not F.credentials_allowed(r), "no creds before approval")
+ck(F.approve(r, 200) == "approved" and F.action(r) == "connect" and F.credentials_allowed(r), "")
+ck(F.bot_status(r, "needs_code", {}, 300) == "needs_code", "")
+F.put_code(r, "C", 310)
+ck(F.public_view(r)["has_code"] is True and "code" not in F.public_view(r), "has_code view")
+ck(F.take_code(r, 320) == "C" and F.take_code(r, 321) is None, "code once")
+F.put_code(r, "C2", 400); ck(F.take_code(r, 400 + 601) is None and not r.get("code"), "code TTL 600")
+ck(F.bot_status(r, "connected", {"profile_name": "Nadav R"}, 500) == "connected", "")
+ck(not r.get("pw") and not r.get("code") and not F.credentials_allowed(r), "secrets wiped on connected")
+pv = F.public_view(r)
+ck("pw" not in pv and "login" not in pv and "outbox" not in pv and pv["login_masked"] == "a***@b.co", pv)
+F.request_disconnect(r, 600); ck(F.action(r) == "disconnect", "")
+ck(F.bot_status(r, "removed", {}, 700) == "removed" and r["status"] == "none", "")
+# limits / bad states
+r2 = {}
+for i in range(3):
+    F.submit(r2, agent9="1", agent="x", login="l", pw_blob="p", profile_url="", consent_v="1", now=10 + i); F.reject(r2, 10 + i)
+try: F.submit(r2, agent9="1", agent="x", login="l", pw_blob="p", profile_url="", consent_v="1", now=20); ck(False, "4th submit")
+except F.LimitError: ck(True, "")
+ck(F.submit(r2, agent9="1", agent="x", login="l", pw_blob="p", profile_url="", consent_v="1", now=20 + 86400 + 5) == "requested", "window slides")
+try: F.submit(r2, agent9="1", agent="x", login="l", pw_blob="p", profile_url="", consent_v="1", now=20 + 86400 + 6); ck(False, "submit while pending")
+except F.StateError: ck(True, "")
+try: F.put_code({"status": "connected"}, "C", 1); ck(False, "code wrong state")
+except F.StateError: ck(True, "")
+try: F.bot_status({}, "bogus", {}, 1); ck(False, "bad status")
+except F.StateError: ck(True, "")
+try: F.approve({"status": "none"}, 1); ck(False, "approve from none")
+except F.StateError: ck(True, "")
+r5 = {"status": "needs_code"}
+for i in range(5): F.put_code(r5, "c", 1000 + i)
+try: F.put_code(r5, "c", 1010); ck(False, "6th code")
+except F.LimitError: ck(True, "")
+ck(len(r5["code_puts"]) == 5, "limit list")
+# bot_status: code always deleted, error message trimmed, paused
+r6 = {"status": "needs_code", "code": "Z", "code_ts": 1, "pw": "P"}
+F.bot_status(r6, "paused", {"paused_until": "2026-12-10"}, 5)
+ck(not r6.get("code") and r6["paused_until"] == "2026-12-10" and r6["status"] == "paused", r6)
+F.bot_status(r6, "error", {"message": "x" * 500}, 6)
+ck(len(r6["message"]) == 300 and not r6.get("pw"), "error trimmed")
+# sweep
+r3 = {"status": "approved", "pw": "X", "approved_ts": 0}
+ck(F.sweep(r3, 7 * 86400 + 1) == "error" and not r3.get("pw"), "stale pw -> error")
+r4 = {"status": "needs_device", "device_ts": 0, "updated_ts": 0}
+ck(F.sweep(r4, 1801) == "error", "device timeout 30m")
+ck(F.sweep({"status": "connected"}, 10 ** 9) is None, "sweep noop")
+# Store
+d = tempfile.mkdtemp()
+p = os.path.join(d, "fb.json")
+S = F.Store(p)
+ck(S.all() == {}, "missing file")
+ts = [threading.Thread(target=lambda i=i: S.mutate(lambda a: a.setdefault("k%d" % i, {"i": i}))) for i in range(20)]
+[t.start() for t in ts]; [t.join() for t in ts]
+ck(len(S.all()) == 20 and len(F.Store(p).all()) == 20, "20 threads no lost update")
+open(p, "w").write("{not json")
+ck(F.Store(p).all() == {}, "corrupt -> {}")
+ck(F.Store(p).mutate(lambda a: a.update(z={}) or "ret") == "ret" and "z" in F.Store(p).all(), "mutate after corrupt")
+print("OK", n)
