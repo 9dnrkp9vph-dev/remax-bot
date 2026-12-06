@@ -24046,8 +24046,14 @@ def register(app, G):
                     agent = next((a for a in agents if (by_canon.get(_canon(a)) or {}).get("fallback")),
                                  agents[0] if agents else "")
                     r = by_canon.get(_canon(agent)) if agent else None
+                # [06/12 בקשת הבוט] זמן, טקסט ותמונות — כדי שהבוט לא יצטרך לקרוא את הדף.
+                # לרילס הטקסט לא נשמר אצלנו (נבנה ברגע ההעלאה) → ריק, ותמונות רק לפוסט.
+                imgs = rec.get("images") if kind == "post" else None
                 out.append({"fb_url": url, "kind": kind, "agents": agents, "agent": agent,
-                            "agent_phone": _fb_phone(r) if r else "", "account": account})
+                            "agent_phone": _fb_phone(r) if r else "", "account": account,
+                            "created_at": str(rec.get("created_at") or ""),
+                            "text": str(rec.get("body") or "") if kind == "post" else "",
+                            "images": [str(u) for u in imgs if u] if isinstance(imgs, list) else []})
         return jsonify({"ok": True, "posts": out})
 
     # ── נתיבי הניהול /v2/api/admin/fb* — אייל בלבד (_is_dev). מנהלים אחרים: 403 ──

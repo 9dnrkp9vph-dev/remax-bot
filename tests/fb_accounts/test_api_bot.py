@@ -114,7 +114,7 @@ class FakeDB:
     days = []
     def social_recent(self, days):
         self.days.append(("s", days))
-        return [{"property_key": "K1", "fb_status": "ok", "fb_permalink": "https://fb.example.com/p1", "created_at": iso(now - 3600)},
+        return [{"property_key": "K1", "fb_status": "ok", "fb_permalink": "https://fb.example.com/p1", "created_at": iso(now - 3600), "body": "דירה למכירה", "images": ["https://img.example.com/1.jpg", ""]},
                 {"property_key": "K2", "fb_status": "ok", "fb_permalink": "https://fb.example.com/p2", "created_at": iso(now - 3600)},
                 {"property_key": "K1", "fb_status": "failed", "fb_permalink": None, "created_at": iso(now - 3600)},
                 {"property_key": "K1", "fb_status": "ok", "fb_permalink": "https://fb.example.com/old", "created_at": iso(now - 5 * 86400)}]
@@ -132,8 +132,11 @@ ck(len(p) == 3, p)
 ck(all(x["fb_url"] != "https://fb.example.com/old" for x in p), "since filters")
 p1 = [x for x in p if x["fb_url"] == "https://fb.example.com/p1"][0]
 ck(p1["agents"] == ["נדב"] and p1["agent"] == "נדב" and p1["agent_phone"] == "0" + ME and p1["account"] == ACC, p1)
+ck(p1["text"] == "דירה למכירה" and p1["images"] == ["https://img.example.com/1.jpg"] and p1["created_at"], p1)
 p2 = [x for x in p if x["fb_url"] == "https://fb.example.com/p2"][0]
 ck(p2["agents"] == ["זר", "נדב"] and p2["agent"] == "נדב" and p2["agent_phone"] == "0" + ME and p2["account"] == ACC, p2)
+r1 = [x for x in p if x["kind"] == "reel"][0]
+ck(r1["text"] == "" and r1["images"] == [] and r1["created_at"], r1)
 ck(FakeDB.days[-2:] == [("s", 2), ("v", 2)] or FakeDB.days[-2:] == [("s", 1), ("v", 1)], FakeDB.days)
 SP.soc_office_rows = lambda G: [{"מספר מודעה": "K1", "סוכן 1": "נדב"}, {"מספר מודעה": "K2", "סוכן 1": "זר"}]
 p = c.get("/v2/api/fbbot/posts?since=" + since.replace("+", "%2B"), headers=H).json["posts"]

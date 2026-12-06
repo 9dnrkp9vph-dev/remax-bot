@@ -93,13 +93,17 @@
 {"ok": true, "posts": [
   {"fb_url": "https://www.facebook.com/example/posts/1", "kind": "post",
    "agents": ["ישראל ישראלי"], "agent": "ישראל ישראלי",
-   "agent_phone": "05xxxxxxxx", "account": "a5xxxxxxxx"},
+   "agent_phone": "05xxxxxxxx", "account": "a5xxxxxxxx",
+   "created_at": "2026-12-06T09:12:00+00:00", "text": "דירת 4 חדרים למכירה...",
+   "images": ["https://img.example.com/1.jpg", "https://img.example.com/2.jpg"]},
   {"fb_url": "https://www.facebook.com/example/videos/2", "kind": "reel",
    "agents": ["דנה לוי", "אחר"], "agent": "דנה לוי",
-   "agent_phone": "", "account": null}
+   "agent_phone": "", "account": null,
+   "created_at": "2026-12-06T10:30:00+00:00", "text": "", "images": []}
 ]}
 ```
 - `kind`: `post` או `reel`.
+- `created_at`: מתי אפי העלתה לדף המשרד. `text`: הטקסט המלא של הפוסט כפי שעלה, ו-`images`: כתובות התמונות של הפוסט, כדי שלא תצטרך לקרוא את הדף. ברילס `text` ריק ו-`images` ריקה (הטקסט של הריל לא נשמר אצלנו) — לריל קוראים מהדף.
 - `account`: החשבון שממנו משכפלים. הסדר: הסוכן הראשון בנכס שמחובר ופעיל. אחרת, אם אחד הסוכנים מושהה (`paused`), `null`. אחרת, אם הגיבוי של אחד הסוכנים דולק, `fallback_account`. אחרת `null`.
 - **`account: null`**: לא משכפלים את הפוסט, ולא מנחשים חשבון אחר.
 - סוכן כבוי (`active: false`) לא משתתף בכלל: לא החשבון שלו, לא הגיבוי שלו, והוא לא חוסם סוכן אחר באותו נכס.
