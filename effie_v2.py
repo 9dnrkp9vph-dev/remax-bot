@@ -23452,6 +23452,208 @@ def register(app, G):
             pass
         return jsonify({"ok": True, "rec": _fba.public_view(snap)})
 
+    # ── נתיבי הגרוקבוט /v2/api/fbbot/* — X-Bot-Key מול FB_BOT_KEY (ריק = הכל 403) ──
+    # רק credentials ו-code מחזירים סוד; שום סוד לא נכנס ללוג או ליומן.
+    def _fb_bot_ok():
+        import hmac as _hmac
+        key = (os.environ.get("FB_BOT_KEY") or "").strip()
+        k = (request.headers.get("X-Bot-Key", "") or "").strip()
+        return bool(key) and bool(k) and _hmac.compare_digest(k, key)
+
+    def _fb_bot_deny():
+        return jsonify({"ok": False, "reason": "forbidden"}), 403
+
+    def _fb_fallback_acc():
+        return (os.environ.get("FB_BOT_FALLBACK_ACCOUNT") or "").strip() or "eyal"
+
+    def _fb_find(d, account):
+        """(key, rec) של הרשומה שה-account שלה תואם, או (None, None)."""
+        if not account:
+            return None, None
+        for k, r in d.items():
+            if isinstance(r, dict) and r.get("account") == account:
+                return k, r
+        return None, None
+
+    def _fb_phone(r):
+        a9 = str(r.get("agent9") or "")
+        return ("0" + a9) if a9 else ""
+
+    @app.route("/v2/api/fbbot/accounts", methods=["GET"])
+    def v2_api_fbbot_accounts():
+        if not _fb_bot_ok():
+            return _fb_bot_deny()
+        G["_fb_tick"]()
+        out = []
+        for k, r in G["_fb_store"]().all().items():
+            if not isinstance(r, dict) or r.get("status", "none") == "none" or not r.get("account"):
+                continue
+            out.append({"account": r["account"], "agent": "" if str(k).startswith("k:") else (r.get("agent") or ""),
+                        "agent_phone": _fb_phone(r), "status": r.get("status"), "action": _fba.action(r)})
+        return jsonify({"ok": True, "accounts": out, "fallback_account": _fb_fallback_acc()})
+
+    @app.route("/v2/api/fbbot/credentials", methods=["GET"])
+    def v2_api_fbbot_credentials():
+        if not _fb_bot_ok():
+            return _fb_bot_deny()
+        G["_fb_tick"]()
+        acc = str(request.args.get("account", "") or "").strip()
+        _k, r = _fb_find(G["_fb_store"]().all(), acc)
+        if r is None:
+            return jsonify({"ok": False, "reason": "unknown"}), 404
+        if not _fba.credentials_allowed(r):
+            return jsonify({"ok": False, "reason": "state"}), 409
+        key = G["_fb_key"]()
+        if key is None:
+            return jsonify({"ok": False, "reason": "unavailable"}), 409
+        try:
+            pw = _fba.decrypt(key, r.get("pw") or "")
+        except ValueError:
+            if log: log.warning("fbbot credentials: decrypt failed")
+            return jsonify({"ok": False, "reason": "unavailable"}), 409
+        try:
+            G["_log_activity"]("גרוקבוט", "system", "", "פייסבוק: פרטי כניסה", r.get("agent") or acc)
+        except Exception:
+            pass
+        return jsonify({"ok": True, "login": r.get("login") or "", "password": pw})
+
+    @app.route("/v2/api/fbbot/code", methods=["GET"])
+    def v2_api_fbbot_code():
+        if not _fb_bot_ok():
+            return _fb_bot_deny()
+        G["_fb_tick"]()
+        acc = str(request.args.get("account", "") or "").strip()
+        now = time.time()
+
+        def _take(d):
+            _k, r = _fb_find(d, acc)
+            if r is None:
+                return False, None
+            return True, _fba.take_code(r, now)
+        found, blob = G["_fb_store"]().mutate(_take)
+        if not found:
+            return jsonify({"ok": False, "reason": "unknown"}), 404
+        if not blob:
+            return jsonify({"ok": False, "reason": "no_code"})
+        key = G["_fb_key"]()
+        if key is None:
+            return jsonify({"ok": False, "reason": "unavailable"}), 409
+        try:
+            code = _fba.decrypt(key, blob)
+        except ValueError:
+            if log: log.warning("fbbot code: decrypt failed")
+            return jsonify({"ok": False, "reason": "unavailable"}), 409
+        return jsonify({"ok": True, "code": code})
+
+    @app.route("/v2/api/fbbot/status", methods=["POST"])
+    def v2_api_fbbot_status():
+        if not _fb_bot_ok():
+            return _fb_bot_deny()
+        G["_fb_tick"]()
+        b = request.get_json(silent=True) or {}
+        acc = str(b.get("account") or "").strip()[:100]
+        st = str(b.get("status") or "")
+        if not acc or st not in _fba.BOT_STATUSES:
+            return jsonify({"ok": False, "reason": "bad_request"}), 400
+        payload = {f: b[f] for f in ("message", "paused_until", "profile_name", "profile_url", "groups_pending")
+                   if f in b}
+        now = time.time()
+
+        def _st(d):
+            k, r = _fb_find(d, acc)
+            if r is None:
+                k = "k:" + acc
+                r = d.setdefault(k, {"account": acc, "agent": ""})
+            ev = _fba.bot_status(r, st, payload, now)
+            return k, ev, dict(r)
+        try:
+            k, ev, snap = G["_fb_store"]().mutate(_st)
+        except _fba.StateError:
+            return jsonify({"ok": False, "reason": "bad_status"}), 400
+        if ev:
+            try:
+                G["_fb_notify"](snap, ev, k)
+            except Exception as e:
+                if log: log.warning(f"fbbot status notify: {type(e).__name__}")
+        return jsonify({"ok": True, "status": snap.get("status"), "event": ev})
+
+    def _fb_parse_since(s):
+        import datetime as _dtm
+        try:
+            t = _dtm.datetime.fromisoformat(str(s or "").strip().replace("Z", "+00:00"))
+        except Exception:
+            return None
+        if t.tzinfo is None:
+            t = t.replace(tzinfo=_dtm.timezone.utc)
+        return t.timestamp()
+
+    @app.route("/v2/api/fbbot/posts", methods=["GET"])
+    def v2_api_fbbot_posts():
+        """פוסטים ורילס שאפי העלתה לדף המשרד מאז since, ולכל אחד החשבון לשכפול (decide_account)."""
+        if not _fb_bot_ok():
+            return _fb_bot_deny()
+        G["_fb_tick"]()
+        import math as _math
+        now = time.time()
+        since = _fb_parse_since(request.args.get("since"))
+        days = 2 if since is None else max(1, min(14, int(_math.ceil((now - since) / 86400.0))))
+        sb = G.get("_sbdb")
+
+        def _get(label, fn):
+            try:
+                return list(fn() or [])
+            except Exception as e:
+                if log: log.warning(f"fbbot posts: {label}: {type(e).__name__}")
+                return []
+        posts = _get("posts", lambda: sb.social_recent(days))
+        videos = _get("videos", lambda: sb.video_recent(days))
+        amap = {}
+        try:
+            import social_publish as _sp
+            for row in _sp.soc_office_rows(G):
+                k = _sp._key(row.get("מספר מודעה"))
+                if k and k not in amap:
+                    names = [" ".join(str(row.get(f) or "").split()) for f in ("סוכן 1", "סוכן 2")]
+                    amap[k] = [x for x in names if x]
+        except Exception as e:
+            if log: log.warning(f"fbbot posts: office rows: {type(e).__name__}")
+
+        def _canon(n):
+            try:
+                return G["_canon_key"](n)
+            except Exception:
+                return " ".join(str(n or "").split())
+        recs = [r for r in G["_fb_store"]().all().values() if isinstance(r, dict)]
+        by_acc = {r.get("account"): r for r in recs if r.get("account")}
+        by_canon = {}
+        for r in recs:
+            ck_ = _canon(r.get("agent") or "")
+            if ck_:
+                by_canon.setdefault(ck_, r)
+        fallback = _fb_fallback_acc()
+        out = []
+        for kind, rows, stf, urlf in (("post", posts, "fb_status", "fb_permalink"),
+                                      ("reel", videos, "fb_reel_status", "fb_reel_permalink")):
+            for rec in rows:
+                url = str(rec.get(urlf) or "").strip()
+                if rec.get(stf) != "ok" or not url:
+                    continue
+                if since is not None:
+                    ts = _fb_parse_since(rec.get("created_at"))
+                    if ts is not None and ts < since:
+                        continue
+                agents = list(amap.get(str(rec.get("property_key") or ""), []))
+                account = _fba.decide_account(agents, recs, fallback, _canon)
+                r = by_acc.get(account) if account else None
+                if r is not None and r.get("agent"):
+                    agent = r["agent"]
+                else:
+                    agent = agents[0] if agents else ""
+                    r = by_canon.get(_canon(agent)) if agent else None
+                out.append({"fb_url": url, "kind": kind, "agents": agents, "agent": agent,
+                            "agent_phone": _fb_phone(r) if r else "", "account": account})
+        return jsonify({"ok": True, "posts": out})
+
     @app.route("/v2/crm/parallel", methods=["GET"])
     def v2_crm_parallel_page():
         """[CRM-1] עמוד לדוח המקבילות — קורא את ה-API עם טוקן הכניסה של אפי (fbTok), כמו שאר המסכים."""
