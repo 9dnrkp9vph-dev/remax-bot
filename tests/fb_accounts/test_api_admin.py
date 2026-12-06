@@ -53,7 +53,8 @@ KEY = F.load_key(os.environ)
 ME, ACC = "541234567", "a541234567"
 H = {"X-Bot-Key": "k1"}
 ROUTES = (("get", "/v2/api/admin/fb"), ("post", "/v2/api/admin/fb/approve"), ("post", "/v2/api/admin/fb/reject"),
-          ("post", "/v2/api/admin/fb/disconnect"), ("post", "/v2/api/admin/fb/fallback"), ("post", "/v2/api/admin/fb/link"))
+          ("post", "/v2/api/admin/fb/disconnect"), ("post", "/v2/api/admin/fb/fallback"), ("post", "/v2/api/admin/fb/link"),
+          ("post", "/v2/api/admin/fb/active"))
 bodies = []
 def call(m, p, body=None):
     r = getattr(c, m)(p, json=body or {})
@@ -138,7 +139,7 @@ ck("k:nadav" not in d, "k: record moved")
 ck(d["543333333"]["status"] == "connected" and d["543333333"]["account"] == "nadav"
    and d["543333333"]["agent"] == "נדב" and d["543333333"]["profile_name"] == "Nadav P", d["543333333"])
 acc = c.get("/v2/api/fbbot/accounts", headers=H).json["accounts"]
-ck({"account": "nadav", "agent": "נדב", "agent_phone": "0543333333", "status": "connected", "action": "none"} in acc, acc)
+ck({"account": "nadav", "agent": "נדב", "agent_phone": "0543333333", "status": "connected", "action": "none", "active": True} in acc, acc)
 # שיוך נוסף לסוכן שכבר מחובר לחשבון אחר → 409
 c.post("/v2/api/fbbot/status", headers=H, json={"account": "eli", "status": "connected"})
 ck(call("post", "/v2/api/admin/fb/link", {"account": "eli", "agent": "נדב"}).status_code == 409, "link conflict")
@@ -163,6 +164,42 @@ ck(r.json["ok"] and r.json["rec"]["fallback"] is False, r.json)
 ck(call("post", "/v2/api/admin/fb/fallback", {"agent9": "549999998", "on": True}).status_code == 404, "fb unknown a9")
 j = call("get", "/v2/api/admin/fb").json
 ck("545555555" in [x["agent9"] for x in j["agents"]], "none record listed in agents")
+
+# מתג "פעיל" פר-סוכן: כבוי → ב-accounts active=false ו-action none (גם במצב אושר), ובפוסטים לא משויך אליו
+import social_publish as SP
+ck(call("post", "/v2/api/admin/fb/active", {"agent9": "543333333", "on": "no"}).status_code == 400, "active on must be bool")
+ck(call("post", "/v2/api/admin/fb/active", {"agent9": "549999998", "on": False}).status_code == 404, "active unknown a9")
+ck(call("post", "/v2/api/admin/fb/active", {"agent": "בלי", "on": False}).json["reason"] == "no_phone", "active no phone")
+r = call("post", "/v2/api/admin/fb/active", {"agent9": "543333333", "on": False})
+ck(r.json["ok"] and r.json["rec"]["active"] is False and store.all()["543333333"]["active"] is False, r.json)
+acc = {a["account"]: a for a in c.get("/v2/api/fbbot/accounts", headers=H).json["accounts"]}
+ck(acc["nadav"]["active"] is False and acc["nadav"]["action"] == "none", acc["nadav"])
+store.mutate(lambda d: d["543333333"].update(status="approved"))
+acc = {a["account"]: a for a in c.get("/v2/api/fbbot/accounts", headers=H).json["accounts"]}
+ck(acc["nadav"]["action"] == "none", ("inactive approved: no connect", acc["nadav"]))
+store.mutate(lambda d: d["543333333"].update(status="disconnecting"))
+acc = {a["account"]: a for a in c.get("/v2/api/fbbot/accounts", headers=H).json["accounts"]}
+ck(acc["nadav"]["action"] == "disconnect", ("inactive still disconnects", acc["nadav"]))
+store.mutate(lambda d: d["543333333"].update(status="connected", fallback=True))
+class PostsDB(FakeDB):
+    def social_recent(self, days):
+        return [{"property_key": "K9", "fb_status": "ok", "fb_permalink": "https://fb.example.com/p9", "created_at": iso(NOW - 60)}]
+    def video_recent(self, days):
+        return []
+A._sbdb = PostsDB()
+SP.soc_office_rows = lambda G: [{"מספר מודעה": "K9", "סוכן 1": "נדב"}]
+p = c.get("/v2/api/fbbot/posts", headers=H).json["posts"]
+ck(len(p) == 1 and p[0]["account"] is None, ("inactive: no account, no fallback", p))
+r = call("post", "/v2/api/admin/fb/active", {"agent9": "543333333", "on": True})
+ck(r.json["ok"] and r.json["rec"]["active"] is True, r.json)
+p = c.get("/v2/api/fbbot/posts", headers=H).json["posts"]
+ck(p[0]["account"] == "nadav", p)
+acc = {a["account"]: a for a in c.get("/v2/api/fbbot/accounts", headers=H).json["accounts"]}
+ck(acc["nadav"]["active"] is True, acc["nadav"])
+# סוכן בלי רשומה — לפי שם, נוצרת רשומה כבויה
+r = call("post", "/v2/api/admin/fb/active", {"agent": "רינה", "on": False})
+ck(r.json["ok"] and store.all()["545555555"]["active"] is False, r.json)
+A._sbdb = FakeDB()
 
 # שום סוד באף תשובה
 ck(all("Secr3t!" not in b and "moshe@example.com" not in b and "d@example.com" not in b for b in bodies), "no secrets")

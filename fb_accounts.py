@@ -243,8 +243,17 @@ def sweep(rec, now):
     return None
 
 
+def is_active(rec):
+    """מתג "פעיל בבוט" פר-סוכן (אייל). ברירת מחדל: פעיל — רק False מפורש מכבה."""
+    return rec.get("active") is not False
+
+
 def action(rec):
     st = rec.get("status")
+    if st == "disconnecting":
+        return "disconnect"   # ניתוק תמיד מותר, גם לסוכן כבוי
+    if not is_active(rec):
+        return "none"
     if st == "approved":
         return "connect"
     if st == "needs_code":
@@ -252,8 +261,6 @@ def action(rec):
     if st == "needs_device":
         ack = rec.get("device_ack_ts")
         return "connect" if ack is not None and ack >= (rec.get("device_ts") or 0) else "none"
-    if st == "disconnecting":
-        return "disconnect"
     return "none"
 
 
@@ -265,6 +272,7 @@ _PUBLIC = ("agent9", "agent", "account", "status", "consent_ts", "consent_v", "p
 def public_view(rec):
     v = {k: rec[k] for k in _PUBLIC if k in rec}
     v.setdefault("status", "none")
+    v["active"] = is_active(rec)
     v["has_code"] = bool(rec.get("code"))
     return v
 
@@ -323,9 +331,12 @@ def decide_account(agent_names, recs, fallback_account, canon):
 
     Order: the first matched record that is connected wins; otherwise any paused
     record means skip (None); otherwise a record with fallback on gives fallback_account;
-    otherwise None. Names and record agents are matched by canon(); empty keys never match."""
+    otherwise None. Names and record agents are matched by canon(); empty keys never match.
+    A record with active=False is ignored entirely: no own account, no fallback, no paused-skip."""
     by_canon = {}
     for r in recs or []:
+        if not is_active(r):
+            continue
         key = canon(r.get("agent") or "")
         if key:
             by_canon.setdefault(key, []).append(r)

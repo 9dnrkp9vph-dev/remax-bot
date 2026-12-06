@@ -51,7 +51,7 @@ var J = {ok:true, enabled:true, code_enabled:true, active:1, warn:false,
   agents:[{agent9:'501111111', agent:'דנה <x>', account:'a501111111', status:'pending_approval', login_masked:'d***@example.com'},
           {agent9:'502222222', agent:'יוסי כהן', account:'a502222222', status:'connected', profile_name:'Yossi K',
            last_post_ts: 1764990000, fallback:false},
-          {agent9:'503333333', agent:'רון לוי', account:'a503333333', status:'none', fallback:true}],
+          {agent9:'503333333', agent:'רון לוי', account:'a503333333', status:'none', fallback:true, active:false}],
   unlinked:[{account:'eli', status:'connected', profile_name:'Eli P'}, {account:'eyal', status:null, profile_name:''}]};
 var AG = ['דנה <x>', 'יוסי  כהן', 'רון לוי', 'מיכל אבן'];
 out.warn = fbAdmRender({ok:true, enabled:true, active:11, warn:true, pending:[], agents:[], unlinked:[]}, []);
@@ -64,6 +64,10 @@ fbAdmFallback(2, false);  /* רון — יש רשומה: agent9 */
 var mi = -1; FBADM.rows.forEach(function(x, i){ if (x.name === 'מיכל אבן') mi = i; });
 fbAdmFallback(mi, true);  /* מיכל — בלי רשומה: agent */
 out.posts = POSTS.slice();
+POSTS.length = 0;
+fbAdmActive(1, false);   /* יוסי — agent9 */
+fbAdmActive(mi, false);  /* מיכל — בלי רשומה: לפי שם */
+out.aposts = POSTS.slice();
 Promise.resolve().then(function(){ return new Promise(function(r){ setTimeout(r, 10); }); }).then(function(){
   out.toasts = TOASTS.slice();
   /* 403 → הכרטיס נשאר מוסתר */
@@ -99,6 +103,11 @@ ck(names.count("יוסי כהן") + names.count("יוסי  כהן") == 1 and "מ
 ck([x for x in o["rows"] if x[0] == "מיכל אבן"][0][1] == "", "michal no record")
 ck(o["posts"] == [["/v2/api/admin/fb/fallback", {"agent9": "503333333", "on": False}],
                   ["/v2/api/admin/fb/fallback", {"agent": "מיכל אבן", "on": True}]], o["posts"])
+ck("פעיל בבוט" in mn and mn.count("fbAdmActive(") == 4, "active switch per agent row")
+ck("כבוי — הבוט לא מתחבר ולא משכפל לו פוסטים" in mn, "inactive note for רון")
+ck(o["aposts"] == [["/v2/api/admin/fb/active", {"agent9": "502222222", "on": False}],
+                   ["/v2/api/admin/fb/active", {"agent": "מיכל אבן", "on": False}]], o["aposts"])
+ck("/v2/api/admin/fb/active" in html, "active route in page")
 ck(any("משויך" in t or "לא ניתן" in t for t in o["toasts"]), o["toasts"])
 ck(o["hidden403"] == "none" and o["shown"] != "none", (o["hidden403"], o["shown"]))
 print("OK", n)

@@ -63,7 +63,7 @@ ck(ticks, "tick called")
 ck(j["ok"] and j["fallback_account"] == "eyal", j)
 ck(len(j["accounts"]) == 1, "none skipped: %r" % j)
 a0 = j["accounts"][0]
-ck(a0 == {"account": ACC, "agent": "נדב", "agent_phone": "0" + ME, "status": "approved", "action": "connect"}, a0)
+ck(a0 == {"account": ACC, "agent": "נדב", "agent_phone": "0" + ME, "status": "approved", "action": "connect", "active": True}, a0)
 ck("login" not in str(j) and "password" not in str(j), "no credentials in accounts")
 
 # אין יותר נתיב credentials — פרטי הכניסה רק בכספת של הבוט (גם עם מפתח בוט תקין: 404)
@@ -99,7 +99,7 @@ ck(c.post("/v2/api/fbbot/status", headers=H, json={"account": "yyy", "status": "
 ck("k:yyy" not in store.all(), "bad status creates nothing")
 ck(c.post("/v2/api/fbbot/status", headers=H, json={"status": "connected"}).status_code == 400, "no account")
 acc = c.get("/v2/api/fbbot/accounts", headers=H).json["accounts"]
-ck({"account": "zzz", "agent": "", "agent_phone": "", "status": "connected", "action": "none"} in acc, acc)
+ck({"account": "zzz", "agent": "", "agent_phone": "", "status": "connected", "action": "none", "active": True} in acc, acc)
 
 # posts
 iso = lambda t: dt.datetime.fromtimestamp(t, dt.timezone.utc).isoformat()

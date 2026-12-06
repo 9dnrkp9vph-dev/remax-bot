@@ -881,7 +881,8 @@ function v2FbRender(j){
       '<button onclick="v2FbDevice()" style="' + V2FB_BTN + ';margin-top:10px">אישרתי</button>' + v2FbTrash('ביטול החיבור');
   } else if (st === 'connected'){
     var rec = (j.recent || []).slice(0, 5);
-    h = v2FbLine('#1FAF5E', 'מחובר ופעיל') +
+    h = (r.active === false ? v2FbLine('#8B8F99', 'מחובר — הפרסום כבוי כרגע') + v2FbSub('המשרד כיבה זמנית את הפרסום מהחשבון שלך.')
+         : v2FbLine('#1FAF5E', 'מחובר ופעיל')) +
       (r.profile_name ? '<div style="font-size:15px;font-weight:800;color:#1E3A5F;margin-top:4px">' + v2FbEsc(r.profile_name) + '</div>' : '') +
       (r.groups_pending ? v2FbSub('מחכה לאישור מנהלי הקבוצות') : '') +
       '<div style="font-size:12px;font-weight:700;color:#6B7280;margin-top:10px">פרסומים אחרונים</div>' +
@@ -3553,13 +3554,14 @@ function fbAdmRender(j, names){
   if (rows.length){
     h += '<div style="font-size:13px;font-weight:800;margin-top:4px">סוכנים</div>';
     h += rows.map(function(x, i){
-      var a = x.rec || {}, st = x.status, conn = st === 'connected', on = !!a.fallback;
+      var a = x.rec || {}, st = x.status, conn = st === 'connected', on = !!a.fallback, act = a.active !== false;
       var sub = [st ? (FBADM_ST[st] || st) : 'לא מחובר'];
       if (a.profile_name) sub.push(esc(a.profile_name));
       if (a.last_post_ts) sub.push('פרסום אחרון ' + esc(fbAdmDate(a.last_post_ts)));
       var trash = (x.agent9 && st && st !== 'none' && st !== 'disconnecting') ?
         '<button class="trashBtn" style="width:42px;height:42px;background:#FBEDED" aria-label="נתק" onclick="fbAdmAct(\'disconnect\',' + i + ')">' +
         '<svg width="17" height="17" viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" fill="none" stroke="#C24040" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' : '';
+      var atg = '<div class="tg' + (act ? ' on' : '') + '" role="switch" aria-checked="' + act + '" onclick="fbAdmActive(' + i + ',' + (!act) + ')"></div>';
       var tg = conn ?
         '<div class="tg" style="opacity:.45;cursor:default" aria-disabled="true"></div>' :
         '<div class="tg' + (on ? ' on' : '') + '" role="switch" aria-checked="' + on + '" onclick="fbAdmFallback(' + i + ',' + (!on) + ')"></div>';
@@ -3567,6 +3569,8 @@ function fbAdmRender(j, names){
         '<div style="display:flex;align-items:center;gap:10px;min-height:44px"><div style="flex:1;min-width:0">' +
         '<div style="font-size:13.5px;font-weight:700">' + esc(x.name) + '</div>' +
         '<div style="font-size:12px;color:#6B7280">' + (st === null ? 'לא מחובר' : sub.join(' · ')) + '</div></div>' + trash + '</div>' +
+        '<div class="swRow" style="gap:10px"><div style="min-width:0"><div class="lb" style="font-size:12.5px">פעיל בבוט</div>' +
+        (act ? '' : '<div class="sb">כבוי — הבוט לא מתחבר ולא משכפל לו פוסטים</div>') + '</div>' + atg + '</div>' +
         '<div class="swRow" style="gap:10px"><div style="min-width:0"><div class="lb" style="font-size:12.5px">גיבוי מהחשבון של אייל</div>' +
         (conn ? '<div class="sb">מחובר — מתפרסם מהחשבון שלו</div>' : '') + '</div>' + tg + '</div></div>';
     }).join('');
@@ -3615,6 +3619,12 @@ function fbAdmFallback(i, on){
   var body = x.agent9 ? {agent9: x.agent9, on: !!on} : {agent: x.name, on: !!on};
   return POST('/v2/api/admin/fb/fallback', body)
     .then(fbAdmDone(on ? 'הגיבוי הופעל' : 'הגיבוי כובה'), fbAdmFail);
+}
+function fbAdmActive(i, on){
+  var x = FBADM.rows[i]; if (!x) return;
+  var body = x.agent9 ? {agent9: x.agent9, on: !!on} : {agent: x.name, on: !!on};
+  return POST('/v2/api/admin/fb/active', body)
+    .then(fbAdmDone(on ? 'הסוכן פעיל בבוט' : 'הסוכן כובה בבוט'), fbAdmFail);
 }
 function fbAdmLink(i){
   var u = FBADM.unlinked[i], s = el('fbAdmSel' + i), nm = s && s.value;
@@ -23839,7 +23849,8 @@ def register(app, G):
             if not isinstance(r, dict) or r.get("status", "none") == "none" or not r.get("account"):
                 continue
             out.append({"account": r["account"], "agent": "" if str(k).startswith("k:") else (r.get("agent") or ""),
-                        "agent_phone": _fb_phone(r), "status": r.get("status"), "action": _fba.action(r)})
+                        "agent_phone": _fb_phone(r), "status": r.get("status"), "action": _fba.action(r),
+                        "active": _fba.is_active(r)})
         return jsonify({"ok": True, "accounts": out, "fallback_account": _fb_fallback_acc()})
 
     @app.route("/v2/api/fbbot/code", methods=["GET"])
@@ -23953,7 +23964,8 @@ def register(app, G):
                 return G["_canon_key"](n)
             except Exception:
                 return " ".join(str(n or "").split())
-        recs = [r for r in G["_fb_store"]().all().values() if isinstance(r, dict)]
+        # סוכן כבוי (מתג "פעיל בבוט") לא משתתף בכלל — לא חשבון שלו, לא גיבוי ולא דילוג
+        recs = [r for r in G["_fb_store"]().all().values() if isinstance(r, dict) and _fba.is_active(r)]
         by_acc = {r.get("account"): r for r in recs if r.get("account")}
         by_canon = {}
         for r in recs:
@@ -24141,11 +24153,8 @@ def register(app, G):
         _fb_admin_log(s, ("ניתוק " if wake else "ביטול בקשה ") + _fb_name(snap.get("agent")))
         return jsonify({"ok": True, "rec": _fba.public_view(snap)})
 
-    @app.route("/v2/api/admin/fb/fallback", methods=["POST"])
-    def v2_api_admin_fb_fallback():
-        s, deny = _fb_admin_gate()
-        if deny:
-            return deny
+    def _fb_admin_flag(s, field, labels):
+        """מתג פר-סוכן (fallback / active) לפי agent9, או לפי שם — אז נוצרת רשומה none אם אין."""
         b = request.get_json(silent=True) or {}
         on = b.get("on")
         if not isinstance(on, bool):
@@ -24168,14 +24177,29 @@ def register(app, G):
                 r = d[a9] = {"status": "none", "agent9": a9, "agent": name, "account": _fba.account_for(a9)}
             if name and not r.get("agent"):
                 r["agent"] = name
-            r["fallback"] = on
+            r[field] = on
             r["updated_ts"] = now
             return dict(r)
         snap = G["_fb_store"]().mutate(_fbk)
         if snap is None:
             return jsonify({"ok": False, "reason": "unknown"}), 404
-        _fb_admin_log(s, "גיבוי %s %s" % ("הודלק" if on else "כובה", _fb_name(snap.get("agent"))))
+        _fb_admin_log(s, "%s %s %s" % (labels[0], labels[1] if on else labels[2], _fb_name(snap.get("agent"))))
         return jsonify({"ok": True, "rec": _fba.public_view(snap)})
+
+    @app.route("/v2/api/admin/fb/fallback", methods=["POST"])
+    def v2_api_admin_fb_fallback():
+        s, deny = _fb_admin_gate()
+        if deny:
+            return deny
+        return _fb_admin_flag(s, "fallback", ("גיבוי", "הודלק", "כובה"))
+
+    @app.route("/v2/api/admin/fb/active", methods=["POST"])
+    def v2_api_admin_fb_active():
+        """מתג "פעיל בבוט" (ברירת מחדל פעיל). כבוי: הבוט לא מתחבר (action none) ולא משכפל לו פוסטים."""
+        s, deny = _fb_admin_gate()
+        if deny:
+            return deny
+        return _fb_admin_flag(s, "active", ("פעיל בבוט", "הודלק", "כובה"))
 
     @app.route("/v2/api/admin/fb/link", methods=["POST"])
     def v2_api_admin_fb_link():

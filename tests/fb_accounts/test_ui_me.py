@@ -50,6 +50,7 @@ out.device = R({ok:true, enabled:true, rec:{status:'needs_device'}});
 out.conn = R({ok:true, enabled:true, rec:{status:'connected', profile_name:'Nadav R', groups_pending:true},
               recent:[{ts:'2026-12-01T10:00:00+00:00', platform:'group', target:'12345'},
                       {ts:'2026-12-02T10:00:00+00:00', platform:'marketplace', target:'marketplace'}]});
+out.connOff = R({ok:true, enabled:true, rec:{status:'connected', active:false}, recent:[]});
 out.paused = R({ok:true, enabled:true, rec:{status:'paused', paused_until:'2026-12-09T08:00:00+00:00'}});
 out.error = R({ok:true, enabled:true, rec:{status:'error', message:'סיסמה שגויה'}});
 out.dis = R({ok:true, enabled:true, rec:{status:'disconnecting'}});
@@ -74,6 +75,7 @@ ck("אשר את הכניסה בטלפון שלך" in o["device"] and "אישרת
 ck("מחובר ופעיל" in o["conn"] and "Nadav R" in o["conn"] and "מחכה לאישור מנהלי הקבוצות" in o["conn"]
    and "מרקטפלייס" in o["conn"] and "קבוצה" in o["conn"] and "#FBEDED" in o["conn"] and "42px" in o["conn"]
    and "v2FbDisconnect" in o["conn"], o["conn"])
+ck("הפרסום כבוי כרגע" in o["connOff"] and "מחובר ופעיל" not in o["connOff"] and "הפרסום כבוי" not in o["conn"], o["connOff"])
 ck("מושהה עד" in o["paused"] and "09/12" in o["paused"], o["paused"])
 ck("סיסמה שגויה" in o["error"] and "בקש חיבור" in o["error"] and "v2fbConsent" in o["error"], o["error"])
 ck("מנתק" in o["dis"], o["dis"])

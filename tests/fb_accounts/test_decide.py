@@ -21,4 +21,15 @@ ck(F.decide_account(["נדב"], recs, "eyal", c) is None, "paused -> skip even w
 ck(F.decide_account(["רויטל"], recs, "eyal", c) == "eyal", "error = not connected -> switch decides")
 ck(F.decide_account(["זר"], recs, "eyal", c) is None, "unknown -> skip")
 ck(F.decide_account([], recs, "eyal", c) is None, "no agent -> skip")
+# מתג "פעיל" (החלטת בעל הבוט): סוכן כבוי לא מקבל פוסטים — לא מחשבון שלו ולא דרך גיבוי, ולא חוסם אחרים
+off = [{"agent": "אלי", "account": "eli", "status": "connected", "active": False},
+       {"agent": "יהודית", "account": "a5", "status": "none", "fallback": True, "active": False},
+       {"agent": "נדב", "account": "nadav", "status": "paused", "active": False},
+       {"agent": "רויטל", "account": "revital", "status": "connected"}]
+ck(F.decide_account(["אלי"], off, "eyal", c) is None, "inactive connected -> skip")
+ck(F.decide_account(["יהודית"], off, "eyal", c) is None, "inactive -> no fallback either")
+ck(F.decide_account(["אלי", "רויטל"], off, "eyal", c) == "revital", "inactive skipped, next connected wins")
+ck(F.decide_account(["נדב", "רויטל"], off, "eyal", c) == "revital", "inactive paused does not block")
+ck(F.decide_account(["אלי"], [dict(off[0], active=True)], "eyal", c) == "eli", "active true = normal")
+ck(F.public_view({"status": "connected"})["active"] is True and F.public_view(off[0])["active"] is False, "public active")
 print("OK", n)
