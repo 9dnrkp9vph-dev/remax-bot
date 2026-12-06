@@ -23505,6 +23505,12 @@ def register(app, G):
     def _fb_key():
         return _fba.load_key(os.environ)
 
+    @app.errorhandler(_fba.StoreError)
+    def _fb_store_broken(e):
+        """קובץ הרשומות פגום — הקובץ נשמר כמו שהוא (ועותק בצד), כל נתיב fb מחזיר שגיאה; שאר האתר לא מושפע."""
+        if log: log.error(f"fb store unreadable: {e}")
+        return jsonify({"ok": False, "reason": "store"}), 503
+
     def _fb_admin9():
         a = _last9(os.environ.get("FB_BOT_ADMIN_PHONE", ""))
         if a:

@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import shutil
 import threading
 
 from cryptography.exceptions import InvalidTag
@@ -65,6 +66,10 @@ class LimitError(Exception):
 
 class StateError(Exception):
     pass
+
+
+class StoreError(Exception):
+    """קובץ הרשומות פגום או לא קריא — לא קוראים ולא כותבים עד שמתקנים ביד."""
 
 
 def account_for(agent9):
@@ -282,12 +287,28 @@ class Store:
         self._lock = threading.Lock()
 
     def _load(self):
+        """קובץ חסר = ריק. קובץ פגום/לא קריא: עותק בצד (path.bad-<mtime>) ו-StoreError —
+        כדי ש-mutate לא ישמור {} מעל הנתונים."""
         try:
             with open(self.path, encoding="utf-8") as f:
                 d = json.load(f)
-            return d if isinstance(d, dict) else {}
-        except Exception:
+        except FileNotFoundError:
             return {}
+        except Exception as e:
+            self._backup()
+            raise StoreError("store unreadable: " + type(e).__name__) from e
+        if not isinstance(d, dict):
+            self._backup()
+            raise StoreError("store is not an object")
+        return d
+
+    def _backup(self):
+        try:
+            bak = "%s.bad-%d" % (self.path, int(os.path.getmtime(self.path)))
+            if not os.path.exists(bak):   # אותו קובץ פגום — עותק אחד, לא בכל בקשה
+                shutil.copy2(self.path, bak)
+        except Exception:
+            pass
 
     def _save(self, data):
         tmp = self.path + ".tmp"

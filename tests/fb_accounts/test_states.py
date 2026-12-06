@@ -127,7 +127,20 @@ ck(S.all() == {}, "missing file")
 ts = [threading.Thread(target=lambda i=i: S.mutate(lambda a: a.setdefault("k%d" % i, {"i": i}))) for i in range(20)]
 [t.start() for t in ts]; [t.join() for t in ts]
 ck(len(S.all()) == 20 and len(F.Store(p).all()) == 20, "20 threads no lost update")
+# תיקון ביקורת 4: קובץ פגום לא נדרס — נשמר עותק בצד ונזרקת שגיאה
 open(p, "w").write("{not json")
-ck(F.Store(p).all() == {}, "corrupt -> {}")
-ck(F.Store(p).mutate(lambda a: a.update(z={}) or "ret") == "ret" and "z" in F.Store(p).all(), "mutate after corrupt")
+try: F.Store(p).all(); ck(False, "corrupt all() must raise")
+except F.StoreError: ck(True, "")
+try: F.Store(p).mutate(lambda a: a.update(z={}) or "ret"); ck(False, "corrupt mutate must raise")
+except F.StoreError: ck(True, "")
+ck(open(p).read() == "{not json", "corrupt file preserved, not overwritten")
+baks = [f for f in os.listdir(d) if f.startswith("fb.json.bad-")]
+ck(len(baks) == 1 and open(os.path.join(d, baks[0])).read() == "{not json", baks)
+open(p, "w").write("[1, 2]")   # JSON תקין אבל לא מילון — גם פגום
+try: F.Store(p).mutate(lambda a: None); ck(False, "non-dict must raise")
+except F.StoreError: ck(True, "")
+ck(open(p).read() == "[1, 2]", "non-dict preserved")
+p2 = os.path.join(d, "missing.json")
+ck(F.Store(p2).all() == {} and F.Store(p2).mutate(lambda a: a.update(z={}) or "ret") == "ret"
+   and "z" in F.Store(p2).all(), "missing file -> empty, mutate creates")
 print("OK", n)
