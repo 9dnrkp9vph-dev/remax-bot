@@ -74,14 +74,6 @@ C3 = W.day_wa_counts(DAY, nb3, [], [], 0, canon)
 ck(C3["dups"] == [("בגין 28", ["רועי", "חי", "נחמי"])], C3["dups"])
 t3 = W.day_wa_text(C3, "01/11/2026")
 ck("כפילויות: נכס אחד עם יותר מפגישה (2 פגישות נוספות)\n• בגין 28: 3 (רועי, חי, נחמי)\n" in t3, t3)
-# 1ד. [06/12] פגישה חדשה באותו נכס שנשמרה עם חותמת ישנה — נספרת לפי יומן הקביעות של היום (לא לפי עריכה)
-nb4 = {"רוי::p9": {"status": "meeting", "agent": "רוי", "by": "נטלי", "pkey": "p9", "addr": "הפלוגות 17, חיפה", "meeting_at": at(9, d=YEST), "ts": at(11)},
-       "רוי::p8": {"status": "meeting", "agent": "רוי", "by": "נטלי", "pkey": "p8", "addr": "צפת 23", "meeting_at": at(9, d=YEST), "ts": at(12)},  # רק נערכה
-       "עוז::p9": {"status": "meeting", "agent": "עוז", "by": "רוני", "pkey": "p9", "addr": "הפלוגות 17, חיפה", "meeting_at": at(9, d=YEST), "ts": at(9, d=YEST)}}
-bk = [{"ts": at(11), "agent": "רוי", "addr": "הפלוגות 17, חיפה"}, {"ts": at(11), "agent": "עוז", "addr": "הפלוגות 17, חיפה"},
-      {"ts": at(10, d=YEST), "agent": "רוי", "addr": "צפת 23"}]
-C4 = W.day_wa_counts(DAY, nb4, [], [], 0, canon, booked=bk)
-ck(C4["meetings"] == 1 and C4["coord_detail"] == [("נטלי", 1, [("רוי", 1)])], (C4["meetings"], C4["coord_detail"]))
 # 2. [01/11 אייל 'תספור רק את החתמות קונים (ברגע שנחתמו)'] — רק מה שנחתם היום; נשלח ולא נחתם / נחתם אתמול — לא
 ck(C["buyers_sign"] == 1 and C["buyers_sign_by"] == [("רפי", 1)], (C["buyers_sign"], C.get("buyers_sign_by")))
 # 3. תהליכים חדשים מהיום + סה"כ פתוחים

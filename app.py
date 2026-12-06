@@ -14578,20 +14578,7 @@ def _day_wa_build_and_send(now, cfg=None):
     deleted = _src(lambda: [{"ts": a.get("ts"), "action": a.get("action"), "detail": a.get("target") or a.get("detail") or ""}
                             for a in _sbdb.fetch_activity_actions(time.time() - 2 * 86400, ["מחיקת תהליך", "מחיקת עסקה"])],
                    "deleted processes")
-    # [06/12] יומן הקביעות: 'סטטוס נכס נולד' · 'נקבעה פגישה · כתובת[ · לסוכן X]' (X חסר = מי שקבע לעצמו)
-    def _booked():
-        out = []
-        for a in _sbdb.fetch_activity_actions(time.time() - 2 * 86400, ["סטטוס נכס נולד"]):
-            d = str(a.get("detail") or "")
-            if not d.startswith("נקבעה פגישה · "):
-                continue
-            d = d[len("נקבעה פגישה · "):]
-            addr, _sep, ag = d.partition(" · לסוכן ")
-            out.append({"ts": a.get("ts"), "addr": addr,
-                        "agent": ag.strip() or _display_name_for(a.get("name") or "", a.get("phone") or "")})
-        return out
-    booked = _src(_booked, "meeting bookings")
-    c = _dw.day_wa_counts(now.date(), nb, sigs, deals, excl, canon=_canon_agent_name, deleted=deleted, booked=booked)
+    c = _dw.day_wa_counts(now.date(), nb, sigs, deals, excl, canon=_canon_agent_name, deleted=deleted)
     office = ((cfg.get("v2_office") or {}).get("name") or "").strip()
     text = _dw.day_wa_text(c, now.strftime("%d/%m/%Y"), office)
     to = re.sub(r"\D", "", os.environ.get("DAY_WA_TO") or "") or ("972" + OWNER_PUSH_ID)

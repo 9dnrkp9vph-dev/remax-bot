@@ -23,7 +23,7 @@ def _in(ts, b):
     return ts is not None and b[0] <= ts < b[1]
 
 
-def day_wa_counts(day, nb_status, sigs, deals, excl_now, canon, deleted=None, booked=None):
+def day_wa_counts(day, nb_status, sigs, deals, excl_now, canon, deleted=None):
     """nb_status = cfg['nbStatus'] (פגישות: status='meeting' + meeting_at = מתי נקבעה; 'by' = מי תיאם);
     sigs = [{agent, address, type, signed, ts}] (goals.g_sigs); deals = _deals_load(); excl_now = נכסי משרד בבלעדיות."""
     b = day_bounds(day)
@@ -37,22 +37,11 @@ def day_wa_counts(day, nb_status, sigs, deals, excl_now, canon, deleted=None, bo
     if not _bad(nb_status):
         # [02/11 אייל+מתן, 'פגישות / מי תיאם' שגוי] לפי הסוכן שהפגישה שלו; מי שתיאם לסוכן אחר — בשורה נפרדת
         by, coord, seen_m, pair, selfc, prop = _Counter(), _Counter(), set(), {}, _Counter(), {}
-        # [06/12] יומן הקביעות של היום (סטטוס נכס נולד · פגישה): פגישה חדשה באותו נכס לאותו סוכן נשמרה עד 06/12 עם
-        # חותמת הקביעה הקודמת — נספרת אם נשמרה היום ויש לה קביעה ביומן (עריכה לבד לא נרשמת שם)
-        norm = lambda a: " ".join(str(a or "").split())
-        bk = {}
-        for x in booked or []:
-            if isinstance(x, dict) and _in(parse_ts(x.get("ts")), b) and norm(x.get("addr")):
-                bk.setdefault(nm(x.get("agent")), []).append(norm(x.get("addr")))
-        def booked_today(rec, ag):
-            if _in(parse_ts(rec.get("meeting_at")), b):
-                return True
-            return _in(parse_ts(rec.get("ts")), b) and any(norm(rec.get("addr")).startswith(x) for x in bk.get(ag, []))
         for _k, rec in sorted((nb_status or {}).items(), key=lambda kv: str(kv[0])):
             if isinstance(rec, dict) and rec.get("status") == "meeting":
-                ag = nm(rec.get("agent") or rec.get("by"))
-                if not booked_today(rec, ag):
+                if not _in(parse_ts(rec.get("meeting_at")), b):
                     continue
+                ag = nm(rec.get("agent") or rec.get("by"))
                 # [02/11 אייל: 'נחמי זקס 9'] אותה פגישה שנשמרה כמה פעמים (לחיצה כפולה) = פגישה אחת
                 dk = (ag, str(rec.get("date") or "").strip(), " ".join(str(rec.get("addr") or "").split()))
                 if dk[1] and dk in seen_m:     # בלי מועד — אין דרך לדעת שזו אותה פגישה
