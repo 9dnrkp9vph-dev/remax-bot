@@ -198,4 +198,15 @@ A._sbdb = PrefDB()
 p = c.get("/v2/api/fbbot/posts", headers=H).json["posts"]
 ck(len(p) == 1 and p[0]["agents"] == ["נדב"], p)
 
+# agent_phone הוא תמיד הנייד האישי: מספר מרכזיה וירטואלי לא יוצא (לא ב-accounts ולא ב-posts)
+A._agent_vphones9 = lambda: {ME}
+acc = {a["account"]: a for a in c.get("/v2/api/fbbot/accounts", headers=H).json["accounts"]}
+ck(acc[ACC]["agent_phone"] == "", acc[ACC])
+p = c.get("/v2/api/fbbot/posts", headers=H).json["posts"]
+ck(p and all(x["agent_phone"] == "" for x in p), p)
+def _vboom(): raise RuntimeError("cfg")
+A._agent_vphones9 = _vboom
+ck(c.get("/v2/api/fbbot/accounts", headers=H).json["accounts"][0]["agent_phone"] == "", "lookup failure → empty, not the raw number")
+A._agent_vphones9 = lambda: set()
+ck(any(a["agent_phone"] == "0" + ME for a in c.get("/v2/api/fbbot/accounts", headers=H).json["accounts"]), "personal still shown")
 print("OK", n)

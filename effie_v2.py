@@ -23869,8 +23869,16 @@ def register(app, G):
         return None, None
 
     def _fb_phone(r):
-        a9 = str(r.get("agent9") or "")
-        return ("0" + a9) if a9 else ""
+        """הנייד האישי של הסוכן לבוט (wa.me בפוסט). מספר מרכזיה וירטואלי, או כשל בבדיקה — ריק, כמו _fb_target9."""
+        a9 = _last9(str(r.get("agent9") or ""))
+        if len(a9) != 9 or not a9.startswith("5"):
+            return ""
+        try:
+            if a9 in set(G["_agent_vphones9"]() or ()):
+                return ""
+        except Exception:
+            return ""
+        return "0" + a9
 
     @app.route("/v2/api/fbbot/accounts", methods=["GET"])
     def v2_api_fbbot_accounts():
