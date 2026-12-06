@@ -19,6 +19,7 @@ except Exception:   # pragma: no cover
     _IL = _dt.timezone(_dt.timedelta(hours=2))
 
 ACCOUNT_LABELS = {"eyal": "אייל", "eli": "אלי", "nadav": "נדב", "irena": "אירנה", "irina": "אירנה",
+                  "yarin": "ירין", "chai": "חי", "binyamin": "בנימין",
                   "revital": "רויטל"}
 PLATFORMS = ("group", "marketplace")
 COUNTED = ("live", "pending")

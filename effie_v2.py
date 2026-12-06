@@ -378,7 +378,8 @@ input, textarea, select{ font-size:16px !important; }
 .v2meOvl{position:fixed;inset:0;background:rgba(14,22,36,.45);z-index:400}
 .v2mePanel{position:fixed;left:0;right:0;bottom:0;z-index:401;background:#F7F5EE;border-radius:24px 24px 0 0;
     padding:10px 18px calc(env(safe-area-inset-bottom,0px) + 18px);display:flex;flex-direction:column;gap:14px;
-    max-width:600px;margin:0 auto;box-shadow:0 -12px 40px rgba(30,58,95,.18);font-family:'Heebo',sans-serif;color:#1E3A5F}
+    max-width:600px;margin:0 auto;box-shadow:0 -12px 40px rgba(30,58,95,.18);font-family:'Heebo',sans-serif;color:#1E3A5F;
+    max-height:92vh;overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box}
 .v2meGrip{width:44px;height:5px;border-radius:3px;background:#D9D3C5;margin:2px auto 0}
 .v2meBtn{display:flex;align-items:center;justify-content:center;width:100%;padding:13px 0;border-radius:13px;
     font-size:14.5px;font-weight:700;font-family:inherit;cursor:pointer;background:#fff;color:#1E3A5F;border:1.5px solid #DCD6C8}
@@ -706,6 +707,8 @@ function v2Me(){
     '<div style="display:flex;gap:8px">' +
     '<input id="v2meLic" type="text" inputmode="numeric" maxlength="10" placeholder="מספר הרישיון שלך" style="flex:1;min-width:0;background:#fff;border:1.5px solid #DCD6C8;border-radius:13px;padding:12px 13px;font-size:16px;font-family:inherit;color:#1E3A5F;outline:none">' +
     '<button onclick="v2MeSaveLic()" style="flex-shrink:0;padding:0 18px;border-radius:13px;background:#2E6BD6;color:#fff;border:0;font-size:14px;font-weight:700;font-family:inherit;cursor:pointer">שמירה</button></div></div>' +
+    '<div><div style="font-size:12px;font-weight:700;color:#6B7280;margin-bottom:6px">חיבור פייסבוק לפרסום אוטומטי</div>' +
+    '<div id="v2meFbBox" style="background:#fff;border:1.5px solid #E9E4D8;border-radius:13px;padding:11px 13px;font-size:13px;color:#6B7280">טוען…</div></div>' +
     '<div><div style="font-size:12px;font-weight:700;color:#6B7280;margin-bottom:6px">נוסח הפנייה לבעל נכס (נכס נולד) · <span style="font-weight:600">[שם] ו-[כתובת] מוחלפים אוטומטית</span></div>' +
     '<textarea id="v2meNbT" rows="3" style="width:100%;background:#fff;border:1.5px solid #DCD6C8;border-radius:13px;padding:12px 13px;font-size:16px;font-family:inherit;color:#1E3A5F;outline:none;resize:vertical;box-sizing:border-box"></textarea>' +
     '<div style="display:flex;gap:8px;margin-top:7px;align-items:center">' +
@@ -722,6 +725,7 @@ function v2Me(){
     '</div>';
   document.body.appendChild(w);
   v2GcalLoad(tok);
+  v2FbLoad(tok);
   fetch('/v2/api/me/license', {headers: {'X-Auth-Token': tok}}).then(function(r){ return r.json(); }).then(function(j){
     var f = document.getElementById('v2meLic');
     if (j && j.ok && f) f.value = j.license || '';
@@ -801,6 +805,210 @@ function v2MeUpload(inp){
   };
   img.src = URL.createObjectURL(f);
 }
+/* [FB-ME] */
+/* [FB-AGENT 06/12] חיבור פייסבוק לפרסום אוטומטי — כרטיס באזור האישי. הבקשה היא הסכמה בלבד: פרטי הכניסה
+   לפייסבוק לא עוברים דרך אפי — הם מוזנים בטופס המאובטח של הבוט (אייל שולח קישור אחרי האישור).
+   קוד אימות נשלח פעם אחת לשרת (מוצפן שם) ולא נשמר בדפדפן. רענון כל 20 שנ' רק כשהבוט באמצע. */
+var V2FB_POLL = {approved: 1, needs_code: 1, needs_device: 1, disconnecting: 1};
+var _v2fbT = null, _v2fbClk = null, _v2fbEnd = 0, _v2fbSt = '', _v2fbSig = '', _v2fbBusy = false, _v2fbWait = '';
+function v2FbPolls(st){ return !!V2FB_POLL[st]; }
+function v2FbEsc(s){
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; });
+}
+function v2FbDate(v, withTime){
+  if (v == null || v === '') return '';
+  var d = (typeof v === 'number' || /^\d+(\.\d+)?$/.test(String(v))) ? new Date(Number(v) * (Number(v) < 1e12 ? 1000 : 1)) : new Date(String(v));
+  if (isNaN(d.getTime())) return '';
+  function p(x){ return (x < 10 ? '0' : '') + x; }
+  return p(d.getDate()) + '/' + p(d.getMonth() + 1) + (withTime ? ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) : '');
+}
+function v2FbClock(){
+  var left = Math.max(0, Math.round((_v2fbEnd - Date.now()) / 1000));
+  if (!left) return 'הזמן להזנת הקוד עבר';   /* "לחץ נסה שוב" — רק במצב error, יחד עם הכפתור (עד 2 דק' אחרי) */
+  return 'הקוד בתוקף עוד ' + Math.floor(left / 60) + ':' + (left % 60 < 10 ? '0' : '') + (left % 60);
+}
+var V2FB_IN = 'width:100%;box-sizing:border-box;background:#fff;border:1.5px solid #DCD6C8;border-radius:13px;padding:12px 13px;font-size:16px;font-family:inherit;color:#1E3A5F;outline:none';
+var V2FB_BTN = 'display:flex;align-items:center;justify-content:center;width:100%;min-height:44px;border-radius:13px;background:#2E6BD6;color:#fff;border:0;font-size:14.5px;font-weight:700;font-family:inherit;cursor:pointer';
+function v2FbLine(color, text){
+  return '<div style="display:flex;align-items:flex-start;gap:7px;font-size:14px;font-weight:700;color:#1E3A5F;line-height:1.5">' +
+    '<span style="width:9px;height:9px;border-radius:50%;flex-shrink:0;margin-top:6px;background:' + color + '"></span><span>' + text + '</span></div>';
+}
+function v2FbSub(text){ return '<div style="font-size:12.5px;color:#5B6472;line-height:1.55;margin-top:4px">' + text + '</div>'; }
+function v2FbForm(){
+  return '<div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">' +
+    '<label style="display:flex;align-items:flex-start;gap:9px;font-size:13px;color:#1E3A5F;line-height:1.5;cursor:pointer;min-height:44px">' +
+    '<input id="v2fbConsent" type="checkbox" style="width:20px;height:20px;margin:2px 0 0;flex-shrink:0;accent-color:#2E6BD6">' +
+    '<span>אני מאשר/ת לבוט של המשרד להתחבר לחשבון הפייסבוק שלי ולפרסם בו נכסים</span></label>' +
+    v2FbSub('אחרי אישור המשרד אייל ישלח לך קישור לטופס המאובטח של הבוט, ושם מזינים את פרטי הכניסה לפייסבוק. באפי לא מזינים סיסמה.') +
+    '<button id="v2fbGo" onclick="v2FbSubmit()" style="' + V2FB_BTN + '">בקש חיבור</button></div>';
+}
+function v2FbTrash(label){
+  return '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding-top:10px;border-top:1px solid #E9E4D8">' +
+    '<span style="font-size:13px;font-weight:700;color:#5B6472">' + label + '</span>' +
+    '<button onclick="v2FbDisconnect()" aria-label="' + label + '" style="width:42px;height:42px;flex-shrink:0;border:none;border-radius:12px;background:#FBEDED;color:#C24040;cursor:pointer;display:flex;align-items:center;justify-content:center">' +
+    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg></button></div>';
+}
+function v2FbRender(j){
+  j = j || {};
+  var r = j.rec || {}, st = r.status || 'none', h = '';
+  var intro = v2FbSub('הנכסים שלך יעלו מהחשבון שלך לקבוצות ולמרקטפלייס');
+  if (st === 'none'){
+    h = v2FbLine('#8B8F99', 'לא מחובר') + intro + v2FbForm();
+  } else if (st === 'error'){
+    h = v2FbLine('#C29435', v2FbEsc(r.message || 'החיבור נכשל')) + (r.can_retry ?
+      v2FbSub('המשרד כבר אישר — אפשר לנסות שוב, בלי אישור חדש.') +
+      '<button onclick="v2FbRetry()" style="' + V2FB_BTN + ';margin-top:10px">נסה שוב</button>'
+      : v2FbSub('אפשר לבקש חיבור מחדש.') + v2FbForm());
+  } else if (st === 'pending_approval'){
+    h = v2FbLine('#C29435', 'ממתין לאישור המשרד') +
+      v2FbSub('הבקשה נשלחה' + (r.requested_ts ? ' ב-' + v2FbDate(r.requested_ts, false) : '') + '. נעדכן אותך בוואטסאפ.') +
+      v2FbTrash('ביטול הבקשה');
+  } else if (st === 'approved'){
+    h = v2FbLine('#C29435', 'אושר — נשאר להזין את פרטי הכניסה בטופס של הבוט') +
+      v2FbSub('אייל ישלח לך קישור לטופס המאובטח של הבוט. שם מזינים את פרטי הכניסה לפייסבוק (לא באפי). אחר כך הבוט מתחבר בסבב הקרוב שלו — כל שעה עגולה, א\'–ו\' 08:00–20:00.') +
+      v2FbSub('ייתכן שפייסבוק תשלח לך קוד או תבקש אישור בטלפון — זה יופיע כאן.') + v2FbTrash('ביטול החיבור');
+  } else if (st === 'needs_code'){
+    var base = Number(r.code_wait_ts || r.updated_ts) > 0 ? Number(r.code_wait_ts || r.updated_ts) * 1000 : Date.now();
+    _v2fbEnd = base + 600000;
+    h = v2FbLine('#C29435', 'פייסבוק שלחה לך קוד') +
+      (r.detail ? v2FbSub(v2FbEsc(r.detail)) : '') +
+      (r.message ? v2FbSub(v2FbEsc(r.message)) : (r.detail ? '' : v2FbSub('הקלד את הקוד שקיבלת מפייסבוק (SMS או אימייל).'))) +
+      (r.has_code ? v2FbSub('הקוד התקבל — הבוט ממשיך את החיבור.') : '') +
+      (j.code_enabled === false ? v2FbSub('הזנת הקוד באפי לא זמינה כרגע — פנה לאייל.') :
+      '<div style="display:flex;gap:8px;margin-top:10px">' +
+      '<input id="v2fbCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="הקוד" dir="ltr" style="' + V2FB_IN + ';flex:1;min-width:0;text-align:center;letter-spacing:2px">' +
+      '<button onclick="v2FbCode()" style="flex-shrink:0;min-height:44px;padding:0 18px;border-radius:13px;background:#2E6BD6;color:#fff;border:0;font-size:14px;font-weight:700;font-family:inherit;cursor:pointer">שלח קוד</button></div>' +
+      '<div id="v2fbTimer" style="font-size:12px;color:#8B8F99;margin-top:6px">' + v2FbClock() + '</div>') + v2FbTrash('ביטול החיבור');
+  } else if (st === 'needs_device'){
+    h = v2FbLine('#C29435', 'אשר את הכניסה בטלפון שלך (פייסבוק שואלת \'האם זה אתה?\')') +
+      v2FbSub('פתח את אפליקציית פייסבוק בטלפון, אשר שזה אתה, ואז לחץ "אישרתי".') +
+      (r.detail ? v2FbSub(v2FbEsc(r.detail)) : '') +
+      '<button onclick="v2FbDevice()" style="' + V2FB_BTN + ';margin-top:10px">אישרתי</button>' + v2FbTrash('ביטול החיבור');
+  } else if (st === 'connected'){
+    var rec = (j.recent || []).slice(0, 5);
+    h = (r.active === false ? v2FbLine('#8B8F99', 'מחובר — הפרסום כבוי כרגע') + v2FbSub('המשרד כיבה זמנית את הפרסום מהחשבון שלך.')
+         : v2FbLine('#1FAF5E', 'מחובר ופעיל')) +
+      (r.profile_name ? '<div style="font-size:15px;font-weight:800;color:#1E3A5F;margin-top:4px">' + v2FbEsc(r.profile_name) + '</div>' : '') +
+      (r.groups_pending ? v2FbSub('מחכה לאישור מנהלי הקבוצות') : '') +
+      '<div style="font-size:12px;font-weight:700;color:#6B7280;margin-top:10px">פרסומים אחרונים</div>' +
+      (rec.length ? rec.map(function(p){
+        var pl = p.platform === 'marketplace' ? 'מרקטפלייס' : 'קבוצה';
+        return '<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;color:#1E3A5F;padding:5px 0;border-bottom:1px solid #F0EDE3">' +
+          '<span>' + pl + (p.platform !== 'marketplace' && p.target ? ' <span style="color:#8B8F99" dir="ltr">' + v2FbEsc(p.target) + '</span>' : '') + '</span>' +
+          '<span style="color:#8B8F99;flex-shrink:0" dir="ltr">' + v2FbDate(p.ts, true) + '</span></div>';
+      }).join('') : v2FbSub('עוד אין פרסומים מהחשבון ב-30 הימים האחרונים.')) +
+      v2FbTrash('ניתוק החשבון');
+  } else if (st === 'paused'){
+    var until = v2FbDate(r.paused_until, false);
+    h = v2FbLine('#C29435', until ? 'מושהה עד ' + until : 'מושהה זמנית') +
+      v2FbSub('פייסבוק הגבילה זמנית את הפרסום מהחשבון. הבוט יחזור לפרסם לבד.') +
+      (r.message ? v2FbSub(v2FbEsc(r.message)) : '') + v2FbTrash('ניתוק החשבון');
+  } else if (st === 'disconnecting'){
+    h = v2FbLine('#8B8F99', 'מנתק…') + v2FbSub('הבוט מוחק את החיבור בסבב הקרוב שלו (כל שעה עגולה).');
+  } else {
+    h = v2FbLine('#8B8F99', v2FbEsc(st));
+  }
+  if (r.active === false && (st === 'approved' || st === 'needs_code' || st === 'needs_device'))
+    h = v2FbSub('הפרסום כבוי כרגע ע"י אייל') + h;
+  return h;
+}
+/* end pure render */
+function v2FbTok(){ try{ return localStorage.getItem('fbTok'); }catch(e){ return null; } }
+function v2FbStop(){
+  if (_v2fbT){ clearInterval(_v2fbT); _v2fbT = null; }
+  if (_v2fbClk){ clearInterval(_v2fbClk); _v2fbClk = null; }
+}
+function v2FbApply(j){
+  var b = document.getElementById('v2meFbBox');
+  if (!b){ v2FbStop(); return; }
+  var st = (j && j.rec && j.rec.status) || 'none';
+  var sig = JSON.stringify([j && j.code_enabled, j && j.rec, j && j.recent]);
+  if (sig !== _v2fbSig){
+    /* קוד שהוקלד נשמר רק לאותה בקשת קוד; בקשה חדשה (code_wait_ts אחר) מבטלת את הקודמת */
+    var wait = (j && j.rec && j.rec.code_wait_ts) || '';
+    var keep = st === _v2fbSt && wait === _v2fbWait && document.getElementById('v2fbCode') ? document.getElementById('v2fbCode').value : '';
+    _v2fbSig = sig; _v2fbSt = st; _v2fbWait = wait;
+    b.innerHTML = v2FbRender(j);
+    if (keep && document.getElementById('v2fbCode')) document.getElementById('v2fbCode').value = keep;
+  }
+  if (_v2fbClk){ clearInterval(_v2fbClk); _v2fbClk = null; }
+  if (st === 'needs_code'){
+    _v2fbClk = setInterval(function(){
+      var t = document.getElementById('v2fbTimer');
+      if (!t){ clearInterval(_v2fbClk); _v2fbClk = null; return; }
+      t.textContent = v2FbClock();
+    }, 1000);
+  }
+  if (j && v2FbPolls(st)){
+    if (!_v2fbT) _v2fbT = setInterval(function(){
+      if (!document.getElementById('v2meFbBox')){ v2FbStop(); return; }
+      v2FbLoad(v2FbTok(), true);
+    }, 20000);
+  } else if (_v2fbT){ clearInterval(_v2fbT); _v2fbT = null; }
+}
+function v2FbLoad(tok, quiet){
+  if (!quiet){ _v2fbSig = ''; _v2fbSt = ''; }
+  fetch('/v2/api/me/fb', {headers: {'X-Auth-Token': tok || ''}}).then(function(r){ return r.json(); }).then(function(j){
+    if (j && j.ok) v2FbApply(j);
+    else if (!quiet){ var b = document.getElementById('v2meFbBox'); if (b) b.textContent = 'לא ניתן לטעון את חיבור הפייסבוק'; }
+  }).catch(function(){
+    if (quiet) return;
+    var b = document.getElementById('v2meFbBox'); if (b) b.textContent = 'לא ניתן לטעון את חיבור הפייסבוק';
+  });
+}
+var V2FB_CODE_RE = /^\d{6,8}$/;   /* קודי פייסבוק: 6 ספרות (SMS/אימייל), 6–8 (מחולל קודים / קודי גיבוי) */
+var V2FB_WHY = {disabled: 'הזנת הקוד באפי לא זמינה כרגע — פנה לאייל', consent: 'צריך לסמן את האישור לבוט', limit: 'הגעת למספר הניסיונות להיום — נסה שוב מחר',
+  state: 'המצב השתנה — הכרטיס התעדכן', bad_code: 'הקוד צריך להיות 6–8 ספרות',
+  no_phone: 'אין מספר טלפון בחשבון שלך באפי'};
+function v2FbPost(path, body, okMsg){
+  if (_v2fbBusy) return;
+  _v2fbBusy = true;
+  fetch(path, {method: 'POST', headers: {'X-Auth-Token': v2FbTok() || '', 'Content-Type': 'application/json'}, body: JSON.stringify(body || {})})
+    .then(function(r){ return r.json().catch(function(){ return {ok: false, reason: r.status === 429 ? 'limit' : r.status === 409 ? 'state' : ''}; }); })
+    .then(function(j){
+      _v2fbBusy = false;
+      if (j && j.ok){ v2meToast(okMsg); v2FbLoad(v2FbTok()); return; }
+      var why = j && j.reason;
+      v2meToast(V2FB_WHY[why] || 'שגיאה — נסה שוב');
+      if (why === 'state' || why === 'disabled') v2FbLoad(v2FbTok());
+    }).catch(function(){ _v2fbBusy = false; v2meToast('שגיאה — בדוק את החיבור לאינטרנט'); });
+}
+function v2FbSubmit(){
+  var C = document.getElementById('v2fbConsent');
+  if (!(C && C.checked)){ v2meToast(V2FB_WHY.consent); return; }
+  v2FbPost('/v2/api/me/fb', {consent: true}, 'הבקשה נשלחה לאישור המשרד');
+}
+function v2FbRetry(){   /* ההסכמה כבר נרשמה באותה גרסה — השרת מחזיר ישר ל"אושר" */
+  v2FbPost('/v2/api/me/fb', {consent: true}, 'מנסים שוב — הבוט יתחבר בסבב הקרוב');
+}
+function v2FbCode(){
+  var f = document.getElementById('v2fbCode');
+  var code = (f && f.value || '').replace(/\D/g, '');
+  if (!V2FB_CODE_RE.test(code)){ v2meToast(V2FB_WHY.bad_code); return; }
+  f.value = '';
+  v2FbPost('/v2/api/me/fb/code', {code: code}, 'הקוד נשלח — הבוט ממשיך');
+}
+function v2FbDevice(){ v2FbPost('/v2/api/me/fb/device', {}, 'תודה — הבוט ממשיך את החיבור'); }
+function v2FbDisconnect(){
+  var mid = _v2fbSt === 'approved' || _v2fbSt === 'needs_code' || _v2fbSt === 'needs_device';
+  var q = _v2fbSt === 'pending_approval' ? 'לבטל את בקשת החיבור?'
+    : mid ? 'לבטל את החיבור? אפשר לנסות שוב אחר כך.' : 'לנתק את חשבון הפייסבוק? הבוט יפסיק לפרסם ממנו.';
+  if (!confirm(q)) return;
+  v2FbPost('/v2/api/me/fb/disconnect', {}, _v2fbSt === 'pending_approval' ? 'הבקשה בוטלה' : mid ? 'מבטל את החיבור…' : 'מנתק את החשבון…');
+}
+/* קישור עמוק ?me=fb (מהודעות הוואטסאפ): פותח את האזור האישי וגולל לכרטיס — בכל מסך, גם בבית */
+(function(){
+  if (typeof location === 'undefined' || !/[?&]me=fb(&|$)/.test(location.search || '')) return;
+  function go(){
+    if (!v2FbTok()) return;   /* לא מחובר — v2Me היה מפנה לכניסה בלולאה */
+    if (!document.getElementById('v2meWrap')) v2Me();
+    var b = document.getElementById('v2meFbBox');
+    if (b && b.scrollIntoView) b.scrollIntoView({block: 'center', behavior: 'smooth'});
+  }
+  if (document.readyState === 'complete') setTimeout(go, 300);
+  else window.addEventListener('load', function(){ setTimeout(go, 300); });
+})();
+/* [/FB-ME] */
 /* חיווט: עיגול הפרופיל שבכותרת כל מסך פותח את האזור האישי (הבית שומר על שלו) */
 (function(){
   function wire(){
@@ -2012,6 +2220,9 @@ function openSheet(html){
 function closeSheet(){
   el('meSheet').style.display = 'none'; el('ovl').style.display = 'none';
   document.documentElement.style.overflow = ''; document.body.style.overflow = '';
+  /* [FB-AGENT] הגיליון רק מוסתר — מסירים את כרטיס הפייסבוק ועוצרים את הרענון של 20 שנ' */
+  var fbb = el('v2meFbBox');
+  if (fbb && el('meSheet').contains(fbb)){ fbb.remove(); if (typeof v2FbStop === 'function') v2FbStop(); }
 }
 function POST(u, d){
   return fetch(u, {method:'POST', headers:{'X-Auth-Token': TOK, 'Content-Type':'application/json'},
@@ -2037,6 +2248,8 @@ function openMe(){
     'style="flex:1;min-width:0;background:#fff;border:1.5px solid #DCD6C8;border-radius:13px;padding:12px 13px;font-size:16px;font-family:inherit;color:#1E3A5F;outline:none">' +
     '<button onclick="saveLic()" style="flex-shrink:0;padding:0 18px;border-radius:13px;background:#2E6BD6;color:#fff;border:0;font-size:14px;font-weight:700;font-family:inherit;cursor:pointer">שמירה</button>' +
     '</div></div>' +
+    '<div><div style="font-size:12px;font-weight:700;color:#6B7280;margin-bottom:6px">חיבור פייסבוק לפרסום אוטומטי</div>' +
+    '<div id="v2meFbBox" style="background:#fff;border:1.5px solid #E9E4D8;border-radius:13px;padding:11px 13px;font-size:13px;color:#6B7280">טוען…</div></div>' +
     '<div><div style="font-size:12px;font-weight:700;color:#6B7280;margin-bottom:6px">נוסח הפנייה לבעל נכס (נכס נולד) · <span style="font-weight:600">[שם] ו-[כתובת] מוחלפים אוטומטית</span></div>' +
     '<textarea id="meNbT" rows="3" style="width:100%;background:#fff;border:1.5px solid #DCD6C8;border-radius:13px;padding:12px 13px;font-size:16px;font-family:inherit;color:#1E3A5F;outline:none;resize:vertical;box-sizing:border-box"></textarea>' +
     '<div style="display:flex;gap:8px;margin-top:7px;align-items:center">' +
@@ -2057,6 +2270,7 @@ function openMe(){
   var im = el('meAv');
   if (im) im.onload = function(){ var sp = im.parentNode.querySelector('span'); if (sp) sp.style.display = 'none'; };
   v2GcalLoad(TOK);
+  if (typeof v2FbLoad === 'function') v2FbLoad(TOK);   /* [FB-AGENT] כרטיס חיבור פייסבוק — כמו ב-v2Me */
   GET('/v2/api/me/license').then(function(j){
     if (j && j.ok && el('meLic')) el('meLic').value = j.license || '';
   }).catch(function(){});
@@ -2917,6 +3131,13 @@ V2_ADMIN_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset
       <button onclick="kitSave()" style="margin-top:8px;width:100%;min-height:44px;border:none;border-radius:12px;background:#2E6BD6;color:#fff;font-size:13.5px;font-weight:800;font-family:inherit;cursor:pointer">שמירה</button>
     </div>
 
+    <!-- [FB-ACCOUNTS 06/12] חשבונות פייסבוק לבוט — אייל בלבד (GET /v2/api/admin/fb) -->
+    <div class="card" id="fbAdmCard" style="display:none">
+      <div class="cardTitle">חשבונות פייסבוק לבוט</div>
+      <div style="font-size:12px;color:#6B7280;line-height:1.5">חשבונות הפייסבוק שהבוט מפרסם מהם נכסים לקבוצות ולמרקטפלייס. בקשות חיבור חדשות ממתינות כאן לאישור.</div>
+      <div id="fbAdmBody"></div>
+    </div>
+
     <!-- גיבוי/שחזור נכסי המשרד (אייל 11/09) -->
     <div class="card" id="snapCard">
       <div class="cardTitle">גיבוי נכסי המשרד</div>
@@ -3166,7 +3387,7 @@ function boot(){
         UNMATCHED = unmMerge(rs[1] || {});
         RMV = (rs[1] && rs[1].removed) || [];
         TEAMS = (rs[3] && rs[3].teams) || [];
-        render(); loadSnaps(); repLoad(); oipLoad(); dlrLoad(); mktLoad(); kitLoad();
+        render(); loadSnaps(); repLoad(); oipLoad(); dlrLoad(); mktLoad(); kitLoad(); fbAdmLoad();
       });
   }).catch(function(){ location.replace('/v2'); });
 }
@@ -3305,6 +3526,152 @@ var KIT_F = {coop: 'kitCoop', rank: 'kitRank', g_rating: 'kitGRating', g_count: 
              instagram: 'kitIg', facebook: 'kitFb'};
 var KIT_URL_ERR = {g_url: 'הקישור לגוגל חייב להתחיל ב-https://', instagram: 'הקישור לאינסטגרם חייב להתחיל ב-https://',
                    facebook: 'הקישור לפייסבוק חייב להתחיל ב-https://'};
+/* [FB-ADM] */
+/* [FB-ACCOUNTS 06/12] כרטיס חשבונות פייסבוק לבוט — אייל בלבד. 403 = הכרטיס נשאר מוסתר. */
+var FBADM = {rows: [], pending: [], unlinked: [], names: []};
+var FBADM_ST = {none:'לא מחובר', pending_approval:'ממתין לאישור', approved:'אושר — מתחבר', needs_code:'מחכה לקוד',
+                needs_device:'מחכה לאישור בטלפון', connected:'מחובר', paused:'מושהה', error:'שגיאה', disconnecting:'מתנתק'};
+var FBADM_ERR = {state:'לא ניתן — החשבון כבר משויך לסוכן אחר, או שלסוכן יש חשבון אחר',
+                 no_phone:'לסוכן אין נייד אישי במערכת', bad_request:'חסרים פרטים', unknown:'הסוכן לא נמצא',
+                 bad_key:'מפתח: אותיות אנגליות קטנות וספרות, 2–20 תווים',
+                 forbidden:'אין הרשאה'};
+function fbAdmNorm(s){ return String(s || '').replace(/["'׳״`]/g, '').replace(/\s+/g, ' ').trim(); }
+function fbAdmDate(ts){
+  if (!ts) return '';
+  var d = new Date(ts * 1000); if (isNaN(d)) return '';
+  var p = function(n){ return (n < 10 ? '0' : '') + n; };
+  return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear();
+}
+function fbAdmErr(j){ return FBADM_ERR[(j && j.reason) || ''] || 'הפעולה נכשלה'; }
+function fbAdmRender(j, names){
+  names = names || [];
+  var agents = j.agents || [], rows = [], seen = {};
+  agents.forEach(function(a){
+    var nm = a.agent || a.agent9 || '';
+    rows.push({name: nm, agent9: a.agent9, status: a.status || 'none', rec: a});
+    seen[fbAdmNorm(nm)] = 1;
+  });
+  names.forEach(function(nm){
+    var k = fbAdmNorm(nm); if (!k || seen[k]) return;
+    seen[k] = 1; rows.push({name: nm, agent9: null, status: null, rec: null});
+  });
+  FBADM = {rows: rows, pending: j.pending || [], unlinked: j.unlinked || [], names: names};
+  var h = '<div style="font-size:14px;font-weight:800">' + (j.active || 0) + ' חשבונות פעילים</div>';
+  /* אפי לא מחזיקה סיסמאות (הן בכספת של הבוט). FB_CRED_KEY רק לקודי אימות — בלעדיו רק הזנת הקוד באפי לא זמינה. */
+  if (j.code_enabled === false)
+    h += '<div style="background:#F0EDE3;color:#5B6472;border-radius:12px;padding:8px 12px;font-size:12.5px;font-weight:700">הזנת קודי אימות באפי לא זמינה — מפתח ההצפנה (FB_CRED_KEY) לא מוגדר בשרת. בקשות, אישור, שיוך ומתגים עובדים כרגיל.</div>';
+  if (j.warn) h += '<div style="background:#F6EEDB;color:#7A5E1C;border:1px solid #E4C56B;border-radius:12px;padding:8px 12px;font-size:12.5px;font-weight:700">מעל 10 חשבונות מאותה רשת — סיכון לחסימה</div>';
+  if (FBADM.pending.length){
+    h += '<div style="font-size:13px;font-weight:800;margin-top:4px">ממתינים לאישור</div>';
+    h += FBADM.pending.map(function(a, i){
+      return '<div style="border:1px solid #E9E4D8;border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:8px">' +
+        '<div><div style="font-size:13.5px;font-weight:700">' + esc(a.agent || a.agent9) + '</div>' +
+        '<div style="font-size:12px;color:#6B7280">' + (a.requested_ts ? 'ביקש ' + esc(fbAdmDate(a.requested_ts)) : 'ממתין לאישור') + '</div></div>' +
+        '<div style="display:flex;gap:8px">' +
+        '<button onclick="fbAdmAct(\'approve\',' + i + ')" style="flex:1;min-height:44px;border:none;border-radius:12px;background:#2E6BD6;color:#fff;font-size:13px;font-weight:800;font-family:inherit;cursor:pointer">אשר</button>' +
+        '<button onclick="fbAdmAct(\'reject\',' + i + ')" style="flex:1;min-height:44px;border:1.5px solid #DCD6C8;border-radius:12px;background:#fff;color:#5B6472;font-size:13px;font-weight:800;font-family:inherit;cursor:pointer">דחה</button>' +
+        '</div></div>';
+    }).join('');
+  }
+  if (rows.length){
+    h += '<div style="font-size:13px;font-weight:800;margin-top:4px">סוכנים</div>';
+    h += rows.map(function(x, i){
+      var a = x.rec || {}, st = x.status, conn = st === 'connected', on = !!a.fallback, act = a.active !== false;
+      var sub = [st ? (FBADM_ST[st] || st) : 'לא מחובר'];
+      if (a.profile_name) sub.push(esc(a.profile_name));
+      if (a.last_post_ts) sub.push('פרסום אחרון ' + esc(fbAdmDate(a.last_post_ts)));
+      var trash = (x.agent9 && st && st !== 'none' && st !== 'disconnecting') ?
+        '<button class="trashBtn" style="width:42px;height:42px;background:#FBEDED" aria-label="נתק" onclick="fbAdmAct(\'disconnect\',' + i + ')">' +
+        '<svg width="17" height="17" viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" fill="none" stroke="#C24040" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' : '';
+      var atg = '<div class="tg' + (act ? ' on' : '') + '" role="switch" aria-checked="' + act + '" onclick="fbAdmActive(' + i + ',' + (!act) + ')"></div>';
+      var tg = conn ?
+        '<div class="tg" style="opacity:.45;cursor:default" aria-disabled="true"></div>' :
+        '<div class="tg' + (on ? ' on' : '') + '" role="switch" aria-checked="' + on + '" onclick="fbAdmFallback(' + i + ',' + (!on) + ')"></div>';
+      return '<div style="border-top:1px solid #F0EDE3;padding-top:9px;display:flex;flex-direction:column;gap:6px">' +
+        '<div style="display:flex;align-items:center;gap:10px;min-height:44px"><div style="flex:1;min-width:0">' +
+        '<div style="font-size:13.5px;font-weight:700">' + esc(x.name) + '</div>' +
+        '<div style="font-size:12px;color:#6B7280">' + (st === null ? 'לא מחובר' : sub.join(' · ')) + '</div></div>' + trash + '</div>' +
+        '<div class="swRow" style="gap:10px"><div style="min-width:0"><div class="lb" style="font-size:12.5px">פעיל בבוט</div>' +
+        (act ? '' : '<div class="sb">כבוי — הבוט לא מתחבר ולא משכפל לו פוסטים</div>') + '</div>' + atg + '</div>' +
+        '<div class="swRow" style="gap:10px"><div style="min-width:0"><div class="lb" style="font-size:12.5px">גיבוי מהחשבון של אייל</div>' +
+        (conn ? '<div class="sb">מחובר — מתפרסם מהחשבון שלו</div>'
+              : '<div class="sb" style="color:#8B8F99">מפרסם מהחשבון של אייל, שעצור כרגע</div>') + '</div>' + tg + '</div></div>';
+    }).join('');
+  }
+  var opts = '<option value="">בחר סוכן</option>' + names.map(function(nm){
+    return '<option value="' + esc(nm) + '">' + esc(nm) + '</option>'; }).join('');
+  if (FBADM.unlinked.length){
+    h += '<div style="font-size:13px;font-weight:800;margin-top:4px">מפתחות לא משויכים</div>';
+    h += FBADM.unlinked.map(function(u, i){
+      var lb = u.status == null ? 'נראה בפרסומים' : 'דווח מהבוט · ' + esc(FBADM_ST[u.status] || u.status);
+      return '<div style="border-top:1px solid #F0EDE3;padding-top:9px;display:flex;flex-direction:column;gap:6px">' +
+        '<div><div style="font-size:13.5px;font-weight:700" dir="ltr">' + esc(u.account) + '</div>' +
+        '<div style="font-size:12px;color:#6B7280">' + lb + (u.profile_name ? ' · ' + esc(u.profile_name) : '') + '</div></div>' +
+        '<div style="display:flex;gap:8px"><select id="fbAdmSel' + i + '" style="flex:1;min-width:0;min-height:44px;border:1.5px solid #DCD6C8;border-radius:12px;padding:0 10px;font-size:16px;font-family:inherit;background:#fff">' + opts + '</select>' +
+        '<button onclick="fbAdmLink(' + i + ')" style="min-height:44px;padding:0 18px;border:none;border-radius:12px;background:#2E6BD6;color:#fff;font-size:13px;font-weight:800;font-family:inherit;cursor:pointer">שייך</button></div></div>';
+    }).join('');
+  }
+  /* מפתח שהבוט עוד לא דיווח (למשל revital) — טקסט חופשי. שיוך מסמן את החשבון כמחובר: לשייך אחרי שהבוט חיבר אותו. */
+  if (names.length){
+    h += '<div style="font-size:13px;font-weight:800;margin-top:4px">שיוך מפתח חדש</div>' +
+      '<div style="font-size:12px;color:#6B7280">מפתח החשבון בבוט (אותיות אנגליות קטנות וספרות). לשייך אחרי שהבוט כבר מחובר לחשבון.</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+      '<input id="fbAdmKey" dir="ltr" autocapitalize="off" autocomplete="off" spellcheck="false" maxlength="20" placeholder="revital" style="flex:1 1 110px;min-width:0;min-height:44px;border:1.5px solid #DCD6C8;border-radius:12px;padding:0 10px;font-size:16px;font-family:inherit;background:#fff">' +
+      '<select id="fbAdmKeySel" style="flex:2 1 150px;min-width:0;min-height:44px;border:1.5px solid #DCD6C8;border-radius:12px;padding:0 10px;font-size:16px;font-family:inherit;background:#fff">' + opts + '</select>' +
+      '<button onclick="fbAdmLinkKey()" style="min-height:44px;padding:0 18px;border:none;border-radius:12px;background:#2E6BD6;color:#fff;font-size:13px;font-weight:800;font-family:inherit;cursor:pointer">שייך</button></div>';
+  }
+  return h;
+}
+function fbAdmLoad(){
+  return Promise.all([GET('/v2/api/admin/fb'),
+                      GET('/api/agents').catch(function(){ return null; })]).then(function(rs){
+    var j = rs[0], c = el('fbAdmCard');
+    if (!j || !j.ok){ if (c) c.style.display = 'none'; return; }
+    var names = ((rs[1] && rs[1].agents) || []).map(function(a){ return a.name; }).filter(Boolean);
+    el('fbAdmBody').innerHTML = fbAdmRender(j, names);
+    if (c) c.style.display = '';
+  }).catch(function(){ var c = el('fbAdmCard'); if (c) c.style.display = 'none'; });
+}
+function fbAdmDone(okMsg){
+  return function(j){ toast(j && j.ok ? okMsg : fbAdmErr(j)); return fbAdmLoad(); };
+}
+function fbAdmFail(){ toast('שגיאה'); return fbAdmLoad(); }
+function fbAdmAct(kind, i){
+  var a = kind === 'disconnect' ? (FBADM.rows[i] || {}) : (FBADM.pending[i] || {});
+  if (!a.agent9) return;
+  if (kind === 'disconnect' && !confirm('לנתק את חשבון הפייסבוק של ' + (a.name || '') + '?')) return;
+  if (kind === 'reject' && !confirm('לדחות את הבקשה של ' + (a.agent || '') + '?')) return;
+  var msg = {approve:'אושר', reject:'נדחה', disconnect:'הניתוק נשלח'}[kind];
+  var url = {approve:'/v2/api/admin/fb/approve', reject:'/v2/api/admin/fb/reject',
+             disconnect:'/v2/api/admin/fb/disconnect'}[kind];
+  return POST(url, {agent9: a.agent9}).then(fbAdmDone(msg), fbAdmFail);
+}
+function fbAdmFallback(i, on){
+  var x = FBADM.rows[i]; if (!x || x.status === 'connected') return;
+  var body = x.agent9 ? {agent9: x.agent9, on: !!on} : {agent: x.name, on: !!on};
+  return POST('/v2/api/admin/fb/fallback', body)
+    .then(fbAdmDone(on ? 'הגיבוי הופעל' : 'הגיבוי כובה'), fbAdmFail);
+}
+function fbAdmActive(i, on){
+  var x = FBADM.rows[i]; if (!x) return;
+  var body = x.agent9 ? {agent9: x.agent9, on: !!on} : {agent: x.name, on: !!on};
+  return POST('/v2/api/admin/fb/active', body)
+    .then(fbAdmDone(on ? 'הסוכן פעיל בבוט' : 'הסוכן כובה בבוט'), fbAdmFail);
+}
+function fbAdmLink(i){
+  var u = FBADM.unlinked[i], s = el('fbAdmSel' + i), nm = s && s.value;
+  if (!u) return;
+  if (!nm){ toast('בחר סוכן'); return; }
+  return POST('/v2/api/admin/fb/link', {account: u.account, agent: nm}).then(fbAdmDone('שויך'), fbAdmFail);
+}
+function fbAdmLinkKey(){
+  var k = el('fbAdmKey'), s = el('fbAdmKeySel');
+  var acc = String((k && k.value) || '').trim().toLowerCase(), nm = s && s.value;
+  if (!/^[a-z0-9]{2,20}$/.test(acc)){ toast(FBADM_ERR.bad_key); return; }
+  if (!nm){ toast('בחר סוכן'); return; }
+  return POST('/v2/api/admin/fb/link', {account: acc, agent: nm}).then(fbAdmDone('שויך'), fbAdmFail);
+}
+/* [/FB-ADM] */
 function kitLoad(){
   GET('/v2/api/kit/settings').then(function(j){
     if (!j || !j.ok){ var c = el('kitCard'); if (c) c.style.display = 'none'; return; }
@@ -17362,6 +17729,7 @@ CRM_AUTOMATIONS = [
     ("sig_ingest", "חתימות מפיירברי", "חתימה נוצרה או עודכנה בפיירברי", "שורת חתימה באפי + קונה אוטומטי", "נכנס", ("SIGN_INGEST_KEY", "set"), ("חתימה מפיירברי",)),
     ("inv_ingest", "חשבוניות נכנסות", "חשבונית חדשה (פיירברי / תוכנת החשבוניות)", "שמירה במסך החשבוניות", "נכנס", ("INVOICES_INGEST_KEY", "set"), ("חשבונית חדשה",)),
     ("fb_ingest", "פרסומי פייסבוק (גרוקבוט)", "הבוט פרסם בקבוצות / במרקטפלייס", "נספר במסך השיווק", "נכנס", ("FB_INGEST_KEY", "set"), ("פרסומי פייסבוק",)),
+    ("fb_bot", "חשבונות פייסבוק לבוט", "הגרוקבוט שואל מי לחבר — כל שעה עגולה, א'–ו' 08:00–20:00 (אין שאילתות בלילה ובשבת)", "חיבור/ניתוק חשבונות סוכנים ושכפול פוסטים", "נכנס", ("FB_BOT_KEY", "set"), ("פייסבוק: בוט שאל",)),
     ("yad2_ingest", "סריקות יד2", "הסורק שולח מנה (כל כמה דקות)", "נכס נולד, שת\"פ ונכסי המשרד מתעדכנים", "נכנס", None, ("סריקת יד2",)),
     ("site_lead", "סוכן AI אישי (אתר)", "גולש שולח בקשה בוואטסאפ", "קונה + דף קונה + תשובה ללקוח", "נכנס", None, ("ליד מהאתר",)),
     ("site_form", "טפסי האתר", "שליחת טופס באתר", "מייל לנמענים", "נכנס", None, ("פנייה מהאתר",)),
@@ -23188,6 +23556,794 @@ def register(app, G):
         except Exception:
             pass
         return jsonify({"ok": True, "saved": n, "rejected": bad})
+
+    # ── [FB-ACCOUNTS 06/12] סוכנים מחברים חשבון פייסבוק לבוט השכפול של המשרד ─────────
+    # הכל דרך G בזמן קריאה (G["_fb_wake"], G["send_text"], G["_web_auth"]...) — בדיקות מחליפות אותם.
+    # כלל: קודם mutate (תחת נעילה), ורק אחרי שהוא חוזר — הודעות והערת הבוט.
+    import fb_accounts as _fba
+    import threading as _fbth
+    _FB_URGENT = ("needs_code", "needs_device")
+    # אירוע מה-outbox יוצא רק אם הוא עדיין תואם למצב הנוכחי של הרשומה
+    _FB_OUTBOX_MATCH = {"requested": ("pending_approval",),
+                        "approved": ("approved", "needs_code", "needs_device"),
+                        "connected": ("connected",), "rejected": ("none",), "paused": ("paused",),
+                        "error": ("error",), "removed": ("none",)}
+    _FB_CONSENT_V = _fba.CONSENT_V   # 06/12 ערב: הסכמה בלבד — פרטי הכניסה רק בטופס המאובטח של הבוט, לא באפי
+    _fb_state = {"store": None}
+    _fb_store_lock = _fbth.Lock()
+
+    def _fb_store():
+        with _fb_store_lock:
+            if _fb_state["store"] is None:
+                base = os.environ.get("MAP_CACHE_DIR", "") or os.path.dirname(os.path.abspath(__file__))
+                _fb_state["store"] = _fba.Store(os.path.join(base, "fb_accounts.json"))
+            return _fb_state["store"]
+
+    def _fb_key():
+        return _fba.load_key(os.environ)
+
+    @app.errorhandler(_fba.StoreError)
+    def _fb_store_broken(e):
+        """קובץ הרשומות פגום — הקובץ נשמר כמו שהוא (ועותק בצד), כל נתיב fb מחזיר שגיאה; שאר האתר לא מושפע."""
+        if log: log.error(f"fb store unreadable: {e}")
+        return jsonify({"ok": False, "reason": "store"}), 503
+
+    def _fb_admin9():
+        a = _last9(os.environ.get("FB_BOT_ADMIN_PHONE", ""))
+        if a:
+            return a
+        raw = G.get("_DEV_PHONES_RAW") or []
+        if raw:
+            return _last9(raw[0])
+        devs = sorted(G.get("DEV_PHONES") or ())
+        return devs[0] if devs else ""
+
+    _FB_MSG = {
+        "requested": "{agent} ביקש/ה לחבר חשבון פייסבוק לבוט. לאישור במסך הניהול:",
+        "approved": "הבקשה לחבר את חשבון הפייסבוק שלך אושרה. אייל ישלח לך קישור לטופס המאובטח של הבוט — שם מזינים את פרטי הכניסה לפייסבוק (לא באפי). אחר כך הבוט יתחבר בסבב הקרוב שלו. לפרטים:",
+        "rejected": "הבקשה לחבר את חשבון הפייסבוק שלך לא אושרה. לפרטים:",
+        "needs_code": "פייסבוק שלחה לך קוד אימות. הזן אותו באפליקציה עכשיו (תקף 10 דקות):",
+        "needs_device": "פייסבוק מבקשת לאשר את הכניסה בטלפון שלך. אשר שם ולחץ \"אישרתי\" באפליקציה:",
+        "connected": "חשבון הפייסבוק שלך מחובר. מהיום הנכסים שלך יעלו גם לקבוצות ולמרקטפלייס:",
+        "paused": "פייסבוק הגבילה זמנית את החשבון שלך, והפרסום מושהה. לפרטים:",
+        "error": "יש בעיה בחיבור חשבון הפייסבוק שלך. לפרטים ולחיבור מחדש:",
+        "removed": "חשבון הפייסבוק שלך נותק מהבוט. לחיבור מחדש:",
+    }
+
+    def _fb_link():
+        return bpage_base_url() + "/v2/home?me=fb"
+
+    def _fb_text(rec, event):
+        tpl = _FB_MSG.get(event)
+        if not tpl:
+            return ""
+        agent = " ".join(str(rec.get("agent") or "סוכן").split())[:60]
+        lines = [tpl.format(agent=agent)]
+        detail = " ".join(str(rec.get("detail") or "").split())[:200]
+        if detail and event in _FB_URGENT:   # לאן נשלח הקוד / על איזה מספר ללחוץ
+            lines.append(detail)
+        if event == "requested":
+            lines.append(bpage_base_url() + "/v2/admin")
+        lines.append(_fb_link())
+        return "\n".join(lines)
+
+    def _fb_target9(rec, event):
+        if event == "requested":
+            return _fb_admin9()
+        a9 = _last9(rec.get("agent9", ""))
+        if not a9 or not a9.startswith("5"):
+            return ""
+        try:
+            if a9 in set(G["_agent_vphones9"]() or ()):
+                return ""
+        except Exception:
+            return ""
+        return a9
+
+    def _fb_send(rec, event):
+        """שליחה מיידית (בלי בדיקת שעות שקט). שום סוד לא נכנס להודעה."""
+        to9 = _fb_target9(rec, event)
+        text = _fb_text(rec, event)
+        if not to9 or not text:
+            return False
+        try:
+            return bool(G["send_text"](G["_wa_phone"](to9), text))
+        except Exception as e:
+            if log: log.warning(f"fb notify {event}: {type(e).__name__}")
+            return False
+
+    def _fb_notify(rec, event, key=None):
+        """needs_code/needs_device — תמיד מיד. אחר — בשעות שקט נדחה ל-outbox של הרשומה (נשמר בדיסק)."""
+        quiet = False
+        try:
+            quiet = bool(G["_quiet_hours"]())
+        except Exception:
+            pass
+        if quiet and event not in _FB_URGENT:
+            k = key or rec.get("agent9") or rec.get("account")
+            if not k:
+                return False
+            def _q(d):
+                r = d.get(k)
+                if r is not None:
+                    r.setdefault("outbox", [])
+                    if event not in r["outbox"]:
+                        r["outbox"].append(event)
+            G["_fb_store"]().mutate(_q)
+            return False
+        return _fb_send(rec, event)
+
+    def _fb_wake(reason, account):
+        url = (os.environ.get("FB_BOT_WAKE_URL") or "").strip()
+        if not url:
+            return None
+        hdr = {"X-Wake-Key": (os.environ.get("FB_BOT_WAKE_KEY") or "").strip()}
+        body = {"reason": str(reason), "account": str(account or "")}
+
+        def _go():
+            try:
+                _requests.post(url, json=body, headers=hdr, timeout=5)
+            except Exception as e:
+                if log: log.warning(f"fb wake failed ({reason}): {type(e).__name__}")
+        t = _fbth.Thread(target=_go, daemon=True)
+        t.start()
+        return t
+
+    def _fb_tick():
+        """sweep על כל הרשומות + שחרור ה-outbox כשאין שעות שקט. נקרא בתחילת כל נתיב fb."""
+        try:
+            quiet = bool(G["_quiet_hours"]())
+        except Exception:
+            quiet = False
+        now = time.time()
+
+        def _sw(d):
+            evs, outs = [], []
+            for k, r in d.items():
+                if not isinstance(r, dict):
+                    continue
+                ev = _fba.sweep(r, now)
+                if ev:
+                    evs.append((k, ev, dict(r)))
+                if not quiet and r.get("outbox"):
+                    st = r.get("status", "none")
+                    for e in r.pop("outbox"):
+                        if st in _FB_OUTBOX_MATCH.get(e, ()):   # אירוע שכבר לא תואם למצב — נזרק
+                            outs.append((k, e, dict(r)))
+            return evs, outs
+        try:
+            evs, outs = G["_fb_store"]().mutate(_sw)
+        except Exception as e:
+            if log: log.warning(f"fb tick: {type(e).__name__}")
+            return
+        for k, ev, r in evs:
+            try:
+                G["_fb_notify"](r, ev, k)
+            except Exception as e:
+                if log: log.warning(f"fb tick notify: {type(e).__name__}")
+        for k, ev, r in outs:
+            try:
+                G["_fb_send"](r, ev)
+            except Exception as e:
+                if log: log.warning(f"fb tick send: {type(e).__name__}")
+
+    for _n, _f in (("_fb_store", _fb_store), ("_fb_key", _fb_key), ("_fb_notify", _fb_notify),
+                   ("_fb_wake", _fb_wake), ("_fb_tick", _fb_tick), ("_fb_send", _fb_send),
+                   ("_fb_text", _fb_text)):
+        G[_n] = _f
+
+    def _fb_me():
+        """(session, agent9) או (None, None)."""
+        s = G["_web_auth"]()
+        if not s:
+            return None, None
+        return s, _last9(s.get("phone", ""))
+
+    def _fb_view(a9):
+        return _fba.public_view(G["_fb_store"]().all().get(a9) or {})
+
+    def _fb_recent(account, limit=5):
+        """5 הפרסומים האחרונים של החשבון (fb_posts, 30 יום), מהחדש לישן — לכרטיס באזור האישי. כשל → []."""
+        account = str(account or "").strip()
+        if not account:
+            return []
+        try:
+            rows = list(G["_sbdb"].fb_posts_recent(30) or [])
+        except Exception as e:
+            if log: log.warning(f"me fb: fb_posts: {type(e).__name__}")
+            return []
+        mine = [r for r in rows if isinstance(r, dict) and str(r.get("account") or "").strip() == account]
+        mine.sort(key=lambda r: str(r.get("ts") or ""), reverse=True)
+        return [{"ts": r.get("ts"), "platform": r.get("platform") or "", "target": r.get("target") or ""}
+                for r in mine[:limit]]
+
+    @app.route("/v2/api/me/fb", methods=["GET", "POST"])
+    def v2_api_me_fb():
+        s, a9 = _fb_me()
+        if not s:
+            return jsonify({"ok": False, "auth": False}), 401
+        G["_fb_tick"]()
+        if request.method == "GET":
+            v = _fb_view(a9)
+            # enabled — הבקשה זמינה תמיד; code_enabled — הזנת קוד אימות (צריכה FB_CRED_KEY)
+            return jsonify({"ok": True, "enabled": True, "code_enabled": G["_fb_key"]() is not None,
+                            "rec": v, "recent": _fb_recent(v.get("account"))})
+        # בקשה = הסכמה בלבד. login/password שנשלחים בכל זאת (לקוח ישן) — לא נקראים בכלל
+        b = request.get_json(silent=True) or {}
+        if b.get("consent") is not True:
+            return jsonify({"ok": False, "reason": "consent"}), 400
+        if not a9:
+            return jsonify({"ok": False, "reason": "no_phone"}), 400
+        purl = str(b.get("profile_url") or "").strip()[:500]
+        now = time.time()
+        name = " ".join(str(s.get("name") or "").split())
+
+        def _sub(d):
+            r = d.setdefault(a9, {})
+            ev = _fba.submit(r, agent9=a9, agent=name, profile_url=purl, consent_v=_FB_CONSENT_V, now=now)
+            return ev, dict(r)
+        try:
+            ev, snap = G["_fb_store"]().mutate(_sub)
+        except _fba.LimitError:
+            return jsonify({"ok": False, "reason": "limit"}), 429
+        except _fba.StateError:
+            return jsonify({"ok": False, "reason": "state"}), 409
+        if ev == "retry":   # אייל כבר אישר — בלי הודעת "בקשה חדשה", ישר להערת הבוט
+            if _fba.is_active(snap):
+                G["_fb_wake"]("connect", snap.get("account"))
+        else:
+            G["_fb_notify"](snap, ev, a9)
+        try:
+            G["_log_activity"](name, s.get("role", ""), s.get("phone", ""),
+                               "חיבור פייסבוק — " + ("ניסיון חוזר" if ev == "retry" else "בקשה נשלחה"))
+        except Exception:
+            pass
+        return jsonify({"ok": True, "rec": _fba.public_view(snap)})
+
+    @app.route("/v2/api/me/fb/code", methods=["POST"])
+    def v2_api_me_fb_code():
+        s, a9 = _fb_me()
+        if not s:
+            return jsonify({"ok": False, "auth": False}), 401
+        G["_fb_tick"]()
+        key = G["_fb_key"]()
+        if key is None:
+            return jsonify({"ok": False, "reason": "disabled"})
+        code = str((request.get_json(silent=True) or {}).get("code") or "").strip()
+        if not _re.fullmatch(r"\d{6,8}", code):   # קודי פייסבוק: SMS/אימייל 6, מחולל קודים 6–8, קודי גיבוי 8
+            return jsonify({"ok": False, "reason": "bad_code"}), 400
+        blob = _fba.encrypt(key, code)
+        now = time.time()
+
+        def _put(d):
+            r = d.get(a9)
+            if r is None:
+                raise _fba.StateError("no record")
+            _fba.put_code(r, blob, now)
+            return dict(r)
+        try:
+            snap = G["_fb_store"]().mutate(_put)
+        except _fba.LimitError:
+            return jsonify({"ok": False, "reason": "limit"}), 429
+        except _fba.StateError:
+            return jsonify({"ok": False, "reason": "state"}), 409
+        G["_fb_wake"]("code", snap.get("account"))
+        return jsonify({"ok": True, "rec": _fba.public_view(snap)})
+
+    @app.route("/v2/api/me/fb/device", methods=["POST"])
+    def v2_api_me_fb_device():
+        s, a9 = _fb_me()
+        if not s:
+            return jsonify({"ok": False, "auth": False}), 401
+        G["_fb_tick"]()
+        now = time.time()
+
+        def _ack(d):
+            r = d.get(a9)
+            if r is None:
+                raise _fba.StateError("no record")
+            _fba.device_ack(r, now)
+            return dict(r)
+        try:
+            snap = G["_fb_store"]().mutate(_ack)
+        except _fba.StateError:
+            return jsonify({"ok": False, "reason": "state"}), 409
+        G["_fb_wake"]("device", snap.get("account"))
+        return jsonify({"ok": True, "rec": _fba.public_view(snap)})
+
+    @app.route("/v2/api/me/fb/disconnect", methods=["POST"])
+    def v2_api_me_fb_disconnect():
+        """ממתין לאישור → ביטול (כמו דחייה, בלי הודעה ובלי הערה). none → 409. אחרת → disconnecting + הערה."""
+        s, a9 = _fb_me()
+        if not s:
+            return jsonify({"ok": False, "auth": False}), 401
+        G["_fb_tick"]()
+        now = time.time()
+
+        def _dis(d):
+            r = d.get(a9)
+            st = (r or {}).get("status", "none")
+            if r is None or st == "none":
+                raise _fba.StateError("nothing to disconnect")
+            if st == "pending_approval":
+                _fba.reject(r, now)
+                r.pop("outbox", None)
+                return False, dict(r)
+            _fba.request_disconnect(r, now)
+            r.pop("outbox", None)
+            return True, dict(r)
+        try:
+            wake, snap = G["_fb_store"]().mutate(_dis)
+        except _fba.StateError:
+            return jsonify({"ok": False, "reason": "state"}), 409
+        if wake:
+            G["_fb_wake"]("disconnect", snap.get("account"))
+        try:
+            G["_log_activity"](s.get("name", ""), s.get("role", ""), s.get("phone", ""),
+                               "חיבור פייסבוק — " + ("ניתוק" if wake else "ביטול בקשה"))
+        except Exception:
+            pass
+        return jsonify({"ok": True, "rec": _fba.public_view(snap)})
+
+    # ── נתיבי הגרוקבוט /v2/api/fbbot/* — X-Bot-Key מול FB_BOT_KEY (ריק = הכל 403) ──
+    # אין כאן פרטי כניסה (הם בכספת של הבוט). רק code מחזיר סוד — קוד אימות חד-פעמי; לא ללוג ולא ליומן.
+    def _fb_bot_ok():
+        import hmac as _hmac
+        key = (os.environ.get("FB_BOT_KEY") or "").strip()
+        k = (request.headers.get("X-Bot-Key", "") or "").strip()
+        return bool(key) and bool(k) and _hmac.compare_digest(k.encode("utf-8"), key.encode("utf-8"))
+
+    def _fb_bot_deny():
+        return jsonify({"ok": False, "reason": "forbidden"}), 403
+
+    def _fb_fallback_acc():
+        return (os.environ.get("FB_BOT_FALLBACK_ACCOUNT") or "").strip() or "eyal"
+
+    def _fb_find(d, account):
+        """(key, rec) של הרשומה שה-account שלה תואם (בלי תלות ברישיות — כמו fb-ingest), או (None, None)."""
+        account = str(account or "").strip().lower()
+        if not account:
+            return None, None
+        for k, r in d.items():
+            if isinstance(r, dict) and str(r.get("account") or "").lower() == account:
+                return k, r
+        return None, None
+
+    def _fb_phone(r):
+        """הנייד האישי של הסוכן לבוט (wa.me בפוסט). מספר מרכזיה וירטואלי, או כשל בבדיקה — ריק, כמו _fb_target9."""
+        a9 = _last9(str(r.get("agent9") or ""))
+        if len(a9) != 9 or not a9.startswith("5"):
+            return ""
+        try:
+            if a9 in set(G["_agent_vphones9"]() or ()):
+                return ""
+        except Exception:
+            return ""
+        return "0" + a9
+
+    @app.route("/v2/api/fbbot/accounts", methods=["GET"])
+    def v2_api_fbbot_accounts():
+        if not _fb_bot_ok():
+            return _fb_bot_deny()
+        G["_fb_tick"]()
+        _t = time.time()   # דופק ללוח הבקרה: שורת יומן אחת לכל היותר ל-30 דקות
+        if _t - (_fb_state.get("bot_beat") or 0) > 1800:
+            _fb_state["bot_beat"] = _t
+            try:
+                G["_log_activity"]("גרוקבוט", "system", "", "פייסבוק: בוט שאל", "")
+            except Exception:
+                pass
+        out = []
+        for k, r in G["_fb_store"]().all().items():
+            if not isinstance(r, dict) or r.get("status", "none") == "none" or not r.get("account"):
+                continue
+            out.append({"account": r["account"], "agent": "" if str(k).startswith("k:") else (r.get("agent") or ""),
+                        "agent_phone": _fb_phone(r), "status": r.get("status"), "action": _fba.action(r),
+                        "active": _fba.is_active(r)})
+        return jsonify({"ok": True, "accounts": out, "fallback_account": _fb_fallback_acc()})
+
+    @app.route("/v2/api/fbbot/code", methods=["GET"])
+    def v2_api_fbbot_code():
+        if not _fb_bot_ok():
+            return _fb_bot_deny()
+        G["_fb_tick"]()
+        acc = str(request.args.get("account", "") or "").strip()
+        now = time.time()
+        key = G["_fb_key"]()   # לפני take_code — מפתח חסר/שגוי לא שורף את הקוד
+
+        def _take(d):
+            _k, r = _fb_find(d, acc)
+            if r is None:
+                return "unknown", None
+            if not r.get("code"):
+                return "ok", None
+            if key is None:
+                return "unavailable", None
+            try:   # בודקים שהקוד נפתח לפני שמוחקים אותו
+                _fba.decrypt(key, r["code"])
+            except ValueError:
+                if log: log.warning("fbbot code: decrypt failed")
+                return "unavailable", None
+            blob = _fba.take_code(r, now)
+            return "ok", (_fba.decrypt(key, blob) if blob else None)
+        found, blob = G["_fb_store"]().mutate(_take)
+        if found == "unknown":
+            return jsonify({"ok": False, "reason": "unknown"}), 404
+        if found == "unavailable":
+            return jsonify({"ok": False, "reason": "unavailable"}), 409
+        if not blob:
+            return jsonify({"ok": False, "reason": "no_code"})
+        return jsonify({"ok": True, "code": blob})
+
+    @app.route("/v2/api/fbbot/status", methods=["POST"])
+    def v2_api_fbbot_status():
+        if not _fb_bot_ok():
+            return _fb_bot_deny()
+        G["_fb_tick"]()
+        b = request.get_json(silent=True) or {}
+        acc = str(b.get("account") or "").strip()[:100].lower()   # מפתחות באותיות קטנות, כמו ב-fb-ingest
+        st = str(b.get("status") or "")
+        if not acc or st not in _fba.BOT_STATUSES:
+            return jsonify({"ok": False, "reason": "bad_request"}), 400
+        payload = {f: b[f] for f in ("message", "detail", "paused_until", "profile_name", "profile_url", "groups_pending")
+                   if f in b}
+        now = time.time()
+
+        def _st(d):
+            k, r = _fb_find(d, acc)
+            if r is None:
+                k = "k:" + acc
+                r = d.setdefault(k, {"account": acc, "agent": ""})
+            ev = _fba.bot_status(r, st, payload, now)
+            return k, ev, dict(r)
+        try:
+            k, ev, snap = G["_fb_store"]().mutate(_st)
+        except _fba.StateError:
+            return jsonify({"ok": False, "reason": "bad_status"}), 400
+        if ev:
+            try:
+                G["_fb_notify"](snap, ev, k)
+            except Exception as e:
+                if log: log.warning(f"fbbot status notify: {type(e).__name__}")
+        return jsonify({"ok": True, "status": snap.get("status"), "event": ev})
+
+    def _fb_parse_since(s):
+        import datetime as _dtm
+        try:
+            t = _dtm.datetime.fromisoformat(str(s or "").strip().replace("Z", "+00:00"))
+        except Exception:
+            return None
+        if t.tzinfo is None:
+            t = t.replace(tzinfo=_dtm.timezone.utc)
+        return t.timestamp()
+
+    @app.route("/v2/api/fbbot/posts", methods=["GET"])
+    def v2_api_fbbot_posts():
+        """פוסטים ורילס שאפי העלתה לדף המשרד מאז since, ולכל אחד החשבון לשכפול (decide_account)."""
+        if not _fb_bot_ok():
+            return _fb_bot_deny()
+        G["_fb_tick"]()
+        import math as _math
+        now = time.time()
+        since = _fb_parse_since(request.args.get("since"))
+        days = 2 if since is None else max(1, min(14, int(_math.ceil((now - since) / 86400.0))))
+        sb = G.get("_sbdb")
+
+        def _get(label, fn):
+            try:
+                return list(fn() or [])
+            except Exception as e:
+                if log: log.warning(f"fbbot posts: {label}: {type(e).__name__}")
+                return []
+        posts = _get("posts", lambda: sb.social_recent(days))
+        videos = _get("videos", lambda: sb.video_recent(days))
+        amap = {}
+        try:
+            import social_publish as _sp
+            for row in _sp.soc_office_rows(G):
+                k = _sp._key(row.get("מספר מודעה"))
+                if k and k not in amap:
+                    names = [" ".join(str(row.get(f) or "").split()) for f in ("סוכן 1", "סוכן 2")]
+                    amap[k] = [x for x in names if x]
+        except Exception as e:
+            if log: log.warning(f"fbbot posts: office rows: {type(e).__name__}")
+
+        def _canon(n):
+            try:
+                return G["_canon_key"](n)
+            except Exception:
+                return " ".join(str(n or "").split())
+        # סוכן כבוי (מתג "פעיל בבוט") לא משתתף בכלל — לא חשבון שלו, לא גיבוי ולא דילוג
+        recs = [r for r in G["_fb_store"]().all().values() if isinstance(r, dict) and _fba.is_active(r)]
+        by_acc = {r.get("account"): r for r in recs if r.get("account")}
+        by_canon = {}
+        for r in recs:
+            ck_ = _canon(r.get("agent") or "")
+            if ck_:
+                by_canon.setdefault(ck_, r)
+        fallback = _fb_fallback_acc()
+        out = []
+        for kind, rows, stf, urlf in (("post", posts, "fb_status", "fb_permalink"),
+                                      ("reel", videos, "fb_reel_status", "fb_reel_permalink")):
+            for rec in rows:
+                url = str(rec.get(urlf) or "").strip()
+                if rec.get(stf) != "ok" or not url:
+                    continue
+                if since is not None:
+                    ts = _fb_parse_since(rec.get("created_at"))
+                    if ts is not None and ts < since:
+                        continue
+                try:
+                    pk = _sp._key(rec.get("property_key"))
+                except Exception:
+                    pk = str(rec.get("property_key") or "").strip()
+                agents = list(amap.get(pk, []))
+                account = _fba.decide_account(agents, recs, fallback, _canon)
+                # הסוכן שבחשבון שלו משכפלים; בגיבוי/דילוג — סוכן הנכס הראשון שהגיבוי שלו דולק, אחרת הראשון
+                r = by_acc.get(account) if account and account != fallback else None
+                if r is not None and r.get("agent") and _canon(r["agent"]) in {_canon(a) for a in agents}:
+                    agent = r["agent"]
+                else:
+                    agent = next((a for a in agents if (by_canon.get(_canon(a)) or {}).get("fallback")),
+                                 agents[0] if agents else "")
+                    r = by_canon.get(_canon(agent)) if agent else None
+                # [06/12 בקשת הבוט] זמן, טקסט ותמונות — כדי שהבוט לא יצטרך לקרוא את הדף.
+                # לרילס הטקסט לא נשמר אצלנו (נבנה ברגע ההעלאה) → ריק, ותמונות רק לפוסט.
+                imgs = rec.get("images") if kind == "post" else None
+                out.append({"fb_url": url, "kind": kind, "agents": agents, "agent": agent,
+                            "agent_phone": _fb_phone(r) if r else "", "account": account,
+                            "created_at": str(rec.get("created_at") or ""),
+                            "text": str(rec.get("body") or "") if kind == "post" else "",
+                            "images": [str(u) for u in imgs if u] if isinstance(imgs, list) else []})
+        return jsonify({"ok": True, "posts": out})
+
+    # ── נתיבי הניהול /v2/api/admin/fb* — אייל בלבד (_is_dev). מנהלים אחרים: 403 ──
+    # תשובות רק דרך public_view — בלי code.
+    def _fb_admin_gate():
+        s = G["_web_auth"]()
+        if not s:
+            return None, (jsonify({"ok": False, "auth": False}), 401)
+        try:
+            dev = bool(G["_is_dev"](s.get("phone", "")))
+        except Exception:
+            dev = False
+        if not dev:
+            return None, (jsonify({"ok": False, "reason": "forbidden"}), 403)
+        G["_fb_tick"]()
+        return s, None
+
+    def _fb_name(x):
+        return " ".join(str(x or "").split())[:80]
+
+    def _fb_agent9_for(name):
+        """הנייד האישי של הסוכן לפי שם (כמו _agent_personal): 9 ספרות שמתחילות ב-5, לא מרכזיה."""
+        try:
+            virt = set(G["_agent_vphones9"]() or ())
+        except Exception:
+            virt = set()
+        try:
+            phones = G["_phones_for_name"](name) or []
+        except Exception:
+            phones = []
+        for p in phones:
+            l9 = _last9(p)
+            if len(l9) == 9 and l9.startswith("5") and l9 not in virt:
+                return l9
+        return ""
+
+    def _fb_admin_log(s, what):
+        try:
+            G["_log_activity"](s.get("name", ""), s.get("role", ""), s.get("phone", ""), "חשבונות פייסבוק — " + what)
+        except Exception:
+            pass
+
+    @app.route("/v2/api/admin/fb", methods=["GET"])
+    def v2_api_admin_fb():
+        s, deny = _fb_admin_gate()
+        if deny:
+            return deny
+        data = G["_fb_store"]().all()
+        rows = []
+        try:
+            rows = list(G["_sbdb"].fb_posts_recent(30) or [])
+        except Exception as e:
+            if log: log.warning(f"admin fb: fb_posts: {type(e).__name__}")
+        last = {}
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            acc = str(row.get("account") or "").strip()
+            ts = _fb_parse_since(row.get("ts"))
+            if acc and ts is not None and ts > last.get(acc, float("-inf")):
+                last[acc] = ts
+        recs = [(k, r) for k, r in data.items() if isinstance(r, dict)]
+        agents, unlinked, known = [], [], set()
+        for k, r in recs:
+            if r.get("account"):
+                known.add(r["account"])
+            if str(k).startswith("k:"):
+                unlinked.append({"account": r.get("account") or str(k)[2:], "status": r.get("status", "none"),
+                                 "profile_name": r.get("profile_name") or ""})
+            elif r.get("agent9"):
+                v = _fba.public_view(r)
+                v["last_post_ts"] = last.get(r.get("account")) if r.get("account") else None
+                agents.append(v)
+        for acc in sorted(last):
+            if acc not in known:
+                unlinked.append({"account": acc, "status": None, "profile_name": ""})
+        pending = sorted((v for v in agents if v.get("status") == "pending_approval"),
+                         key=lambda v: v.get("requested_ts") or 0, reverse=True)
+        active = sum(1 for v in agents if v.get("status") == "connected")
+        return jsonify({"ok": True, "enabled": True, "code_enabled": G["_fb_key"]() is not None, "active": active,
+                        "warn": active >= 10, "pending": pending, "agents": agents, "unlinked": unlinked})
+
+    def _fb_admin_a9():
+        return _last9(str((request.get_json(silent=True) or {}).get("agent9") or ""))
+
+    def _fb_admin_step(fn):
+        """fn(rec, now) תחת הנעילה → (snap, result). 404 לרשומה חסרה, 409 למעבר לא חוקי."""
+        a9 = _fb_admin_a9()
+        now = time.time()
+
+        def _m(d):
+            r = d.get(a9) if a9 else None
+            if r is None:
+                return None, None
+            return fn(r, now), dict(r)
+        try:
+            res, snap = G["_fb_store"]().mutate(_m)
+        except _fba.StateError:
+            return a9, None, None, (jsonify({"ok": False, "reason": "state"}), 409)
+        if snap is None:
+            return a9, None, None, (jsonify({"ok": False, "reason": "unknown"}), 404)
+        return a9, res, snap, None
+
+    @app.route("/v2/api/admin/fb/approve", methods=["POST"])
+    def v2_api_admin_fb_approve():
+        s, deny = _fb_admin_gate()
+        if deny:
+            return deny
+        a9, ev, snap, err = _fb_admin_step(lambda r, now: _fba.approve(r, now))
+        if err:
+            return err
+        G["_fb_notify"](snap, ev, a9)
+        if _fba.is_active(snap):   # סוכן כבוי — הבוט ממילא לא יתחבר (action none), אין מה להעיר
+            G["_fb_wake"]("connect", snap.get("account"))
+        _fb_admin_log(s, "אישור " + _fb_name(snap.get("agent")))
+        return jsonify({"ok": True, "rec": _fba.public_view(snap)})
+
+    @app.route("/v2/api/admin/fb/reject", methods=["POST"])
+    def v2_api_admin_fb_reject():
+        s, deny = _fb_admin_gate()
+        if deny:
+            return deny
+        a9, ev, snap, err = _fb_admin_step(lambda r, now: _fba.reject(r, now))
+        if err:
+            return err
+        G["_fb_notify"](snap, ev, a9)
+        _fb_admin_log(s, "דחייה " + _fb_name(snap.get("agent")))
+        return jsonify({"ok": True, "rec": _fba.public_view(snap)})
+
+    @app.route("/v2/api/admin/fb/disconnect", methods=["POST"])
+    def v2_api_admin_fb_disconnect():
+        """ממתין לאישור → כמו דחייה (בלי הערה). none → 409. אחרת → disconnecting + הערה."""
+        s, deny = _fb_admin_gate()
+        if deny:
+            return deny
+
+        def _dis(r, now):
+            st = r.get("status", "none")
+            if st == "none":
+                raise _fba.StateError("nothing to disconnect")
+            r.pop("outbox", None)
+            if st == "pending_approval":
+                _fba.reject(r, now)
+                return False
+            _fba.request_disconnect(r, now)
+            return True
+        a9, wake, snap, err = _fb_admin_step(_dis)
+        if err:
+            return err
+        if wake:
+            G["_fb_wake"]("disconnect", snap.get("account"))
+        _fb_admin_log(s, ("ניתוק " if wake else "ביטול בקשה ") + _fb_name(snap.get("agent")))
+        return jsonify({"ok": True, "rec": _fba.public_view(snap)})
+
+    def _fb_admin_flag(s, field, labels):
+        """מתג פר-סוכן (fallback / active) לפי agent9, או לפי שם — אז נוצרת רשומה none אם אין."""
+        b = request.get_json(silent=True) or {}
+        on = b.get("on")
+        if not isinstance(on, bool):
+            return jsonify({"ok": False, "reason": "bad_request"}), 400
+        name = _fb_name(b.get("agent"))
+        a9 = _last9(str(b.get("agent9") or ""))
+        if not a9:
+            if not name:
+                return jsonify({"ok": False, "reason": "bad_request"}), 400
+            a9 = _fb_agent9_for(name)
+            if not a9:
+                return jsonify({"ok": False, "reason": "no_phone"}), 400
+        now = time.time()
+
+        def _fbk(d):
+            r = d.get(a9)
+            if r is None:
+                if not name:
+                    return None
+                r = d[a9] = {"status": "none", "agent9": a9, "agent": name, "account": _fba.account_for(a9)}
+            if name and not r.get("agent"):
+                r["agent"] = name
+            r[field] = on
+            r["updated_ts"] = now
+            return dict(r)
+        snap = G["_fb_store"]().mutate(_fbk)
+        if snap is None:
+            return jsonify({"ok": False, "reason": "unknown"}), 404
+        _fb_admin_log(s, "%s %s %s" % (labels[0], labels[1] if on else labels[2], _fb_name(snap.get("agent"))))
+        return jsonify({"ok": True, "rec": _fba.public_view(snap)})
+
+    @app.route("/v2/api/admin/fb/fallback", methods=["POST"])
+    def v2_api_admin_fb_fallback():
+        s, deny = _fb_admin_gate()
+        if deny:
+            return deny
+        return _fb_admin_flag(s, "fallback", ("גיבוי", "הודלק", "כובה"))
+
+    @app.route("/v2/api/admin/fb/active", methods=["POST"])
+    def v2_api_admin_fb_active():
+        """מתג "פעיל בבוט" (ברירת מחדל פעיל). כבוי: הבוט לא מתחבר (action none) ולא משכפל לו פוסטים."""
+        s, deny = _fb_admin_gate()
+        if deny:
+            return deny
+        return _fb_admin_flag(s, "active", ("פעיל בבוט", "הודלק", "כובה"))
+
+    @app.route("/v2/api/admin/fb/link", methods=["POST"])
+    def v2_api_admin_fb_link():
+        """שיוך מפתח חשבון בבוט (eyal/eli/nadav/irena/yarin/chai/binyamin, מפתח שהבוט דיווח, או מפתח חדש
+        בטקסט חופשי כמו revital) לסוכן: הרשומה עוברת למפתח הסוכן, connected. מפתח חדש: [a-z0-9]{2,20};
+        מפתח שהבוט כבר דיווח (רשומת k:) מתקבל כמו שהוא."""
+        s, deny = _fb_admin_gate()
+        if deny:
+            return deny
+        b = request.get_json(silent=True) or {}
+        raw = str(b.get("account") or "").strip()[:100]
+        name = _fb_name(b.get("agent"))
+        if not raw or not name:
+            return jsonify({"ok": False, "reason": "bad_request"}), 400
+        known = G["_fb_store"]().all()
+        acc = raw.lower()   # גם מפתח k: נשמר באותיות קטנות (דיווחי הבוט מותאמים בלי תלות ברישיות)
+        if ("k:" + acc) not in known and not _re.fullmatch(r"[a-z0-9]{2,20}", acc):
+            return jsonify({"ok": False, "reason": "bad_key"}), 400
+        a9 = _fb_agent9_for(name)
+        if not a9:
+            return jsonify({"ok": False, "reason": "no_phone"}), 400
+        now = time.time()
+
+        def _ln(d):
+            r = d.get(a9) or {}
+            if r.get("account") and r["account"] != acc and r.get("status", "none") != "none":
+                raise _fba.StateError("agent has another account")
+            for k, o in d.items():
+                if (k != a9 and not str(k).startswith("k:") and isinstance(o, dict)
+                        and o.get("account") == acc):
+                    raise _fba.StateError("account belongs to another agent")
+            src = d.pop("k:" + acc, None) or {}
+            for f in ("profile_name", "profile_url", "groups_pending"):
+                if f in src:
+                    r[f] = src[f]
+            for f in ("code", "code_ts", "outbox", "message", "paused_until",
+                      "device_ts", "device_ack_ts", "detail", "code_wait_ts"):
+                r.pop(f, None)
+            _fba.strip_legacy(r)
+            r.update(status="connected", account=acc, agent=name, agent9=a9, updated_ts=now)
+            d[a9] = r
+            return dict(r)
+        try:
+            snap = G["_fb_store"]().mutate(_ln)
+        except _fba.StateError:
+            return jsonify({"ok": False, "reason": "state"}), 409
+        _fb_admin_log(s, "שיוך %s ל-%s" % (acc, name))
+        return jsonify({"ok": True, "rec": _fba.public_view(snap)})
 
     @app.route("/v2/crm/parallel", methods=["GET"])
     def v2_crm_parallel_page():
