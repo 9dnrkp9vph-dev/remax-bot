@@ -2201,6 +2201,9 @@ function openSheet(html){
 function closeSheet(){
   el('meSheet').style.display = 'none'; el('ovl').style.display = 'none';
   document.documentElement.style.overflow = ''; document.body.style.overflow = '';
+  /* [FB-AGENT] הגיליון רק מוסתר — מסירים את כרטיס הפייסבוק ועוצרים את הרענון של 20 שנ' */
+  var fbb = el('v2meFbBox');
+  if (fbb && el('meSheet').contains(fbb)){ fbb.remove(); if (typeof v2FbStop === 'function') v2FbStop(); }
 }
 function POST(u, d){
   return fetch(u, {method:'POST', headers:{'X-Auth-Token': TOK, 'Content-Type':'application/json'},
@@ -2226,6 +2229,8 @@ function openMe(){
     'style="flex:1;min-width:0;background:#fff;border:1.5px solid #DCD6C8;border-radius:13px;padding:12px 13px;font-size:16px;font-family:inherit;color:#1E3A5F;outline:none">' +
     '<button onclick="saveLic()" style="flex-shrink:0;padding:0 18px;border-radius:13px;background:#2E6BD6;color:#fff;border:0;font-size:14px;font-weight:700;font-family:inherit;cursor:pointer">שמירה</button>' +
     '</div></div>' +
+    '<div><div style="font-size:12px;font-weight:700;color:#6B7280;margin-bottom:6px">חיבור פייסבוק לפרסום אוטומטי</div>' +
+    '<div id="v2meFbBox" style="background:#fff;border:1.5px solid #E9E4D8;border-radius:13px;padding:11px 13px;font-size:13px;color:#6B7280">טוען…</div></div>' +
     '<div><div style="font-size:12px;font-weight:700;color:#6B7280;margin-bottom:6px">נוסח הפנייה לבעל נכס (נכס נולד) · <span style="font-weight:600">[שם] ו-[כתובת] מוחלפים אוטומטית</span></div>' +
     '<textarea id="meNbT" rows="3" style="width:100%;background:#fff;border:1.5px solid #DCD6C8;border-radius:13px;padding:12px 13px;font-size:16px;font-family:inherit;color:#1E3A5F;outline:none;resize:vertical;box-sizing:border-box"></textarea>' +
     '<div style="display:flex;gap:8px;margin-top:7px;align-items:center">' +
@@ -2246,6 +2251,7 @@ function openMe(){
   var im = el('meAv');
   if (im) im.onload = function(){ var sp = im.parentNode.querySelector('span'); if (sp) sp.style.display = 'none'; };
   v2GcalLoad(TOK);
+  if (typeof v2FbLoad === 'function') v2FbLoad(TOK);   /* [FB-AGENT] כרטיס חיבור פייסבוק — כמו ב-v2Me */
   GET('/v2/api/me/license').then(function(j){
     if (j && j.ok && el('meLic')) el('meLic').value = j.license || '';
   }).catch(function(){});
