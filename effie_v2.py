@@ -23859,11 +23859,12 @@ def register(app, G):
         return (os.environ.get("FB_BOT_FALLBACK_ACCOUNT") or "").strip() or "eyal"
 
     def _fb_find(d, account):
-        """(key, rec) של הרשומה שה-account שלה תואם, או (None, None)."""
+        """(key, rec) של הרשומה שה-account שלה תואם (בלי תלות ברישיות — כמו fb-ingest), או (None, None)."""
+        account = str(account or "").strip().lower()
         if not account:
             return None, None
         for k, r in d.items():
-            if isinstance(r, dict) and r.get("account") == account:
+            if isinstance(r, dict) and str(r.get("account") or "").lower() == account:
                 return k, r
         return None, None
 
@@ -23931,7 +23932,7 @@ def register(app, G):
             return _fb_bot_deny()
         G["_fb_tick"]()
         b = request.get_json(silent=True) or {}
-        acc = str(b.get("account") or "").strip()[:100]
+        acc = str(b.get("account") or "").strip()[:100].lower()   # מפתחות באותיות קטנות, כמו ב-fb-ingest
         st = str(b.get("status") or "")
         if not acc or st not in _fba.BOT_STATUSES:
             return jsonify({"ok": False, "reason": "bad_request"}), 400
@@ -24255,7 +24256,7 @@ def register(app, G):
         if not raw or not name:
             return jsonify({"ok": False, "reason": "bad_request"}), 400
         known = G["_fb_store"]().all()
-        acc = raw if ("k:" + raw) in known else raw.lower()
+        acc = raw.lower()   # גם מפתח k: נשמר באותיות קטנות (דיווחי הבוט מותאמים בלי תלות ברישיות)
         if ("k:" + acc) not in known and not _re.fullmatch(r"[a-z0-9]{2,20}", acc):
             return jsonify({"ok": False, "reason": "bad_key"}), 400
         a9 = _fb_agent9_for(name)
@@ -24276,7 +24277,7 @@ def register(app, G):
                 if f in src:
                     r[f] = src[f]
             for f in ("code", "code_ts", "outbox", "message", "paused_until",
-                      "device_ts", "device_ack_ts"):
+                      "device_ts", "device_ack_ts", "detail", "code_wait_ts"):
                 r.pop(f, None)
             _fba.strip_legacy(r)
             r.update(status="connected", account=acc, agent=name, agent9=a9, updated_ts=now)

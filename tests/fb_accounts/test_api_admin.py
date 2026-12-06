@@ -223,6 +223,22 @@ PHONES["עמית"] = ["0547770000"]
 r = call("post", "/v2/api/admin/fb/link", {"account": "old_key", "agent": "עמית"})
 ck(r.status_code == 200 and store.all()["547770000"]["account"] == "old_key" and "k:old_key" not in store.all(), r.json)
 
+# מפתח k: עם אותיות גדולות — נשמר באותיות קטנות, ודיווחי הבוט באותו מפתח (בכל רישיות) מגיעים לרשומה
+c.post("/v2/api/fbbot/status", headers=H, json={"account": "Mixed_Key", "status": "connected"})
+ck("k:mixed_key" in store.all() and "k:Mixed_Key" not in store.all(), list(store.all()))
+PHONES["גל"] = ["0547880000"]
+r = call("post", "/v2/api/admin/fb/link", {"account": "MIXED_KEY", "agent": "גל"})
+ck(r.status_code == 200 and store.all()["547880000"]["account"] == "mixed_key" and "k:mixed_key" not in store.all(), r.json)
+c.post("/v2/api/fbbot/status", headers=H, json={"account": "Mixed_Key", "status": "paused", "paused_until": "2026-12-09"})
+ck(store.all()["547880000"]["status"] == "paused", store.all()["547880000"])
+# שיוך → connected מנקה גם detail ו-code_wait_ts מההמתנה הקודמת
+PHONES["שי"] = ["0547990000"]
+store.mutate(lambda d: d.__setitem__("547990000", {"agent9": "547990000", "agent": "שי", "account": "shai",
+                                                   "status": "needs_code", "detail": "SMS", "code_wait_ts": 1}))
+r = call("post", "/v2/api/admin/fb/link", {"account": "shai", "agent": "שי"})
+sh = store.all()["547990000"]
+ck(r.status_code == 200 and sh["status"] == "connected" and "detail" not in sh and "code_wait_ts" not in sh, sh)
+
 # שום סוד באף תשובה
 ck(all("Secr3t!" not in b and "moshe@example.com" not in b and "d@example.com" not in b for b in bodies), "no secrets")
 print("OK", n)
