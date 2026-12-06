@@ -112,6 +112,7 @@ ck(names.count("יוסי כהן") + names.count("יוסי  כהן") == 1 and "מ
 ck([x for x in o["rows"] if x[0] == "מיכל אבן"][0][1] == "", "michal no record")
 ck(o["posts"] == [["/v2/api/admin/fb/fallback", {"agent9": "503333333", "on": False}],
                   ["/v2/api/admin/fb/fallback", {"agent": "מיכל אבן", "on": True}]], o["posts"])
+ck(mn.count("מפרסם מהחשבון של אייל, שעצור כרגע") == 3 and "#8B8F99" in mn, "fallback note on non-connected rows")
 ck("פעיל בבוט" in mn and mn.count("fbAdmActive(") == 4, "active switch per agent row")
 ck("כבוי — הבוט לא מתחבר ולא משכפל לו פוסטים" in mn, "inactive note for רון")
 ck(o["aposts"] == [["/v2/api/admin/fb/active", {"agent9": "502222222", "on": False}],

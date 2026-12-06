@@ -3578,7 +3578,8 @@ function fbAdmRender(j, names){
         '<div class="swRow" style="gap:10px"><div style="min-width:0"><div class="lb" style="font-size:12.5px">פעיל בבוט</div>' +
         (act ? '' : '<div class="sb">כבוי — הבוט לא מתחבר ולא משכפל לו פוסטים</div>') + '</div>' + atg + '</div>' +
         '<div class="swRow" style="gap:10px"><div style="min-width:0"><div class="lb" style="font-size:12.5px">גיבוי מהחשבון של אייל</div>' +
-        (conn ? '<div class="sb">מחובר — מתפרסם מהחשבון שלו</div>' : '') + '</div>' + tg + '</div></div>';
+        (conn ? '<div class="sb">מחובר — מתפרסם מהחשבון שלו</div>'
+              : '<div class="sb" style="color:#8B8F99">מפרסם מהחשבון של אייל, שעצור כרגע</div>') + '</div>' + tg + '</div></div>';
     }).join('');
   }
   var opts = '<option value="">בחר סוכן</option>' + names.map(function(nm){
