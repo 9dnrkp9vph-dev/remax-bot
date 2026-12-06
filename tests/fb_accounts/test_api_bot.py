@@ -174,4 +174,35 @@ SP.soc_office_rows = _boom
 j = c.get("/v2/api/fbbot/posts", headers=H).json
 ck(j["ok"] and j["posts"] and j["posts"][0]["agents"] == [] and j["posts"][0]["account"] is None, j)
 
+# --- review fixes ---
+# 2. non-ASCII header → 403, not 500
+ck(c.get("/v2/api/fbbot/accounts", headers={"X-Bot-Key": "k\u00e9"}).status_code == 403, "non-ascii key")
+# 4. bad key doesn't consume the code
+store.mutate(lambda d: d[ME].update(status="needs_code"))
+store.mutate(lambda d: F.put_code(d[ME], F.encrypt(KEY, "222333"), time.time()))
+os.environ["FB_CRED_KEY"] = "bad"
+r = c.get("/v2/api/fbbot/code?account=" + ACC, headers=H)
+ck(r.status_code == 409 and r.json["reason"] == "unavailable", r.json)
+ck(store.all()[ME].get("code"), "code kept when key bad")
+os.environ["FB_CRED_KEY"] = base64.b64encode(KEY).decode()
+ck(c.get("/v2/api/fbbot/code?account=" + ACC, headers=H).json == {"ok": True, "code": "222333"}, "code after key fixed")
+# 1. fallback post shows the property agent, not the fallback account's owner
+os.environ["FB_BOT_FALLBACK_ACCOUNT"] = "eyal"
+store.mutate(lambda d: (d[ME].update(status="error", fallback=True),
+                        d.__setitem__("550000000", {"agent9": "550000000", "agent": "אייל", "account": "eyal", "status": "connected"})))
+A._sbdb = FakeDB()
+SP.soc_office_rows = lambda G: [{"מספר מודעה": "K1", "סוכן 1": "נדב"}, {"מספר מודעה": "K2", "סוכן 1": "זר"}]
+p = c.get("/v2/api/fbbot/posts?since=" + since.replace("+", "%2B"), headers=H).json["posts"]
+p1 = [x for x in p if x["fb_url"] == "https://fb.example.com/p1"][0]
+ck(p1["account"] == "eyal" and p1["agent"] == "נדב" and p1["agent_phone"] == "0" + ME, p1)
+# 3. prefixed property_key still resolves
+class PrefDB(FakeDB):
+    def social_recent(self, days):
+        return [{"property_key": "L:K1", "fb_status": "ok", "fb_permalink": "https://fb.example.com/pp", "created_at": iso(now - 60)}]
+    def video_recent(self, days):
+        return []
+A._sbdb = PrefDB()
+p = c.get("/v2/api/fbbot/posts", headers=H).json["posts"]
+ck(len(p) == 1 and p[0]["agents"] == ["נדב"], p)
+
 print("OK", n)

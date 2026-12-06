@@ -23458,7 +23458,7 @@ def register(app, G):
         import hmac as _hmac
         key = (os.environ.get("FB_BOT_KEY") or "").strip()
         k = (request.headers.get("X-Bot-Key", "") or "").strip()
-        return bool(key) and bool(k) and _hmac.compare_digest(k, key)
+        return bool(key) and bool(k) and _hmac.compare_digest(k.encode("utf-8"), key.encode("utf-8"))
 
     def _fb_bot_deny():
         return jsonify({"ok": False, "reason": "forbidden"}), 403
@@ -23524,26 +23524,31 @@ def register(app, G):
         G["_fb_tick"]()
         acc = str(request.args.get("account", "") or "").strip()
         now = time.time()
+        key = G["_fb_key"]()   # לפני take_code — מפתח חסר/שגוי לא שורף את הקוד
 
         def _take(d):
             _k, r = _fb_find(d, acc)
             if r is None:
-                return False, None
-            return True, _fba.take_code(r, now)
+                return "unknown", None
+            if not r.get("code"):
+                return "ok", None
+            if key is None:
+                return "unavailable", None
+            try:   # בודקים שהקוד נפתח לפני שמוחקים אותו
+                _fba.decrypt(key, r["code"])
+            except ValueError:
+                if log: log.warning("fbbot code: decrypt failed")
+                return "unavailable", None
+            blob = _fba.take_code(r, now)
+            return "ok", (_fba.decrypt(key, blob) if blob else None)
         found, blob = G["_fb_store"]().mutate(_take)
-        if not found:
+        if found == "unknown":
             return jsonify({"ok": False, "reason": "unknown"}), 404
+        if found == "unavailable":
+            return jsonify({"ok": False, "reason": "unavailable"}), 409
         if not blob:
             return jsonify({"ok": False, "reason": "no_code"})
-        key = G["_fb_key"]()
-        if key is None:
-            return jsonify({"ok": False, "reason": "unavailable"}), 409
-        try:
-            code = _fba.decrypt(key, blob)
-        except ValueError:
-            if log: log.warning("fbbot code: decrypt failed")
-            return jsonify({"ok": False, "reason": "unavailable"}), 409
-        return jsonify({"ok": True, "code": code})
+        return jsonify({"ok": True, "code": blob})
 
     @app.route("/v2/api/fbbot/status", methods=["POST"])
     def v2_api_fbbot_status():
@@ -23642,13 +23647,19 @@ def register(app, G):
                     ts = _fb_parse_since(rec.get("created_at"))
                     if ts is not None and ts < since:
                         continue
-                agents = list(amap.get(str(rec.get("property_key") or ""), []))
+                try:
+                    pk = _sp._key(rec.get("property_key"))
+                except Exception:
+                    pk = str(rec.get("property_key") or "").strip()
+                agents = list(amap.get(pk, []))
                 account = _fba.decide_account(agents, recs, fallback, _canon)
-                r = by_acc.get(account) if account else None
-                if r is not None and r.get("agent"):
+                # הסוכן שבחשבון שלו משכפלים; בגיבוי/דילוג — סוכן הנכס הראשון שהגיבוי שלו דולק, אחרת הראשון
+                r = by_acc.get(account) if account and account != fallback else None
+                if r is not None and r.get("agent") and _canon(r["agent"]) in {_canon(a) for a in agents}:
                     agent = r["agent"]
                 else:
-                    agent = agents[0] if agents else ""
+                    agent = next((a for a in agents if (by_canon.get(_canon(a)) or {}).get("fallback")),
+                                 agents[0] if agents else "")
                     r = by_canon.get(_canon(agent)) if agent else None
                 out.append({"fb_url": url, "kind": kind, "agents": agents, "agent": agent,
                             "agent_phone": _fb_phone(r) if r else "", "account": account})
