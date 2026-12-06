@@ -3106,6 +3106,13 @@ V2_ADMIN_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset
       <button onclick="kitSave()" style="margin-top:8px;width:100%;min-height:44px;border:none;border-radius:12px;background:#2E6BD6;color:#fff;font-size:13.5px;font-weight:800;font-family:inherit;cursor:pointer">שמירה</button>
     </div>
 
+    <!-- [FB-ACCOUNTS 06/12] חשבונות פייסבוק לבוט — אייל בלבד (GET /v2/api/admin/fb) -->
+    <div class="card" id="fbAdmCard" style="display:none">
+      <div class="cardTitle">חשבונות פייסבוק לבוט</div>
+      <div style="font-size:12px;color:#6B7280;line-height:1.5">חשבונות הפייסבוק שהבוט מפרסם מהם נכסים לקבוצות ולמרקטפלייס. בקשות חיבור חדשות ממתינות כאן לאישור.</div>
+      <div id="fbAdmBody"></div>
+    </div>
+
     <!-- גיבוי/שחזור נכסי המשרד (אייל 11/09) -->
     <div class="card" id="snapCard">
       <div class="cardTitle">גיבוי נכסי המשרד</div>
@@ -3355,7 +3362,7 @@ function boot(){
         UNMATCHED = unmMerge(rs[1] || {});
         RMV = (rs[1] && rs[1].removed) || [];
         TEAMS = (rs[3] && rs[3].teams) || [];
-        render(); loadSnaps(); repLoad(); oipLoad(); dlrLoad(); mktLoad(); kitLoad();
+        render(); loadSnaps(); repLoad(); oipLoad(); dlrLoad(); mktLoad(); kitLoad(); fbAdmLoad();
       });
   }).catch(function(){ location.replace('/v2'); });
 }
@@ -3494,6 +3501,125 @@ var KIT_F = {coop: 'kitCoop', rank: 'kitRank', g_rating: 'kitGRating', g_count: 
              instagram: 'kitIg', facebook: 'kitFb'};
 var KIT_URL_ERR = {g_url: 'הקישור לגוגל חייב להתחיל ב-https://', instagram: 'הקישור לאינסטגרם חייב להתחיל ב-https://',
                    facebook: 'הקישור לפייסבוק חייב להתחיל ב-https://'};
+/* [FB-ADM] */
+/* [FB-ACCOUNTS 06/12] כרטיס חשבונות פייסבוק לבוט — אייל בלבד. 403 = הכרטיס נשאר מוסתר. */
+var FBADM = {rows: [], pending: [], unlinked: [], names: []};
+var FBADM_ST = {none:'לא מחובר', pending_approval:'ממתין לאישור', approved:'אושר — מתחבר', needs_code:'מחכה לקוד',
+                needs_device:'מחכה לאישור בטלפון', connected:'מחובר', paused:'מושהה', error:'שגיאה', disconnecting:'מתנתק'};
+var FBADM_ERR = {state:'לא ניתן — החשבון כבר משויך לסוכן אחר, או שלסוכן יש חשבון אחר',
+                 no_phone:'לסוכן אין נייד אישי במערכת', bad_request:'חסרים פרטים', unknown:'הסוכן לא נמצא',
+                 forbidden:'אין הרשאה'};
+function fbAdmNorm(s){ return String(s || '').replace(/["'׳״`]/g, '').replace(/\s+/g, ' ').trim(); }
+function fbAdmDate(ts){
+  if (!ts) return '';
+  var d = new Date(ts * 1000); if (isNaN(d)) return '';
+  var p = function(n){ return (n < 10 ? '0' : '') + n; };
+  return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear();
+}
+function fbAdmErr(j){ return FBADM_ERR[(j && j.reason) || ''] || 'הפעולה נכשלה'; }
+function fbAdmRender(j, names){
+  names = names || [];
+  var agents = j.agents || [], rows = [], seen = {};
+  agents.forEach(function(a){
+    var nm = a.agent || a.agent9 || '';
+    rows.push({name: nm, agent9: a.agent9, status: a.status || 'none', rec: a});
+    seen[fbAdmNorm(nm)] = 1;
+  });
+  names.forEach(function(nm){
+    var k = fbAdmNorm(nm); if (!k || seen[k]) return;
+    seen[k] = 1; rows.push({name: nm, agent9: null, status: null, rec: null});
+  });
+  FBADM = {rows: rows, pending: j.pending || [], unlinked: j.unlinked || [], names: names};
+  if (!j.enabled)
+    return '<div style="font-size:13px;color:#5B6472;padding:4px 0">החיבור לא זמין כרגע — מפתח ההצפנה (FB_CRED_KEY) לא מוגדר בשרת.</div>';
+  var h = '<div style="font-size:14px;font-weight:800">' + (j.active || 0) + ' חשבונות פעילים</div>';
+  if (j.warn) h += '<div style="background:#F6EEDB;color:#7A5E1C;border:1px solid #E4C56B;border-radius:12px;padding:8px 12px;font-size:12.5px;font-weight:700">מעל 10 חשבונות מאותה רשת — סיכון לחסימה</div>';
+  if (FBADM.pending.length){
+    h += '<div style="font-size:13px;font-weight:800;margin-top:4px">ממתינים לאישור</div>';
+    h += FBADM.pending.map(function(a, i){
+      return '<div style="border:1px solid #E9E4D8;border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:8px">' +
+        '<div><div style="font-size:13.5px;font-weight:700">' + esc(a.agent || a.agent9) + '</div>' +
+        '<div style="font-size:12px;color:#6B7280"><span dir="ltr">' + esc(a.login_masked || '') + '</span>' +
+        (a.requested_ts ? ' · ביקש ' + esc(fbAdmDate(a.requested_ts)) : '') + '</div></div>' +
+        '<div style="display:flex;gap:8px">' +
+        '<button onclick="fbAdmAct(\'approve\',' + i + ')" style="flex:1;min-height:44px;border:none;border-radius:12px;background:#2E6BD6;color:#fff;font-size:13px;font-weight:800;font-family:inherit;cursor:pointer">אשר</button>' +
+        '<button onclick="fbAdmAct(\'reject\',' + i + ')" style="flex:1;min-height:44px;border:1.5px solid #DCD6C8;border-radius:12px;background:#fff;color:#5B6472;font-size:13px;font-weight:800;font-family:inherit;cursor:pointer">דחה</button>' +
+        '</div></div>';
+    }).join('');
+  }
+  if (rows.length){
+    h += '<div style="font-size:13px;font-weight:800;margin-top:4px">סוכנים</div>';
+    h += rows.map(function(x, i){
+      var a = x.rec || {}, st = x.status, conn = st === 'connected', on = !!a.fallback;
+      var sub = [st ? (FBADM_ST[st] || st) : 'לא מחובר'];
+      if (a.profile_name) sub.push(esc(a.profile_name));
+      if (a.last_post_ts) sub.push('פרסום אחרון ' + esc(fbAdmDate(a.last_post_ts)));
+      var trash = (x.agent9 && st && st !== 'none' && st !== 'disconnecting') ?
+        '<button class="trashBtn" style="width:42px;height:42px;background:#FBEDED" aria-label="נתק" onclick="fbAdmAct(\'disconnect\',' + i + ')">' +
+        '<svg width="17" height="17" viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" fill="none" stroke="#C24040" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' : '';
+      var tg = conn ?
+        '<div class="tg" style="opacity:.45;cursor:default" aria-disabled="true"></div>' :
+        '<div class="tg' + (on ? ' on' : '') + '" role="switch" aria-checked="' + on + '" onclick="fbAdmFallback(' + i + ',' + (!on) + ')"></div>';
+      return '<div style="border-top:1px solid #F0EDE3;padding-top:9px;display:flex;flex-direction:column;gap:6px">' +
+        '<div style="display:flex;align-items:center;gap:10px;min-height:44px"><div style="flex:1;min-width:0">' +
+        '<div style="font-size:13.5px;font-weight:700">' + esc(x.name) + '</div>' +
+        '<div style="font-size:12px;color:#6B7280">' + (st === null ? 'לא מחובר' : sub.join(' · ')) + '</div></div>' + trash + '</div>' +
+        '<div class="swRow" style="gap:10px"><div style="min-width:0"><div class="lb" style="font-size:12.5px">גיבוי מהחשבון של אייל</div>' +
+        (conn ? '<div class="sb">מחובר — מתפרסם מהחשבון שלו</div>' : '') + '</div>' + tg + '</div></div>';
+    }).join('');
+  }
+  if (FBADM.unlinked.length){
+    var opts = '<option value="">בחר סוכן</option>' + names.map(function(nm){
+      return '<option value="' + esc(nm) + '">' + esc(nm) + '</option>'; }).join('');
+    h += '<div style="font-size:13px;font-weight:800;margin-top:4px">מפתחות לא משויכים</div>';
+    h += FBADM.unlinked.map(function(u, i){
+      var lb = u.status == null ? 'נראה בפרסומים' : 'דווח מהבוט · ' + esc(FBADM_ST[u.status] || u.status);
+      return '<div style="border-top:1px solid #F0EDE3;padding-top:9px;display:flex;flex-direction:column;gap:6px">' +
+        '<div><div style="font-size:13.5px;font-weight:700" dir="ltr">' + esc(u.account) + '</div>' +
+        '<div style="font-size:12px;color:#6B7280">' + lb + (u.profile_name ? ' · ' + esc(u.profile_name) : '') + '</div></div>' +
+        '<div style="display:flex;gap:8px"><select id="fbAdmSel' + i + '" style="flex:1;min-width:0;min-height:44px;border:1.5px solid #DCD6C8;border-radius:12px;padding:0 10px;font-size:16px;font-family:inherit;background:#fff">' + opts + '</select>' +
+        '<button onclick="fbAdmLink(' + i + ')" style="min-height:44px;padding:0 18px;border:none;border-radius:12px;background:#2E6BD6;color:#fff;font-size:13px;font-weight:800;font-family:inherit;cursor:pointer">שייך</button></div></div>';
+    }).join('');
+  }
+  return h;
+}
+function fbAdmLoad(){
+  return Promise.all([GET('/v2/api/admin/fb'),
+                      GET('/api/agents').catch(function(){ return null; })]).then(function(rs){
+    var j = rs[0], c = el('fbAdmCard');
+    if (!j || !j.ok){ if (c) c.style.display = 'none'; return; }
+    var names = ((rs[1] && rs[1].agents) || []).map(function(a){ return a.name; }).filter(Boolean);
+    el('fbAdmBody').innerHTML = fbAdmRender(j, names);
+    if (c) c.style.display = '';
+  }).catch(function(){ var c = el('fbAdmCard'); if (c) c.style.display = 'none'; });
+}
+function fbAdmDone(okMsg){
+  return function(j){ toast(j && j.ok ? okMsg : fbAdmErr(j)); return fbAdmLoad(); };
+}
+function fbAdmFail(){ toast('שגיאה'); return fbAdmLoad(); }
+function fbAdmAct(kind, i){
+  var a = kind === 'disconnect' ? (FBADM.rows[i] || {}) : (FBADM.pending[i] || {});
+  if (!a.agent9) return;
+  if (kind === 'disconnect' && !confirm('לנתק את חשבון הפייסבוק של ' + (a.name || '') + '?')) return;
+  if (kind === 'reject' && !confirm('לדחות את הבקשה של ' + (a.agent || '') + '?')) return;
+  var msg = {approve:'אושר', reject:'נדחה', disconnect:'הניתוק נשלח'}[kind];
+  var url = {approve:'/v2/api/admin/fb/approve', reject:'/v2/api/admin/fb/reject',
+             disconnect:'/v2/api/admin/fb/disconnect'}[kind];
+  return POST(url, {agent9: a.agent9}).then(fbAdmDone(msg), fbAdmFail);
+}
+function fbAdmFallback(i, on){
+  var x = FBADM.rows[i]; if (!x || x.status === 'connected') return;
+  var body = x.agent9 ? {agent9: x.agent9, on: !!on} : {agent: x.name, on: !!on};
+  return POST('/v2/api/admin/fb/fallback', body)
+    .then(fbAdmDone(on ? 'הגיבוי הופעל' : 'הגיבוי כובה'), fbAdmFail);
+}
+function fbAdmLink(i){
+  var u = FBADM.unlinked[i], s = el('fbAdmSel' + i), nm = s && s.value;
+  if (!u) return;
+  if (!nm){ toast('בחר סוכן'); return; }
+  return POST('/v2/api/admin/fb/link', {account: u.account, agent: nm}).then(fbAdmDone('שויך'), fbAdmFail);
+}
+/* [/FB-ADM] */
 function kitLoad(){
   GET('/v2/api/kit/settings').then(function(j){
     if (!j || !j.ok){ var c = el('kitCard'); if (c) c.style.display = 'none'; return; }
