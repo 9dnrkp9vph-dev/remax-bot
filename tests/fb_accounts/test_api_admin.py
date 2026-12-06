@@ -201,6 +201,22 @@ r = call("post", "/v2/api/admin/fb/active", {"agent": "רינה", "on": False})
 ck(r.json["ok"] and store.all()["545555555"]["active"] is False, r.json)
 A._sbdb = FakeDB()
 
+# שיוך מפתח שהבוט עוד לא דיווח (טקסט חופשי, למשל revital): אותיות אנגליות קטנות וספרות, 2–20 תווים
+PHONES["רויטל"] = ["0546660000"]
+for bad in ("r", "x" * 21, "re vital", "רויטל", "rev-ital", "rev_ital"):
+    rb = call("post", "/v2/api/admin/fb/link", {"account": bad, "agent": "רויטל"})
+    ck(rb.status_code == 400 and rb.json["reason"] == "bad_key", (bad, rb.status_code, rb.json))
+ck("546660000" not in store.all(), "bad key creates nothing")
+r = call("post", "/v2/api/admin/fb/link", {"account": "  Revital ", "agent": "רויטל"})
+ck(r.status_code == 200 and r.json["ok"], r.json)
+rv = store.all()["546660000"]
+ck(rv["account"] == "revital" and rv["status"] == "connected" and rv["agent"] == "רויטל", rv)
+# מפתח שהבוט כבר דיווח עליו נשאר ניתן לשיוך גם אם הוא לא בתבנית (לא תוקעים חשבון קיים)
+c.post("/v2/api/fbbot/status", headers=H, json={"account": "old_key", "status": "connected"})
+PHONES["עמית"] = ["0547770000"]
+r = call("post", "/v2/api/admin/fb/link", {"account": "old_key", "agent": "עמית"})
+ck(r.status_code == 200 and store.all()["547770000"]["account"] == "old_key" and "k:old_key" not in store.all(), r.json)
+
 # שום סוד באף תשובה
 ck(all("Secr3t!" not in b and "moshe@example.com" not in b and "d@example.com" not in b for b in bodies), "no secrets")
 print("OK", n)

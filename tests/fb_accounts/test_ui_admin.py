@@ -64,6 +64,15 @@ fbAdmFallback(2, false);  /* רון — יש רשומה: agent9 */
 var mi = -1; FBADM.rows.forEach(function(x, i){ if (x.name === 'מיכל אבן') mi = i; });
 fbAdmFallback(mi, true);  /* מיכל — בלי רשומה: agent */
 out.posts = POSTS.slice();
+/* שיוך מפתח חדש בטקסט חופשי */
+var KEYF = {value:''}, KEYS = {value:''};
+var _el0 = el; el = function(id){ return id === 'fbAdmKey' ? KEYF : id === 'fbAdmKeySel' ? KEYS : CARD; };
+var nPost = POSTS.length;
+KEYF.value = 'Re vital'; KEYS.value = 'מיכל אבן'; fbAdmLinkKey();
+KEYF.value = ' Revital '; KEYS.value = ''; fbAdmLinkKey();
+KEYF.value = ' Revital '; KEYS.value = 'מיכל אבן'; fbAdmLinkKey();
+out.kposts = POSTS.slice(nPost);
+el = _el0;
 POSTS.length = 0;
 fbAdmActive(1, false);   /* יוסי — agent9 */
 fbAdmActive(mi, false);  /* מיכל — בלי רשומה: לפי שם */
@@ -108,6 +117,9 @@ ck("כבוי — הבוט לא מתחבר ולא משכפל לו פוסטים" i
 ck(o["aposts"] == [["/v2/api/admin/fb/active", {"agent9": "502222222", "on": False}],
                    ["/v2/api/admin/fb/active", {"agent": "מיכל אבן", "on": False}]], o["aposts"])
 ck("/v2/api/admin/fb/active" in html, "active route in page")
+ck("שיוך מפתח חדש" in mn and 'id="fbAdmKey"' in mn and 'id="fbAdmKeySel"' in mn and "fbAdmLinkKey()" in mn, "free-text key section")
+ck(o["kposts"] == [["/v2/api/admin/fb/link", {"account": "revital", "agent": "מיכל אבן"}]], o["kposts"])
+ck(any("2–20" in t for t in o["toasts"]) and any("בחר סוכן" in t for t in o["toasts"]), o["toasts"])
 ck(any("משויך" in t or "לא ניתן" in t for t in o["toasts"]), o["toasts"])
 ck(o["hidden403"] == "none" and o["shown"] != "none", (o["hidden403"], o["shown"]))
 print("OK", n)

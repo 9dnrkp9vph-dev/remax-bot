@@ -3512,6 +3512,7 @@ var FBADM_ST = {none:'לא מחובר', pending_approval:'ממתין לאישו�
                 needs_device:'מחכה לאישור בטלפון', connected:'מחובר', paused:'מושהה', error:'שגיאה', disconnecting:'מתנתק'};
 var FBADM_ERR = {state:'לא ניתן — החשבון כבר משויך לסוכן אחר, או שלסוכן יש חשבון אחר',
                  no_phone:'לסוכן אין נייד אישי במערכת', bad_request:'חסרים פרטים', unknown:'הסוכן לא נמצא',
+                 bad_key:'מפתח: אותיות אנגליות קטנות וספרות, 2–20 תווים',
                  forbidden:'אין הרשאה'};
 function fbAdmNorm(s){ return String(s || '').replace(/["'׳״`]/g, '').replace(/\s+/g, ' ').trim(); }
 function fbAdmDate(ts){
@@ -3575,9 +3576,9 @@ function fbAdmRender(j, names){
         (conn ? '<div class="sb">מחובר — מתפרסם מהחשבון שלו</div>' : '') + '</div>' + tg + '</div></div>';
     }).join('');
   }
+  var opts = '<option value="">בחר סוכן</option>' + names.map(function(nm){
+    return '<option value="' + esc(nm) + '">' + esc(nm) + '</option>'; }).join('');
   if (FBADM.unlinked.length){
-    var opts = '<option value="">בחר סוכן</option>' + names.map(function(nm){
-      return '<option value="' + esc(nm) + '">' + esc(nm) + '</option>'; }).join('');
     h += '<div style="font-size:13px;font-weight:800;margin-top:4px">מפתחות לא משויכים</div>';
     h += FBADM.unlinked.map(function(u, i){
       var lb = u.status == null ? 'נראה בפרסומים' : 'דווח מהבוט · ' + esc(FBADM_ST[u.status] || u.status);
@@ -3587,6 +3588,15 @@ function fbAdmRender(j, names){
         '<div style="display:flex;gap:8px"><select id="fbAdmSel' + i + '" style="flex:1;min-width:0;min-height:44px;border:1.5px solid #DCD6C8;border-radius:12px;padding:0 10px;font-size:16px;font-family:inherit;background:#fff">' + opts + '</select>' +
         '<button onclick="fbAdmLink(' + i + ')" style="min-height:44px;padding:0 18px;border:none;border-radius:12px;background:#2E6BD6;color:#fff;font-size:13px;font-weight:800;font-family:inherit;cursor:pointer">שייך</button></div></div>';
     }).join('');
+  }
+  /* מפתח שהבוט עוד לא דיווח (למשל revital) — טקסט חופשי. שיוך מסמן את החשבון כמחובר: לשייך אחרי שהבוט חיבר אותו. */
+  if (names.length){
+    h += '<div style="font-size:13px;font-weight:800;margin-top:4px">שיוך מפתח חדש</div>' +
+      '<div style="font-size:12px;color:#6B7280">מפתח החשבון בבוט (אותיות אנגליות קטנות וספרות). לשייך אחרי שהבוט כבר מחובר לחשבון.</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+      '<input id="fbAdmKey" dir="ltr" autocapitalize="off" autocomplete="off" spellcheck="false" maxlength="20" placeholder="revital" style="flex:1 1 110px;min-width:0;min-height:44px;border:1.5px solid #DCD6C8;border-radius:12px;padding:0 10px;font-size:16px;font-family:inherit;background:#fff">' +
+      '<select id="fbAdmKeySel" style="flex:2 1 150px;min-width:0;min-height:44px;border:1.5px solid #DCD6C8;border-radius:12px;padding:0 10px;font-size:16px;font-family:inherit;background:#fff">' + opts + '</select>' +
+      '<button onclick="fbAdmLinkKey()" style="min-height:44px;padding:0 18px;border:none;border-radius:12px;background:#2E6BD6;color:#fff;font-size:13px;font-weight:800;font-family:inherit;cursor:pointer">שייך</button></div>';
   }
   return h;
 }
@@ -3631,6 +3641,13 @@ function fbAdmLink(i){
   if (!u) return;
   if (!nm){ toast('בחר סוכן'); return; }
   return POST('/v2/api/admin/fb/link', {account: u.account, agent: nm}).then(fbAdmDone('שויך'), fbAdmFail);
+}
+function fbAdmLinkKey(){
+  var k = el('fbAdmKey'), s = el('fbAdmKeySel');
+  var acc = String((k && k.value) || '').trim().toLowerCase(), nm = s && s.value;
+  if (!/^[a-z0-9]{2,20}$/.test(acc)){ toast(FBADM_ERR.bad_key); return; }
+  if (!nm){ toast('בחר סוכן'); return; }
+  return POST('/v2/api/admin/fb/link', {account: acc, agent: nm}).then(fbAdmDone('שויך'), fbAdmFail);
 }
 /* [/FB-ADM] */
 function kitLoad(){
@@ -24203,15 +24220,21 @@ def register(app, G):
 
     @app.route("/v2/api/admin/fb/link", methods=["POST"])
     def v2_api_admin_fb_link():
-        """שיוך מפתח קיים (eyal/eli/nadav/irena או מפתח שהבוט דיווח) לסוכן: הרשומה עוברת למפתח הסוכן, connected."""
+        """שיוך מפתח חשבון בבוט (eyal/eli/nadav/irena/yarin/chai/binyamin, מפתח שהבוט דיווח, או מפתח חדש
+        בטקסט חופשי כמו revital) לסוכן: הרשומה עוברת למפתח הסוכן, connected. מפתח חדש: [a-z0-9]{2,20};
+        מפתח שהבוט כבר דיווח (רשומת k:) מתקבל כמו שהוא."""
         s, deny = _fb_admin_gate()
         if deny:
             return deny
         b = request.get_json(silent=True) or {}
-        acc = str(b.get("account") or "").strip()[:100]
+        raw = str(b.get("account") or "").strip()[:100]
         name = _fb_name(b.get("agent"))
-        if not acc or not name:
+        if not raw or not name:
             return jsonify({"ok": False, "reason": "bad_request"}), 400
+        known = G["_fb_store"]().all()
+        acc = raw if ("k:" + raw) in known else raw.lower()
+        if ("k:" + acc) not in known and not _re.fullmatch(r"[a-z0-9]{2,20}", acc):
+            return jsonify({"ok": False, "reason": "bad_key"}), 400
         a9 = _fb_agent9_for(name)
         if not a9:
             return jsonify({"ok": False, "reason": "no_phone"}), 400
