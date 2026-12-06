@@ -23154,6 +23154,11 @@ def register(app, G):
     import fb_accounts as _fba
     import threading as _fbth
     _FB_URGENT = ("needs_code", "needs_device")
+    # אירוע מה-outbox יוצא רק אם הוא עדיין תואם למצב הנוכחי של הרשומה
+    _FB_OUTBOX_MATCH = {"requested": ("pending_approval",),
+                        "approved": ("approved", "needs_code", "needs_device"),
+                        "connected": ("connected",), "rejected": ("none",), "paused": ("paused",),
+                        "error": ("error",), "removed": ("none",)}
     _FB_CONSENT_V = "1"
     _fb_state = {"store": None}
     _fb_store_lock = _fbth.Lock()
@@ -23283,8 +23288,10 @@ def register(app, G):
                 if ev:
                     evs.append((k, ev, dict(r)))
                 if not quiet and r.get("outbox"):
+                    st = r.get("status", "none")
                     for e in r.pop("outbox"):
-                        outs.append((k, e, dict(r)))
+                        if st in _FB_OUTBOX_MATCH.get(e, ()):   # אירוע שכבר לא תואם למצב — נזרק
+                            outs.append((k, e, dict(r)))
             return evs, outs
         try:
             evs, outs = G["_fb_store"]().mutate(_sw)
@@ -23292,9 +23299,15 @@ def register(app, G):
             if log: log.warning(f"fb tick: {type(e).__name__}")
             return
         for k, ev, r in evs:
-            G["_fb_notify"](r, ev, k)
+            try:
+                G["_fb_notify"](r, ev, k)
+            except Exception as e:
+                if log: log.warning(f"fb tick notify: {type(e).__name__}")
         for k, ev, r in outs:
-            _fb_send(r, ev)
+            try:
+                G["_fb_send"](r, ev)
+            except Exception as e:
+                if log: log.warning(f"fb tick send: {type(e).__name__}")
 
     for _n, _f in (("_fb_store", _fb_store), ("_fb_key", _fb_key), ("_fb_notify", _fb_notify),
                    ("_fb_wake", _fb_wake), ("_fb_tick", _fb_tick), ("_fb_send", _fb_send),
@@ -23421,8 +23434,10 @@ def register(app, G):
                 raise _fba.StateError("nothing to disconnect")
             if st == "pending_approval":
                 _fba.reject(r, now)
+                r.pop("outbox", None)
                 return False, dict(r)
             _fba.request_disconnect(r, now)
+            r.pop("outbox", None)
             return True, dict(r)
         try:
             wake, snap = G["_fb_store"]().mutate(_dis)

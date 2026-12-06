@@ -181,6 +181,47 @@ SESS["phone"] = ""
 ck(c.post("/v2/api/me/fb", json={"login": "a", "password": "b", "consent": True}).status_code == 400, "no phone")
 SESS["phone"] = "0541234567"
 
+# outbox שלא תואם יותר למצב — לא נשלח
+# (א) בקשה בשעות שקט ואז ביטול → אייל לא מקבל "ביקש לחבר"
+store.mutate(lambda d: d.__setitem__("541111111", {}))
+S2 = {"phone": "0541111111", "name": "רוני", "role": "agent"}
+SESS.update(S2)
+QUIET["on"] = True
+ns = len(sent)
+ck(c.post("/v2/api/me/fb", json={"login": "r@example.com", "password": "q", "consent": True}).status_code == 200, "q submit")
+ck(store.all()["541111111"].get("outbox") == ["requested"] and len(sent) == ns, "requested queued")
+ck(c.post("/v2/api/me/fb/disconnect", json={}).json["rec"]["status"] == "none", "cancel in quiet")
+ck(not store.all()["541111111"].get("outbox"), "cancel clears outbox")
+store.mutate(lambda d: d["541111111"].__setitem__("outbox", ["requested"]))   # גם אם נשאר — נזרק בשחרור
+QUIET["on"] = False
+c.get("/v2/api/me/fb")
+ck(len(sent) == ns and not store.all()["541111111"].get("outbox"), "stale requested dropped: %r" % sent[ns:])
+# (ב) connected נדחה ואז ניתוק → לא נשלח "מחובר"
+store.mutate(lambda d: d["541111111"].update(status="connected", account="a541111111", agent9="541111111", agent="רוני"))
+QUIET["on"] = True
+A._fb_notify(store.all()["541111111"], "connected", "541111111")
+ck(store.all()["541111111"].get("outbox") == ["connected"], "connected queued")
+ck(c.post("/v2/api/me/fb/disconnect", json={}).json["rec"]["status"] == "disconnecting", "disconnect in quiet")
+ck(not store.all()["541111111"].get("outbox"), "disconnect clears outbox")
+store.mutate(lambda d: d["541111111"].__setitem__("outbox", ["connected", "approved"]))
+QUIET["on"] = False
+c.get("/v2/api/me/fb")
+ck(len(sent) == ns and not store.all()["541111111"].get("outbox"), "stale connected dropped")
+# (ג) אירוע תואם עדיין נשלח
+store.mutate(lambda d: d["541111111"].update(status="paused", outbox=["paused"]))
+c.get("/v2/api/me/fb")
+ck(len(sent) == ns + 1 and sent[-1][0].endswith("541111111"), "matching event sent")
+# (ד) כשל שליחה בשחרור לא מפיל את ה-GET
+def _boom(to, text): raise RuntimeError("wa down")
+_st = A.send_text; A.send_text = _boom
+store.mutate(lambda d: d["541111111"].update(outbox=["paused"]))
+_fs = A._fb_send if "_fb_send" in A.__dict__ else None
+A._fb_send = lambda r, e: _boom(None, None)
+ck(c.get("/v2/api/me/fb").status_code == 200, "send failure → no 500")
+A.send_text = _st
+if _fs: A._fb_send = _fs
+SESS.update({"phone": "0541234567", "name": "נדב", "role": "agent"})
+
 # FB_CRED_KEY חסר → disabled
 os.environ.pop("FB_CRED_KEY")
 ck(c.get("/v2/api/me/fb").json["enabled"] is False, "enabled false")
