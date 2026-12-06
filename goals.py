@@ -1070,11 +1070,19 @@ def monthly_owner_summary(M, office, link):
 
 
 def meeting_stamp(prev, new_status, now):
-    """חותמת 'מתי נקבעה הפגישה' — קבועה לתמיד: קיימת נשמרת; אחרת now אם הסטטוס meeting; אחרת None."""
-    ex = (prev or {}).get("meeting_at")
-    if ex:
-        return ex
-    return now if new_status == "meeting" else None
+    """חותמת 'מתי נקבעה הפגישה'. עריכה של פגישה פעילה (לא בוצעה, המועד עוד לא עבר) שומרת את החותמת.
+    [06/12 אייל: 'הפגישות לא מדויקות'] פגישה חדשה באותו נכס לאותו סוכן — אחרי שהקודמת בוצעה / עברה / הייתה
+    פולו-אפ או סטטוס אחר — היא פגישה שנקבעה עכשיו (קודם נשארה החותמת הישנה והדוח לא ספר אותה).
+    סטטוס שאינו פגישה — החותמת הקיימת (או None)."""
+    prev = prev or {}
+    ex = prev.get("meeting_at")
+    if new_status != "meeting":
+        return ex or None
+    if ex and prev.get("status") == "meeting" and not prev.get("done"):
+        d = parse_ts(prev.get("date"))
+        if d is None or d >= now:
+            return ex
+    return now
 
 
 # ── שליפת המקורות (משותף לראוטי היעדים וללוח הבקרה) ─────────────────────────────────
@@ -1136,7 +1144,8 @@ def g_sigs(G, since_day):
             ts = times.get(lk.rsplit("/s/", 1)[-1].strip("/ ")) or ts
         out.append({"agent": g.get("agent", ""), "address": g.get("address", ""),
                     "type": G["_deal_label"](g.get("deal_type", "")), "signed": bool(lk),
-                    "ts": ts})       # parse_ts — שעון ישראל
+                    "ts": ts,        # parse_ts — שעון ישראל
+                    "price": g.get("budget") or "", "excl_to": g.get("excl_to") or ""})   # [06/12] פירוט גיוסים בדוח הערב
     return out
 
 

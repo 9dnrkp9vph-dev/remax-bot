@@ -8981,15 +8981,16 @@ def api_deals_delete():
 def _deals_notify_deleted(rec, s):
     """פוש על מחיקת תהליך/עסקה → למנהלים (כולל אייל). בקשת אייל 12/11."""
     try:
-        ids = list(_manager_push_ids())
-        if not ids:
-            return
         title = ("עסקה נמחקה" if rec.get("deal") else "תהליך נמחק") + " 🗑"
-        ag = " + ".join([a for a in (rec.get("agents") or []) if a])
+        ag = " + ".join(dict.fromkeys(a for a in (rec.get("agents") or []) if a))
         addr = (rec.get("notes", "") or "נכס").strip()
-        body = " · ".join(x for x in (addr, ag, "נמחק ע\"י " + (s.get("name", "") or "")) if x)
-        threading.Thread(target=send_push, args=(title, body[:180], ids, "/v2/deals"), daemon=True).start()
+        who = _display_name_for(s.get("name", "") or "", s.get("phone", "") or "")   # 'מנהל' → השם האמיתי
+        body = " · ".join(x for x in (addr, ag, "נמחק ע\"י " + (who or "")) if x)
+        # [06/12] נרשם ביומן תמיד (דוח הערב קורא משם) — גם כשאין למי לשלוח פוש
         _log_activity(s.get("name", ""), s.get("role", ""), s.get("phone", ""), "מחיקת " + ("עסקה" if rec.get("deal") else "תהליך"), body[:120])
+        ids = list(_manager_push_ids())
+        if ids:
+            threading.Thread(target=send_push, args=(title, body[:180], ids, "/v2/deals"), daemon=True).start()
     except Exception:
         pass
 
@@ -11200,9 +11201,11 @@ def api_newborn_status():
         # "מי תיאם" — נשמר מהיוצר; בעריכה נשמר המקורי (לא נדרס למי שערך אחרון).
         _prev = m.get(skey) or {}
         _old_cal[:] = [e for e in (_prev.get("cal") or []) if isinstance(e, dict)]
-        rec["by"] = _prev.get("by") or s.get("name", "")
-        rec["by_phone"] = _prev.get("by_phone") or _last9(s.get("phone", ""))
-        _ms = _goals.meeting_stamp(_prev, status, time.time())   # יעדים: מתי נקבעה הפגישה (קבוע)
+        _ms = _goals.meeting_stamp(_prev, status, time.time())   # יעדים: מתי נקבעה הפגישה (עריכה — נשמרת)
+        # [06/12] פגישה חדשה באותו נכס (החותמת התחדשה) — 'תיאם' = מי שקבע אותה עכשיו, לא מי שקבע את הקודמת
+        _fresh = status == "meeting" and _ms is not None and _ms != _prev.get("meeting_at")
+        rec["by"] = (not _fresh and _prev.get("by")) or s.get("name", "")
+        rec["by_phone"] = (not _fresh and _prev.get("by_phone")) or _last9(s.get("phone", ""))
         if _ms is not None: rec["meeting_at"] = _ms
         m[skey] = rec
         cfg["nbStatus"] = m
@@ -11461,9 +11464,9 @@ def api_newborn_status_edit():
         rec["agent"] = new_agent
     cal_changed = new_skey != skey
     if new_status in ("meeting", "followup") and new_status != rec.get("status"):
+        _ms = _goals.meeting_stamp(dict(rec), new_status, time.time())   # יעדים: followup→meeting מקבל חותמת (לפי המצב הקודם)
         rec["status"] = new_status
         cal_changed = True
-        _ms = _goals.meeting_stamp(rec, new_status, time.time())   # יעדים: followup→meeting מקבל חותמת
         if _ms is not None: rec["meeting_at"] = _ms
     if note_in is not None and str(note_in)[:1000] != (rec.get("note") or ""):
         rec["note"] = str(note_in)[:1000]
@@ -14571,7 +14574,24 @@ def _day_wa_build_and_send(now, cfg=None):
     sigs = _src(lambda: _goals.g_sigs(globals(), now.date()), "get_signings")
     deals = _src(_deals_load, "deals")
     excl = _src(lambda: sum(1 for r in (fetch_sheet_rows() or []) if excl_on(r.get("בלעדיות"))), "office_props")
-    c = _dw.day_wa_counts(now.date(), nb, sigs, deals, excl, canon=_canon_agent_name)
+    # [06/12 אייל] תהליכים שנמחקו — מיומן הפעילות (נרשם במחיקה: כתובת · סוכנים · נמחק ע"י)
+    deleted = _src(lambda: [{"ts": a.get("ts"), "action": a.get("action"), "detail": a.get("target") or a.get("detail") or ""}
+                            for a in _sbdb.fetch_activity_actions(time.time() - 2 * 86400, ["מחיקת תהליך", "מחיקת עסקה"])],
+                   "deleted processes")
+    # [06/12] יומן הקביעות: 'סטטוס נכס נולד' · 'נקבעה פגישה · כתובת[ · לסוכן X]' (X חסר = מי שקבע לעצמו)
+    def _booked():
+        out = []
+        for a in _sbdb.fetch_activity_actions(time.time() - 2 * 86400, ["סטטוס נכס נולד"]):
+            d = str(a.get("detail") or "")
+            if not d.startswith("נקבעה פגישה · "):
+                continue
+            d = d[len("נקבעה פגישה · "):]
+            addr, _sep, ag = d.partition(" · לסוכן ")
+            out.append({"ts": a.get("ts"), "addr": addr,
+                        "agent": ag.strip() or _display_name_for(a.get("name") or "", a.get("phone") or "")})
+        return out
+    booked = _src(_booked, "meeting bookings")
+    c = _dw.day_wa_counts(now.date(), nb, sigs, deals, excl, canon=_canon_agent_name, deleted=deleted, booked=booked)
     office = ((cfg.get("v2_office") or {}).get("name") or "").strip()
     text = _dw.day_wa_text(c, now.strftime("%d/%m/%Y"), office)
     to = re.sub(r"\D", "", os.environ.get("DAY_WA_TO") or "") or ("972" + OWNER_PUSH_ID)

@@ -16869,7 +16869,7 @@ def crm_meeting_records(statuses, name_of=None):
                     "address": str(st.get("addr") or "").strip(), "owner": str(st.get("owner") or "").strip(),
                     "phone": str(st.get("ophone") or "").strip(), "tag": _CRM_MEET_TAG.get(st.get("tag") or "", ""),
                     "state": "בוצע" if st.get("done") else "פתוח", "note": str(st.get("note") or "").strip(),
-                    "created": float(st.get("ts") or 0) or 0})
+                    "created": float(st.get("meeting_at") or st.get("ts") or 0) or 0})   # [06/12] נקבעה = חותמת הקביעה, לא השמירה האחרונה
     return out
 
 
