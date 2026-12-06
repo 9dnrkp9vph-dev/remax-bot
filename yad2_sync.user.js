@@ -3,7 +3,7 @@
 // @namespace    eyal-yad2-sync
 // @updateURL    https://script.google.com/macros/s/AKfycbxNnLyvMp2YicxUnRhQvcL2R2RC9pQ8L-XnvAL-2LM0BZT8CNEfCgakCHE4dcaxClnW/exec?key=crm-MuB-0WpGaAQ0m8l8T_f4&script=1
 // @downloadURL  https://script.google.com/macros/s/AKfycbxNnLyvMp2YicxUnRhQvcL2R2RC9pQ8L-XnvAL-2LM0BZT8CNEfCgakCHE4dcaxClnW/exec?key=crm-MuB-0WpGaAQ0m8l8T_f4&script=1
-// @version      16.1
+// @version      16.2
 // @description  Auto-scrape 07:00-23:00 (random edges) + Secretary panel + network JSON recorder + סורק בלעדיות משרדים (2×יום).
 // @match        https://plus.yad2.co.il/*
 // @match        https://www.yad2.co.il/realestate/*
@@ -53,7 +53,7 @@ const SECRET='yad2-d8DTagQ78wnBzt83xX-AZ3Pa';
 const MIN_DELAY_MIN=8, MAX_DELAY_MIN=30, CHECK_MIN=25; // ריענון אוטומטי נדיר יותר = טביעת רגל נמוכה יותר
 const FETCH_TIMEOUT_MS=25000;   // בקשה שלא חוזרת (חיבור תקוע) — נכשלת במקום להקפיא את הסריקה
 const SCAN_MAX_MIN=20;   // גדל עם תקציב הפגינציה — אחרת שומר-הראש מרענן סריקה תקינה          // סריקה שנמשכת יותר מזה = תקועה → ריענון דף (מנקה הכול ומתחיל מחדש)
-var VER='16.1'; // מוצג בפאנל ונשלח בסימן-החיים — כדי לדעת מרחוק איזו גרסה באמת רצה
+var VER='16.2'; // מוצג בפאנל ונשלח בסימן-החיים — כדי לדעת מרחוק איזו גרסה באמת רצה
 var POST_RETRY_WAITS=[20000,45000]; // שמירה שנפלה על תקלת-גוגל רגעית: שני ניסיונות נוספים
 // v13.15: שמירה של ~1,800 שורות לוקחת לשרת יותר מ-60ש׳ (קריאת גיליון + כתיבות תא-תא + העברה לאפליקציה).
 // ב-60ש׳ הסורק התייאש, שלח שוב את כל השורות (פעמיים) — כל סריקה נשמרה 2-3 פעמים והפאנל דיווח
@@ -3194,7 +3194,12 @@ function exclScanOffices(OFFICES,fetchFn,dirDiag){
   var i=0,summary=[],diags=[],doneThisRun=0,blocked=false,blockRun=0,blockTot=0,okTot=0,runT0=Date.now();
   var BLOCK_RUN_MAX=3;
   var prog=exclRunProg(Date.now()); // resume: משרדים שכבר נשלחו בריצה קטועה של היום — מדלגים
-  var skipped=OFFICES.filter(function(o){return prog.ids[o.id]&&!isFamId(o.id);}).length;
+  // v16.2 (אייל 06/12): סניפי Family נסרקים פעם אחת בסבב, לא בכל ריצה שלו. רשומים בנפרד
+  // (prog.fam) ורק בריצה מלאה — סריקת Family בלבד (כל שעתיים) לא נחסמת ולא חוסמת את הסבב.
+  var famOnlyRun=!!(dirDiag&&dirDiag.famOnly);
+  function offDone(o){ return isFamId(o.id) ? !!(!famOnlyRun&&prog.fam&&prog.fam[o.id]) : !!prog.ids[o.id]; }
+  function offSetDone(id){ if(isFamId(id)){ if(!famOnlyRun){prog.fam=prog.fam||{};prog.fam[id]=1;} } else prog.ids[id]=1; }
+  var skipped=OFFICES.filter(function(o){return offDone(o);}).length;
   log('🏢 סריקת בלעדיות מתחילה — '+OFFICES.length+' משרדים'+(skipped?(' (ממשיך ריצה קטועה, '+skipped+' כבר נסרקו)'):''));
   (function nextOffice(){
     // איבדנו את התור? ריצה אחרת השתלטה — עוצרים מיד וסוגרים את הטאב. בלי זה
@@ -3208,8 +3213,8 @@ function exclScanOffices(OFFICES,fetchFn,dirDiag){
     // נחסמנו (CAPTCHA) או שהגענו לתקרת המשרדים לריצה — עוצרים בלי לסמן את הנותרים כ"בוצעו".
     // ההתקדמות נשמרת, ובסריקה הבאה ממשיכים בדיוק מהמשרד הבא. חסימה → מנוחה לפני ניסיון חדש.
     // מדלגים מראש על מה שכבר נסרק בריצה הזו, כדי לדעת מי המשרד הבא באמת
-    // סניפי Family נסרקים בכל ריצה — יומן ההתקדמות היומי לא חוסם אותם.
-    while(i<OFFICES.length && prog.ids[OFFICES[i].id] && !isFamId(OFFICES[i].id)) i++;
+    // סניפי Family נסרקים פעם אחת בסבב (prog.fam), ובסריקת Family בלבד — תמיד.
+    while(i<OFFICES.length && offDone(OFFICES[i])) i++;
     var nxt=OFFICES[i]||null;
     // סניפי Family לא נספרים בתקרת המשרדים לריצה: הם המקור לנתוני המשרד שלנו,
     // שאר המשרדים הם מודיעין שוק ויכולים להמתין לריצה הבאה. חסימה עדיין עוצרת הכל.
@@ -3256,7 +3261,7 @@ function exclScanOffices(OFFICES,fetchFn,dirDiag){
     }
     var office=OFFICES[i++];
     leaseStep('משרד '+i+'/'+OFFICES.length+' · '+office.name);
-    if(prog.ids[office.id] && !isFamId(office.id)){setTimeout(nextOffice,50);return;} // נסרק בריצה הקטועה — הלאה (Family תמיד נסרק)
+    if(offDone(office)){setTimeout(nextOffice,50);return;} // נסרק כבר בסבב — הלאה
     offMark(office.id,Date.now());
     exclCrawlOffice(office,fetchFn,function(name,part,page,n){
       // הפירור העמוק: כל עמוד מעדכן את שלב החכירה לתת-השלב האמיתי (סוכן/עמוד),
@@ -3282,7 +3287,7 @@ function exclScanOffices(OFFICES,fetchFn,dirDiag){
       }
       blockRun=0;   // עמוד תקין — הרצף נשבר
       log('🏢 '+office.name+': '+rowsArr.length+' מודעות נאספו');
-      if(!rowsArr.length){summary.push(office.name+': 0 (דילוג)');prog.ids[office.id]=1;if(!isFamId(office.id))doneThisRun++;exclRunSave(prog);setTimeout(nextOffice,4000+Math.random()*3000);return;} // אפס = לא שולחים (מגן על ה-delisting)
+      if(!rowsArr.length){summary.push(office.name+': 0 (דילוג)');offSetDone(office.id);if(!isFamId(office.id))doneThisRun++;exclRunSave(prog);setTimeout(nextOffice,4000+Math.random()*3000);return;} // אפס = לא שולחים (מגן על ה-delisting)
       // מי הסוכן? למודעות שלא שויכו לסוכן — שולפים מדף המודעה עצמו (שם + טלפון סוכן), מוגבל בכמות
       var agStats={};
       fetchItemAgents(rowsArr, office.name, fetchFn, ITEM_AGENTS_PER_SCAN,
@@ -3305,7 +3310,7 @@ function exclScanOffices(OFFICES,fetchFn,dirDiag){
               +(res.exclDelisted?(' · '+res.exclDelisted+' ירדו'):'')
               +((!res.exclAdded&&!up&&!ag&&!res.exclDelisted)?' · ללא שינוי':'')
             )));
-            if(!err){okTot++;prog.ids[office.id]=1;if(!isFamId(office.id))doneThisRun++;exclRunSave(prog);} // שגיאה → לא מסומן, יישלח שוב בשיגור הבא
+            if(!err){okTot++;offSetDone(office.id);if(!isFamId(office.id))doneThisRun++;exclRunSave(prog);} // שגיאה → לא מסומן, יישלח שוב בשיגור הבא
             setTimeout(nextOffice,14000+Math.random()*10000); // הפוגה בין משרדים — 14-24ש' מרווח POST-ים כדי שגוגל לא תחסום-קצב (09/09)
           });
         }, agStats, office.id);
