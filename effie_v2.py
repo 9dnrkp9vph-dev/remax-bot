@@ -378,7 +378,8 @@ input, textarea, select{ font-size:16px !important; }
 .v2meOvl{position:fixed;inset:0;background:rgba(14,22,36,.45);z-index:400}
 .v2mePanel{position:fixed;left:0;right:0;bottom:0;z-index:401;background:#F7F5EE;border-radius:24px 24px 0 0;
     padding:10px 18px calc(env(safe-area-inset-bottom,0px) + 18px);display:flex;flex-direction:column;gap:14px;
-    max-width:600px;margin:0 auto;box-shadow:0 -12px 40px rgba(30,58,95,.18);font-family:'Heebo',sans-serif;color:#1E3A5F}
+    max-width:600px;margin:0 auto;box-shadow:0 -12px 40px rgba(30,58,95,.18);font-family:'Heebo',sans-serif;color:#1E3A5F;
+    max-height:92vh;overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box}
 .v2meGrip{width:44px;height:5px;border-radius:3px;background:#D9D3C5;margin:2px auto 0}
 .v2meBtn{display:flex;align-items:center;justify-content:center;width:100%;padding:13px 0;border-radius:13px;
     font-size:14.5px;font-weight:700;font-family:inherit;cursor:pointer;background:#fff;color:#1E3A5F;border:1.5px solid #DCD6C8}
@@ -706,6 +707,8 @@ function v2Me(){
     '<div style="display:flex;gap:8px">' +
     '<input id="v2meLic" type="text" inputmode="numeric" maxlength="10" placeholder="מספר הרישיון שלך" style="flex:1;min-width:0;background:#fff;border:1.5px solid #DCD6C8;border-radius:13px;padding:12px 13px;font-size:16px;font-family:inherit;color:#1E3A5F;outline:none">' +
     '<button onclick="v2MeSaveLic()" style="flex-shrink:0;padding:0 18px;border-radius:13px;background:#2E6BD6;color:#fff;border:0;font-size:14px;font-weight:700;font-family:inherit;cursor:pointer">שמירה</button></div></div>' +
+    '<div><div style="font-size:12px;font-weight:700;color:#6B7280;margin-bottom:6px">חיבור פייסבוק לפרסום אוטומטי</div>' +
+    '<div id="v2meFbBox" style="background:#fff;border:1.5px solid #E9E4D8;border-radius:13px;padding:11px 13px;font-size:13px;color:#6B7280">טוען…</div></div>' +
     '<div><div style="font-size:12px;font-weight:700;color:#6B7280;margin-bottom:6px">נוסח הפנייה לבעל נכס (נכס נולד) · <span style="font-weight:600">[שם] ו-[כתובת] מוחלפים אוטומטית</span></div>' +
     '<textarea id="v2meNbT" rows="3" style="width:100%;background:#fff;border:1.5px solid #DCD6C8;border-radius:13px;padding:12px 13px;font-size:16px;font-family:inherit;color:#1E3A5F;outline:none;resize:vertical;box-sizing:border-box"></textarea>' +
     '<div style="display:flex;gap:8px;margin-top:7px;align-items:center">' +
@@ -722,6 +725,7 @@ function v2Me(){
     '</div>';
   document.body.appendChild(w);
   v2GcalLoad(tok);
+  v2FbLoad(tok);
   fetch('/v2/api/me/license', {headers: {'X-Auth-Token': tok}}).then(function(r){ return r.json(); }).then(function(j){
     var f = document.getElementById('v2meLic');
     if (j && j.ok && f) f.value = j.license || '';
@@ -801,6 +805,199 @@ function v2MeUpload(inp){
   };
   img.src = URL.createObjectURL(f);
 }
+/* [FB-ME] */
+/* [FB-AGENT 06/12] חיבור פייסבוק לפרסום אוטומטי — כרטיס באזור האישי. הסיסמה והקוד נשלחים פעם אחת לשרת
+   (שם הם מוצפנים) ולא נשמרים בדפדפן. רענון כל 20 שנ' רק כשהבוט באמצע (אושר/קוד/אישור בטלפון/ניתוק). */
+var V2FB_POLL = {approved: 1, needs_code: 1, needs_device: 1, disconnecting: 1};
+var _v2fbT = null, _v2fbClk = null, _v2fbEnd = 0, _v2fbSt = '', _v2fbSig = '', _v2fbBusy = false;
+function v2FbPolls(st){ return !!V2FB_POLL[st]; }
+function v2FbEsc(s){
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; });
+}
+function v2FbDate(v, withTime){
+  if (v == null || v === '') return '';
+  var d = (typeof v === 'number' || /^\d+(\.\d+)?$/.test(String(v))) ? new Date(Number(v) * (Number(v) < 1e12 ? 1000 : 1)) : new Date(String(v));
+  if (isNaN(d.getTime())) return '';
+  function p(x){ return (x < 10 ? '0' : '') + x; }
+  return p(d.getDate()) + '/' + p(d.getMonth() + 1) + (withTime ? ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) : '');
+}
+function v2FbClock(){
+  var left = Math.max(0, Math.round((_v2fbEnd - Date.now()) / 1000));
+  if (!left) return 'עברו 10 דקות — אם הקוד פג, פייסבוק תשלח קוד חדש';
+  return 'הקוד בתוקף עוד ' + Math.floor(left / 60) + ':' + (left % 60 < 10 ? '0' : '') + (left % 60);
+}
+var V2FB_IN = 'width:100%;box-sizing:border-box;background:#fff;border:1.5px solid #DCD6C8;border-radius:13px;padding:12px 13px;font-size:16px;font-family:inherit;color:#1E3A5F;outline:none';
+var V2FB_BTN = 'display:flex;align-items:center;justify-content:center;width:100%;min-height:44px;border-radius:13px;background:#2E6BD6;color:#fff;border:0;font-size:14.5px;font-weight:700;font-family:inherit;cursor:pointer';
+function v2FbLine(color, text){
+  return '<div style="display:flex;align-items:flex-start;gap:7px;font-size:14px;font-weight:700;color:#1E3A5F;line-height:1.5">' +
+    '<span style="width:9px;height:9px;border-radius:50%;flex-shrink:0;margin-top:6px;background:' + color + '"></span><span>' + text + '</span></div>';
+}
+function v2FbSub(text){ return '<div style="font-size:12.5px;color:#5B6472;line-height:1.55;margin-top:4px">' + text + '</div>'; }
+function v2FbForm(){
+  return '<div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">' +
+    '<input id="v2fbLogin" type="text" dir="ltr" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="אימייל או טלפון של פייסבוק" style="' + V2FB_IN + ';text-align:right">' +
+    '<input id="v2fbPw" type="password" dir="ltr" autocomplete="current-password" placeholder="סיסמה" style="' + V2FB_IN + ';text-align:right">' +
+    '<input id="v2fbUrl" type="url" dir="ltr" autocomplete="off" autocapitalize="off" placeholder="קישור לפרופיל (לא חובה)" style="' + V2FB_IN + ';text-align:right">' +
+    '<label style="display:flex;align-items:flex-start;gap:9px;font-size:13px;color:#1E3A5F;line-height:1.5;cursor:pointer;min-height:44px">' +
+    '<input id="v2fbConsent" type="checkbox" style="width:20px;height:20px;margin:2px 0 0;flex-shrink:0;accent-color:#2E6BD6">' +
+    '<span>אני מאשר/ת לבוט של המשרד להתחבר לחשבון שלי ולפרסם בו נכסים</span></label>' +
+    '<button id="v2fbGo" onclick="v2FbSubmit()" style="' + V2FB_BTN + '">שלח לאישור המשרד</button></div>';
+}
+function v2FbTrash(label){
+  return '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding-top:10px;border-top:1px solid #E9E4D8">' +
+    '<span style="font-size:13px;font-weight:700;color:#5B6472">' + label + '</span>' +
+    '<button onclick="v2FbDisconnect()" aria-label="' + label + '" style="width:42px;height:42px;flex-shrink:0;border:none;border-radius:12px;background:#FBEDED;color:#C24040;cursor:pointer;display:flex;align-items:center;justify-content:center">' +
+    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg></button></div>';
+}
+function v2FbRender(j){
+  j = j || {};
+  var r = j.rec || {}, st = r.status || 'none', h = '';
+  if (j.enabled === false) return v2FbLine('#8B8F99', 'החיבור לא זמין כרגע') + v2FbSub('אפשר יהיה לחבר את החשבון בהמשך.');
+  var intro = v2FbSub('הנכסים שלך יעלו מהחשבון שלך לקבוצות ולמרקטפלייס');
+  if (st === 'none'){
+    h = v2FbLine('#8B8F99', 'לא מחובר') + intro + v2FbForm();
+  } else if (st === 'error'){
+    h = v2FbLine('#C29435', v2FbEsc(r.message || 'החיבור נכשל')) + v2FbSub('נסה שוב: מלא את הפרטים ושלח מחדש.') + v2FbForm();
+  } else if (st === 'pending_approval'){
+    h = v2FbLine('#C29435', 'ממתין לאישור המשרד') +
+      v2FbSub('הבקשה נשלחה' + (r.login_masked ? ' · ' + '<span dir="ltr">' + v2FbEsc(r.login_masked) + '</span>' : '') + '. נעדכן אותך בוואטסאפ.') +
+      v2FbTrash('ביטול הבקשה');
+  } else if (st === 'approved'){
+    h = v2FbLine('#C29435', 'אושר — הבוט מתחבר בדקות הקרובות') + v2FbSub('ייתכן שפייסבוק תשלח לך קוד או תבקש אישור בטלפון — זה יופיע כאן.');
+  } else if (st === 'needs_code'){
+    var base = Number(r.updated_ts) > 0 ? Number(r.updated_ts) * 1000 : Date.now();
+    _v2fbEnd = base + 600000;
+    h = v2FbLine('#C29435', 'פייסבוק שלחה לך קוד') +
+      (r.message ? v2FbSub(v2FbEsc(r.message)) : v2FbSub('הקלד את הקוד שקיבלת מפייסבוק (SMS או אימייל).')) +
+      (r.has_code ? v2FbSub('הקוד התקבל — הבוט ממשיך את החיבור.') : '') +
+      '<div style="display:flex;gap:8px;margin-top:10px">' +
+      '<input id="v2fbCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="הקוד" dir="ltr" style="' + V2FB_IN + ';flex:1;min-width:0;text-align:center;letter-spacing:2px">' +
+      '<button onclick="v2FbCode()" style="flex-shrink:0;min-height:44px;padding:0 18px;border-radius:13px;background:#2E6BD6;color:#fff;border:0;font-size:14px;font-weight:700;font-family:inherit;cursor:pointer">שלח קוד</button></div>' +
+      '<div id="v2fbTimer" style="font-size:12px;color:#8B8F99;margin-top:6px">' + v2FbClock() + '</div>';
+  } else if (st === 'needs_device'){
+    h = v2FbLine('#C29435', 'אשר את הכניסה בטלפון שלך (פייסבוק שואלת \'האם זה אתה?\')') +
+      v2FbSub('פתח את אפליקציית פייסבוק בטלפון, אשר שזה אתה, ואז לחץ "אישרתי".') +
+      '<button onclick="v2FbDevice()" style="' + V2FB_BTN + ';margin-top:10px">אישרתי</button>';
+  } else if (st === 'connected'){
+    var rec = (j.recent || []).slice(0, 5);
+    h = v2FbLine('#1FAF5E', 'מחובר ופעיל') +
+      (r.profile_name ? '<div style="font-size:15px;font-weight:800;color:#1E3A5F;margin-top:4px">' + v2FbEsc(r.profile_name) + '</div>' : '') +
+      (r.groups_pending ? v2FbSub('מחכה לאישור מנהלי הקבוצות') : '') +
+      '<div style="font-size:12px;font-weight:700;color:#6B7280;margin-top:10px">פרסומים אחרונים</div>' +
+      (rec.length ? rec.map(function(p){
+        var pl = p.platform === 'marketplace' ? 'מרקטפלייס' : 'קבוצה';
+        return '<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;color:#1E3A5F;padding:5px 0;border-bottom:1px solid #F0EDE3">' +
+          '<span>' + pl + (p.platform !== 'marketplace' && p.target ? ' <span style="color:#8B8F99" dir="ltr">' + v2FbEsc(p.target) + '</span>' : '') + '</span>' +
+          '<span style="color:#8B8F99;flex-shrink:0" dir="ltr">' + v2FbDate(p.ts, true) + '</span></div>';
+      }).join('') : v2FbSub('עוד אין פרסומים מהחשבון ב-30 הימים האחרונים.')) +
+      v2FbTrash('ניתוק החשבון');
+  } else if (st === 'paused'){
+    var until = v2FbDate(r.paused_until, false);
+    h = v2FbLine('#C29435', until ? 'מושהה עד ' + until : 'מושהה זמנית') +
+      v2FbSub('פייסבוק הגבילה זמנית את הפרסום מהחשבון. הבוט יחזור לפרסם לבד.') +
+      (r.message ? v2FbSub(v2FbEsc(r.message)) : '') + v2FbTrash('ניתוק החשבון');
+  } else if (st === 'disconnecting'){
+    h = v2FbLine('#8B8F99', 'מנתק…') + v2FbSub('הבוט מוחק את החיבור. זה לוקח כמה דקות.');
+  } else {
+    h = v2FbLine('#8B8F99', v2FbEsc(st));
+  }
+  return h;
+}
+/* end pure render */
+function v2FbTok(){ try{ return localStorage.getItem('fbTok'); }catch(e){ return null; } }
+function v2FbStop(){
+  if (_v2fbT){ clearInterval(_v2fbT); _v2fbT = null; }
+  if (_v2fbClk){ clearInterval(_v2fbClk); _v2fbClk = null; }
+}
+function v2FbApply(j){
+  var b = document.getElementById('v2meFbBox');
+  if (!b){ v2FbStop(); return; }
+  var st = (j && j.enabled !== false && j.rec && j.rec.status) || 'none';
+  var sig = JSON.stringify([j && j.enabled, j && j.rec, j && j.recent]);
+  if (sig !== _v2fbSig){
+    var keep = st === _v2fbSt && document.getElementById('v2fbCode') ? document.getElementById('v2fbCode').value : '';
+    _v2fbSig = sig; _v2fbSt = st;
+    b.innerHTML = v2FbRender(j);
+    if (keep && document.getElementById('v2fbCode')) document.getElementById('v2fbCode').value = keep;
+  }
+  if (_v2fbClk){ clearInterval(_v2fbClk); _v2fbClk = null; }
+  if (st === 'needs_code'){
+    _v2fbClk = setInterval(function(){
+      var t = document.getElementById('v2fbTimer');
+      if (!t){ clearInterval(_v2fbClk); _v2fbClk = null; return; }
+      t.textContent = v2FbClock();
+    }, 1000);
+  }
+  if (j && j.enabled !== false && v2FbPolls(st)){
+    if (!_v2fbT) _v2fbT = setInterval(function(){
+      if (!document.getElementById('v2meFbBox')){ v2FbStop(); return; }
+      v2FbLoad(v2FbTok(), true);
+    }, 20000);
+  } else if (_v2fbT){ clearInterval(_v2fbT); _v2fbT = null; }
+}
+function v2FbLoad(tok, quiet){
+  if (!quiet){ _v2fbSig = ''; _v2fbSt = ''; }
+  fetch('/v2/api/me/fb', {headers: {'X-Auth-Token': tok || ''}}).then(function(r){ return r.json(); }).then(function(j){
+    if (j && j.ok) v2FbApply(j);
+    else if (!quiet){ var b = document.getElementById('v2meFbBox'); if (b) b.textContent = 'לא ניתן לטעון את חיבור הפייסבוק'; }
+  }).catch(function(){
+    if (quiet) return;
+    var b = document.getElementById('v2meFbBox'); if (b) b.textContent = 'לא ניתן לטעון את חיבור הפייסבוק';
+  });
+}
+var V2FB_WHY = {disabled: 'החיבור לא זמין כרגע', consent: 'צריך לסמן את האישור לבוט', limit: 'הגעת למספר הניסיונות להיום — נסה שוב מחר',
+  state: 'המצב השתנה — הכרטיס התעדכן', missing: 'מלא אימייל/טלפון וסיסמה', bad_code: 'הקוד צריך להיות 4–8 ספרות',
+  no_phone: 'אין מספר טלפון בחשבון שלך באפי'};
+function v2FbPost(path, body, okMsg){
+  if (_v2fbBusy) return;
+  _v2fbBusy = true;
+  fetch(path, {method: 'POST', headers: {'X-Auth-Token': v2FbTok() || '', 'Content-Type': 'application/json'}, body: JSON.stringify(body || {})})
+    .then(function(r){ return r.json().catch(function(){ return {ok: false, reason: r.status === 429 ? 'limit' : r.status === 409 ? 'state' : ''}; }); })
+    .then(function(j){
+      _v2fbBusy = false;
+      if (j && j.ok){ v2meToast(okMsg); v2FbLoad(v2FbTok()); return; }
+      var why = j && j.reason;
+      v2meToast(V2FB_WHY[why] || 'שגיאה — נסה שוב');
+      if (why === 'state' || why === 'disabled') v2FbLoad(v2FbTok());
+    }).catch(function(){ _v2fbBusy = false; v2meToast('שגיאה — בדוק את החיבור לאינטרנט'); });
+}
+function v2FbSubmit(){
+  var L = document.getElementById('v2fbLogin'), P = document.getElementById('v2fbPw'),
+      U = document.getElementById('v2fbUrl'), C = document.getElementById('v2fbConsent');
+  if (!L || !P) return;
+  var login = (L.value || '').trim(), pw = P.value || '';
+  if (!login || !pw){ v2meToast(V2FB_WHY.missing); return; }
+  if (!(C && C.checked)){ v2meToast(V2FB_WHY.consent); return; }
+  P.value = '';   /* הסיסמה לא נשארת על המסך */
+  v2FbPost('/v2/api/me/fb', {login: login, password: pw, profile_url: (U && U.value || '').trim(), consent: true}, 'נשלח לאישור המשרד');
+  pw = '';
+}
+function v2FbCode(){
+  var f = document.getElementById('v2fbCode');
+  var code = (f && f.value || '').replace(/\D/g, '');
+  if (!/^\d{4,8}$/.test(code)){ v2meToast(V2FB_WHY.bad_code); return; }
+  f.value = '';
+  v2FbPost('/v2/api/me/fb/code', {code: code}, 'הקוד נשלח — הבוט ממשיך');
+}
+function v2FbDevice(){ v2FbPost('/v2/api/me/fb/device', {}, 'תודה — הבוט ממשיך את החיבור'); }
+function v2FbDisconnect(){
+  var q = _v2fbSt === 'pending_approval' ? 'לבטל את בקשת החיבור?' : 'לנתק את חשבון הפייסבוק? הבוט יפסיק לפרסם ממנו.';
+  if (!confirm(q)) return;
+  v2FbPost('/v2/api/me/fb/disconnect', {}, _v2fbSt === 'pending_approval' ? 'הבקשה בוטלה' : 'מנתק את החשבון…');
+}
+/* קישור עמוק ?me=fb (מהודעות הוואטסאפ): פותח את האזור האישי וגולל לכרטיס — בכל מסך, גם בבית */
+(function(){
+  if (typeof location === 'undefined' || !/[?&]me=fb(&|$)/.test(location.search || '')) return;
+  function go(){
+    if (!v2FbTok()) return;   /* לא מחובר — v2Me היה מפנה לכניסה בלולאה */
+    if (!document.getElementById('v2meWrap')) v2Me();
+    var b = document.getElementById('v2meFbBox');
+    if (b && b.scrollIntoView) b.scrollIntoView({block: 'center', behavior: 'smooth'});
+  }
+  if (document.readyState === 'complete') setTimeout(go, 300);
+  else window.addEventListener('load', function(){ setTimeout(go, 300); });
+})();
+/* [/FB-ME] */
 /* חיווט: עיגול הפרופיל שבכותרת כל מסך פותח את האזור האישי (הבית שומר על שלו) */
 (function(){
   function wire(){
@@ -23324,6 +23521,21 @@ def register(app, G):
     def _fb_view(a9):
         return _fba.public_view(G["_fb_store"]().all().get(a9) or {})
 
+    def _fb_recent(account, limit=5):
+        """5 הפרסומים האחרונים של החשבון (fb_posts, 30 יום), מהחדש לישן — לכרטיס באזור האישי. כשל → []."""
+        account = str(account or "").strip()
+        if not account:
+            return []
+        try:
+            rows = list(G["_sbdb"].fb_posts_recent(30) or [])
+        except Exception as e:
+            if log: log.warning(f"me fb: fb_posts: {type(e).__name__}")
+            return []
+        mine = [r for r in rows if isinstance(r, dict) and str(r.get("account") or "").strip() == account]
+        mine.sort(key=lambda r: str(r.get("ts") or ""), reverse=True)
+        return [{"ts": r.get("ts"), "platform": r.get("platform") or "", "target": r.get("target") or ""}
+                for r in mine[:limit]]
+
     @app.route("/v2/api/me/fb", methods=["GET", "POST"])
     def v2_api_me_fb():
         s, a9 = _fb_me()
@@ -23332,7 +23544,8 @@ def register(app, G):
         G["_fb_tick"]()
         key = G["_fb_key"]()
         if request.method == "GET":
-            return jsonify({"ok": True, "enabled": key is not None, "rec": _fb_view(a9)})
+            v = _fb_view(a9)
+            return jsonify({"ok": True, "enabled": key is not None, "rec": v, "recent": _fb_recent(v.get("account"))})
         if key is None:
             return jsonify({"ok": False, "reason": "disabled"})
         b = request.get_json(silent=True) or {}

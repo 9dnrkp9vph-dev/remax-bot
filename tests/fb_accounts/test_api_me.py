@@ -135,6 +135,27 @@ ck(not rec().get("outbox") and "outbox" not in j["rec"], "outbox cleared, not ex
 c.get("/v2/api/me/fb")
 ck(len(sent) == before + 1, "flushed once")
 
+# recent: 5 הפרסומים האחרונים של החשבון בלבד, מהחדש לישן; כשל → []
+class _SB:
+    rows = []
+    @staticmethod
+    def fb_posts_recent(days):
+        _SB.days = days
+        if _SB.rows is None: raise RuntimeError("sb down")
+        return list(_SB.rows)
+_sb0 = A.__dict__.get("_sbdb")
+A._sbdb = _SB
+_SB.rows = [{"ts": "2026-12-0%dT10:00:00+00:00" % d, "platform": "group", "target": "g%d" % d, "account": ACC,
+             "listing_url": "https://x.example.com/%d" % d} for d in range(1, 8)]
+_SB.rows.append({"ts": "2026-12-09T10:00:00+00:00", "platform": "group", "target": "other", "account": "a500000000"})
+rc = c.get("/v2/api/me/fb").json["recent"]
+ck(_SB.days == 30 and len(rc) == 5 and [x["target"] for x in rc] == ["g7", "g6", "g5", "g4", "g3"], rc)
+ck(set(rc[0]) == {"ts", "platform", "target"}, rc[0])
+_SB.rows = None
+ck(c.get("/v2/api/me/fb").json["recent"] == [], "sb failure → []")
+if _sb0 is not None: A._sbdb = _sb0
+else: del A._sbdb
+
 # ניתוק ממחובר → disconnecting + הערה
 r = c.post("/v2/api/me/fb/disconnect", json={})
 ck(r.status_code == 200 and r.json["rec"]["status"] == "disconnecting", r.json)

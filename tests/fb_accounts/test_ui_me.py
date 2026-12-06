@@ -1,0 +1,82 @@
+# tests/fb_accounts/test_ui_me.py — Task 7: כרטיס "חיבור פייסבוק לפרסום אוטומטי" באזור האישי (v2Me, V2_BOOST)
+import os, sys, re, json, subprocess, tempfile, warnings; warnings.filterwarnings("ignore")
+for k, v in (("WARMUP_ON_BOOT", "0"), ("CLAUDE_API_KEY", "dummy"), ("DEALS_SYNC", "0"),
+             ("MAYTAPI_TOKEN", "dummy"), ("MAYTAPI_PHONE_ID", "1"), ("MAYTAPI_PRODUCT_ID", "1")):
+    os.environ.setdefault(k, v)
+os.environ.setdefault("MAP_CACHE_DIR", tempfile.mkdtemp(prefix="fbui_"))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
+
+n = 0
+def ck(cond, msg=""):
+    global n
+    if not cond:
+        print("FAIL", msg); sys.exit(1)
+    n += 1
+
+import app as A
+c = A.app.test_client()
+
+def scripts(html):
+    return [s for s in re.findall(r"<script>(.*?)</script>", html, re.S) if s.strip()]
+
+for path in ("/v2/home", "/v2/buyers"):
+    r = c.get(path)
+    ck(r.status_code == 200, (path, r.status_code))
+    html = r.get_data(as_text=True)
+    for m in ("v2meFbBox", "v2FbSubmit", "v2FbCode", "v2FbDevice", "v2FbDisconnect", "v2FbLoad", "v2FbRender",
+              "one-time-code", 'autocomplete="username"', 'autocomplete="current-password"', "me=fb",
+              "חיבור פייסבוק לפרסום אוטומטי", "שלח לאישור המשרד", "#FBEDED"):
+        ck(m in html, (path, m))
+    for i, sc in enumerate(scripts(html)):
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
+            f.write(sc)
+        p = subprocess.run(["node", "--check", f.name], capture_output=True, text=True)
+        ck(p.returncode == 0, (path, i, p.stderr[:400]))
+
+# התנהגות: v2FbRender בכל מצב (הפונקציות האמיתיות מתוך V2_BOOST, בין הסמנים)
+import effie_v2 as E
+m = re.search(r"/\* \[FB-ME\] \*/(.*?)/\* \[/FB-ME\] \*/", E.V2_BOOST, re.S)
+ck(m, "FB-ME block markers")
+js = m.group(1) + r"""
+var out = {};
+function R(j){ return v2FbRender(j); }
+out.disabled = R({ok:true, enabled:false, rec:{status:'none'}});
+out.none = R({ok:true, enabled:true, rec:{status:'none'}});
+out.pending = R({ok:true, enabled:true, rec:{status:'pending_approval', login_masked:'a***@b.co'}});
+out.approved = R({ok:true, enabled:true, rec:{status:'approved'}});
+out.code = R({ok:true, enabled:true, rec:{status:'needs_code', message:'<b>קוד שגוי</b>', updated_ts: Date.now()/1000}});
+out.device = R({ok:true, enabled:true, rec:{status:'needs_device'}});
+out.conn = R({ok:true, enabled:true, rec:{status:'connected', profile_name:'Nadav R', groups_pending:true},
+              recent:[{ts:'2026-12-01T10:00:00+00:00', platform:'group', target:'12345'},
+                      {ts:'2026-12-02T10:00:00+00:00', platform:'marketplace', target:'marketplace'}]});
+out.paused = R({ok:true, enabled:true, rec:{status:'paused', paused_until:'2026-12-09T08:00:00+00:00'}});
+out.error = R({ok:true, enabled:true, rec:{status:'error', message:'סיסמה שגויה'}});
+out.dis = R({ok:true, enabled:true, rec:{status:'disconnecting'}});
+out.poll = ['none','pending_approval','approved','needs_code','needs_device','connected','paused','error','disconnecting']
+  .filter(function(s){ return v2FbPolls(s); });
+console.log(JSON.stringify(out));
+"""
+with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
+    f.write(js)
+p = subprocess.run(["node", f.name], capture_output=True, text=True)
+ck(p.returncode == 0, p.stderr[:600])
+o = json.loads(p.stdout)
+ck("החיבור לא זמין כרגע" in o["disabled"] and "v2fbPw" not in o["disabled"], o["disabled"])
+ck("לא מחובר" in o["none"] and 'autocomplete="current-password"' in o["none"] and "v2fbConsent" in o["none"]
+   and "שלח לאישור המשרד" in o["none"] and "#2E6BD6" in o["none"], o["none"])
+ck("ממתין לאישור המשרד" in o["pending"] and "a***@b.co" in o["pending"] and "v2fbPw" not in o["pending"], o["pending"])
+ck("אושר" in o["approved"] and "הבוט מתחבר" in o["approved"], o["approved"])
+ck('autocomplete="one-time-code"' in o["code"] and 'inputmode="numeric"' in o["code"] and "שלח קוד" in o["code"]
+   and "v2fbTimer" in o["code"] and "<b>" not in o["code"] and "&lt;b&gt;" in o["code"], o["code"])
+ck("אשר את הכניסה בטלפון שלך" in o["device"] and "אישרתי" in o["device"], o["device"])
+ck("מחובר ופעיל" in o["conn"] and "Nadav R" in o["conn"] and "מחכה לאישור מנהלי הקבוצות" in o["conn"]
+   and "מרקטפלייס" in o["conn"] and "קבוצה" in o["conn"] and "#FBEDED" in o["conn"] and "42px" in o["conn"]
+   and "v2FbDisconnect" in o["conn"], o["conn"])
+ck("מושהה עד" in o["paused"] and "09/12" in o["paused"], o["paused"])
+ck("סיסמה שגויה" in o["error"] and "נסה שוב" in o["error"] and "v2fbPw" in o["error"], o["error"])
+ck("מנתק" in o["dis"], o["dis"])
+ck(o["poll"] == ["approved", "needs_code", "needs_device", "disconnecting"], o["poll"])
+# הסיסמה לא נשמרת בדפדפן
+blk = m.group(1)
+ck("localStorage.setItem" not in blk and "console.log" not in blk, "no pw persistence/logging")
+print("OK", n)
