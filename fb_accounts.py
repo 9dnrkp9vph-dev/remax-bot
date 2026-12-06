@@ -286,3 +286,31 @@ class Store:
             out = fn(data)
             self._save(data)
             return out
+
+
+# ---------------------------------------------------------------- decision
+
+def decide_account(agent_names, recs, fallback_account, canon):
+    """Pick the Facebook account to clone from for the given agent names.
+
+    Order: the first matched record that is connected wins; otherwise any paused
+    record means skip (None); otherwise a record with fallback on gives fallback_account;
+    otherwise None. Names and record agents are matched by canon(); empty keys never match."""
+    by_canon = {}
+    for r in recs or []:
+        key = canon(r.get("agent") or "")
+        if key:
+            by_canon.setdefault(key, []).append(r)
+    matched = []
+    for name in agent_names or []:
+        key = canon(name or "")
+        if key:
+            matched.extend(by_canon.get(key, []))
+    for r in matched:
+        if r.get("status") == "connected" and r.get("account"):
+            return r["account"]
+    if any(r.get("status") == "paused" for r in matched):
+        return None
+    if fallback_account and any(r.get("fallback") for r in matched):
+        return fallback_account
+    return None
