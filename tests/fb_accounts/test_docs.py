@@ -17,9 +17,19 @@ import fb_accounts as F
 p = os.path.join(ROOT, "docs", "fb-bot-api.md")
 ck(os.path.exists(p), "docs/fb-bot-api.md missing")
 doc = open(p, encoding="utf-8").read()
-for route in ("/v2/api/fbbot/accounts", "/v2/api/fbbot/credentials", "/v2/api/fbbot/code",
-              "/v2/api/fbbot/status", "/v2/api/fbbot/posts"):
+for route in ("/v2/api/fbbot/accounts", "/v2/api/fbbot/code",
+              "/v2/api/fbbot/status", "/v2/api/fbbot/posts", "/v2/api/marketing/fb-ingest"):
     ck(route in doc, route)
+# עדכון 06/12 אחרי תשובת הבוט: אין סיסמאות דרך אפי
+ck("### GET /v2/api/fbbot/credentials" not in doc and '"password"' not in doc and "login_masked" not in doc, "no credentials route documented")
+ck("הוסר" in doc and "credentials" in doc and "כספת" in doc and "הטופס המאובטח" in doc, "removal explained")
+for t in ('"detail"', '"active"', "6–8", "yarin", "chai", "binyamin", "revital", "שעה עגולה", "08:00–20:00",
+          "wa.me", "agent_phone", "וירטואלי", "8 קבוצות", "CODE_WAIT_TTL", "X-Ingest-Key", "checkpoint",
+          "17:08", "חתימה", "לפרטים נוספים"):
+    ck(t in doc, ("doc missing", t))
+ck("5–15" not in doc, "no 5–15 minutes polling")
+sp = open(os.path.join(ROOT, "docs", "superpowers", "specs", "2026-12-06-fb-agent-accounts-design.md"), encoding="utf-8").read()
+ck("עדכון 06/12 אחרי תשובת הבוט" in sp, "spec update section")
 for t in ("X-Bot-Key", "X-Wake-Key", "FB_CRED_KEY", "FB_BOT_KEY", "FB_BOT_WAKE_URL", "FB_BOT_WAKE_KEY",
           "FB_BOT_FALLBACK_ACCOUNT", "FB_BOT_ADMIN_PHONE", "fb-ingest", "account"):
     ck(t in doc, t)
@@ -32,6 +42,9 @@ src = open(os.path.join(ROOT, "effie_v2.py"), encoding="utf-8").read()
 ck('("fb_bot", "חשבונות פייסבוק לבוט"' in src)
 cl = open(os.path.join(ROOT, "CLAUDE.md"), encoding="utf-8").read()
 ck("docs/fb-bot-api.md" in cl)
+fbl = [l for l in cl.splitlines() if l.startswith("- 06/12:") and "חשבונות פייסבוק" in l]
+ck(len(fbl) == 1, fbl)
+ck("credentials" not in fbl[0] and "הסיסמה מוצפנת" not in fbl[0] and "בלי סיסמאות" in fbl[0], fbl[0])
 
 import app as A
 import effie_v2 as V
