@@ -57,6 +57,28 @@ ck(F.sweep(r3, 7 * 86400 + 1) == "error" and not r3.get("pw"), "stale pw -> erro
 r4 = {"status": "needs_device", "device_ts": 0, "updated_ts": 0}
 ck(F.sweep(r4, 1801) == "error", "device timeout 30m")
 ck(F.sweep({"status": "connected"}, 10 ** 9) is None, "sweep noop")
+# תיקון ביקורת 3: needs_code בלי קוד יותר מ-30 דקות → error, הסיסמה נמחקת
+rc = {"status": "approved", "agent9": "1", "account": "a1", "pw": "P", "approved_ts": 1000}
+F.bot_status(rc, "needs_code", {}, 1000)
+ck(rc.get("code_wait_ts") == 1000 and F.public_view(rc).get("code_wait_ts") == 1000, "code_wait_ts set + public")
+ck(F.sweep(rc, 1000 + 1799) is None and rc["status"] == "needs_code", "still waiting at 29:59")
+ck(F.sweep(rc, 1000 + 1801) == "error" and rc["status"] == "error" and "pw" not in rc
+   and "קוד" in rc["message"], rc)
+# קוד שהוזן לאחרונה מאריך את ההמתנה (הבוט באמצע הכניסה)
+rc2 = {"status": "approved", "agent9": "1", "account": "a1", "pw": "P", "approved_ts": 1000}
+F.bot_status(rc2, "needs_code", {}, 1000); F.put_code(rc2, "C", 2700); F.take_code(rc2, 2710)
+ck(F.sweep(rc2, 1000 + 1900) is None and rc2["status"] == "needs_code", "recent code put extends wait")
+ck(F.sweep(rc2, 2700 + 1801) == "error", "then times out")
+# קוד שמור ותקף — לא פג
+rc3 = {"status": "needs_code", "agent9": "1", "pw": "P", "code_wait_ts": 0, "code": "C", "code_ts": 1795, "approved_ts": 0}
+ck(F.sweep(rc3, 1801) is None and rc3["status"] == "needs_code", "stored valid code keeps it")
+# רשומה ישנה בלי code_wait_ts — מקבלת חותמת עכשיו ולא נכשלת מיד
+rc4 = {"status": "needs_code", "agent9": "1", "pw": "P", "updated_ts": 0, "approved_ts": 0}
+ck(F.sweep(rc4, 5000) is None and rc4["code_wait_ts"] == 5000, "legacy gets timestamp")
+ck(F.sweep(rc4, 5000 + 1801) == "error", "legacy times out later")
+# יציאה מ-needs_code מוחקת את החותמת
+rc5 = {"status": "needs_code", "agent9": "1", "code_wait_ts": 5}
+F.bot_status(rc5, "connected", {}, 6); ck("code_wait_ts" not in rc5, "cleared on leave")
 # fix 1: action()
 ra = {"status": "approved", "pw": "x", "agent9": "1"}
 ck(F.action(ra) == "connect", "approved")

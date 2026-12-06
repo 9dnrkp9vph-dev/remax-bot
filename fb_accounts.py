@@ -52,6 +52,7 @@ def mask_login(s):
 
 BOT_STATUSES = ("needs_code", "needs_device", "connected", "paused", "error", "removed")
 CODE_TTL = 600
+CODE_WAIT_TTL = 1800   # needs_code בלי קוד שהוזן — אחרי 30 דקות → error
 DEVICE_TTL = 1800
 PW_TTL = 7 * 86400
 SUBMITS_MAX, SUBMITS_WINDOW = 3, 86400
@@ -187,6 +188,10 @@ def bot_status(rec, status, payload, now):
         rec["profile_url"] = str(payload["profile_url"])[:500]
     if status != "needs_device":
         rec.pop("device_ack_ts", None)
+    if status == "needs_code":
+        rec["code_wait_ts"] = now
+    else:
+        rec.pop("code_wait_ts", None)
     if status == "needs_device":
         rec["device_ts"] = now
         rec.pop("device_ack_ts", None)
@@ -225,6 +230,18 @@ def sweep(rec, now):
             return "error"
     if rec.get("code") and now - (rec.get("code_ts") or 0) > CODE_TTL:
         _drop(rec, "code")
+    if st == "needs_code" and not rec.get("code"):
+        if rec.get("code_wait_ts") is None:   # רשומה מלפני השדה — מתחילים לספור עכשיו
+            rec["code_wait_ts"] = now
+            return None
+        puts = rec.get("code_puts") or []
+        since = max([rec["code_wait_ts"]] + [t for t in puts[-1:]])   # קוד שהוזן לאחרונה מאריך
+        if now - since > CODE_WAIT_TTL:
+            _drop(rec, "pw", "code")
+            rec.pop("code_wait_ts", None)
+            rec.update(status="error", message="לא הוזן קוד אימות בזמן — נסה שוב")
+            _touch(rec, now)
+            return "error"
     return None
 
 
@@ -248,7 +265,7 @@ def action(rec):
 
 _PUBLIC = ("agent9", "agent", "account", "status", "consent_ts", "consent_v", "profile_url",
            "profile_name", "message", "paused_until", "groups_pending", "fallback",
-           "requested_ts", "approved_ts", "device_ts", "updated_ts")
+           "requested_ts", "approved_ts", "device_ts", "code_wait_ts", "updated_ts")
 
 
 def public_view(rec):

@@ -823,7 +823,7 @@ function v2FbDate(v, withTime){
 }
 function v2FbClock(){
   var left = Math.max(0, Math.round((_v2fbEnd - Date.now()) / 1000));
-  if (!left) return 'עברו 10 דקות — אם הקוד פג, פייסבוק תשלח קוד חדש';
+  if (!left) return 'לא הוזן קוד בזמן — בטל ונסה שוב';
   return 'הקוד בתוקף עוד ' + Math.floor(left / 60) + ':' + (left % 60 < 10 ? '0' : '') + (left % 60);
 }
 var V2FB_IN = 'width:100%;box-sizing:border-box;background:#fff;border:1.5px solid #DCD6C8;border-radius:13px;padding:12px 13px;font-size:16px;font-family:inherit;color:#1E3A5F;outline:none';
@@ -863,9 +863,9 @@ function v2FbRender(j){
       v2FbSub('הבקשה נשלחה' + (r.login_masked ? ' · ' + '<span dir="ltr">' + v2FbEsc(r.login_masked) + '</span>' : '') + '. נעדכן אותך בוואטסאפ.') +
       v2FbTrash('ביטול הבקשה');
   } else if (st === 'approved'){
-    h = v2FbLine('#C29435', 'אושר — הבוט מתחבר בדקות הקרובות') + v2FbSub('ייתכן שפייסבוק תשלח לך קוד או תבקש אישור בטלפון — זה יופיע כאן.');
+    h = v2FbLine('#C29435', 'אושר — הבוט מתחבר בדקות הקרובות') + v2FbSub('ייתכן שפייסבוק תשלח לך קוד או תבקש אישור בטלפון — זה יופיע כאן.') + v2FbTrash('ביטול החיבור');
   } else if (st === 'needs_code'){
-    var base = Number(r.updated_ts) > 0 ? Number(r.updated_ts) * 1000 : Date.now();
+    var base = Number(r.code_wait_ts || r.updated_ts) > 0 ? Number(r.code_wait_ts || r.updated_ts) * 1000 : Date.now();
     _v2fbEnd = base + 600000;
     h = v2FbLine('#C29435', 'פייסבוק שלחה לך קוד') +
       (r.message ? v2FbSub(v2FbEsc(r.message)) : v2FbSub('הקלד את הקוד שקיבלת מפייסבוק (SMS או אימייל).')) +
@@ -873,11 +873,11 @@ function v2FbRender(j){
       '<div style="display:flex;gap:8px;margin-top:10px">' +
       '<input id="v2fbCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="הקוד" dir="ltr" style="' + V2FB_IN + ';flex:1;min-width:0;text-align:center;letter-spacing:2px">' +
       '<button onclick="v2FbCode()" style="flex-shrink:0;min-height:44px;padding:0 18px;border-radius:13px;background:#2E6BD6;color:#fff;border:0;font-size:14px;font-weight:700;font-family:inherit;cursor:pointer">שלח קוד</button></div>' +
-      '<div id="v2fbTimer" style="font-size:12px;color:#8B8F99;margin-top:6px">' + v2FbClock() + '</div>';
+      '<div id="v2fbTimer" style="font-size:12px;color:#8B8F99;margin-top:6px">' + v2FbClock() + '</div>' + v2FbTrash('ביטול החיבור');
   } else if (st === 'needs_device'){
     h = v2FbLine('#C29435', 'אשר את הכניסה בטלפון שלך (פייסבוק שואלת \'האם זה אתה?\')') +
       v2FbSub('פתח את אפליקציית פייסבוק בטלפון, אשר שזה אתה, ואז לחץ "אישרתי".') +
-      '<button onclick="v2FbDevice()" style="' + V2FB_BTN + ';margin-top:10px">אישרתי</button>';
+      '<button onclick="v2FbDevice()" style="' + V2FB_BTN + ';margin-top:10px">אישרתי</button>' + v2FbTrash('ביטול החיבור');
   } else if (st === 'connected'){
     var rec = (j.recent || []).slice(0, 5);
     h = v2FbLine('#1FAF5E', 'מחובר ופעיל') +
@@ -981,9 +981,11 @@ function v2FbCode(){
 }
 function v2FbDevice(){ v2FbPost('/v2/api/me/fb/device', {}, 'תודה — הבוט ממשיך את החיבור'); }
 function v2FbDisconnect(){
-  var q = _v2fbSt === 'pending_approval' ? 'לבטל את בקשת החיבור?' : 'לנתק את חשבון הפייסבוק? הבוט יפסיק לפרסם ממנו.';
+  var mid = _v2fbSt === 'approved' || _v2fbSt === 'needs_code' || _v2fbSt === 'needs_device';
+  var q = _v2fbSt === 'pending_approval' ? 'לבטל את בקשת החיבור?'
+    : mid ? 'לבטל את החיבור? אפשר לנסות שוב אחר כך.' : 'לנתק את חשבון הפייסבוק? הבוט יפסיק לפרסם ממנו.';
   if (!confirm(q)) return;
-  v2FbPost('/v2/api/me/fb/disconnect', {}, _v2fbSt === 'pending_approval' ? 'הבקשה בוטלה' : 'מנתק את החשבון…');
+  v2FbPost('/v2/api/me/fb/disconnect', {}, _v2fbSt === 'pending_approval' ? 'הבקשה בוטלה' : mid ? 'מבטל את החיבור…' : 'מנתק את החשבון…');
 }
 /* קישור עמוק ?me=fb (מהודעות הוואטסאפ): פותח את האזור האישי וגולל לכרטיס — בכל מסך, גם בבית */
 (function(){
