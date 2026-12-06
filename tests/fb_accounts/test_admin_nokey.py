@@ -47,7 +47,7 @@ ck(r.status_code == 200 and r.get_json()["ok"] and r.get_json()["rec"]["status"]
 r = c.post("/v2/api/admin/fb/fallback", json={"agent": "רון לוי", "on": True})
 ck(r.status_code == 200 and r.get_json()["ok"] and r.get_json()["rec"]["fallback"] is True, r.get_json())
 
-# צד לקוח: הכרטיס מציג סוכנים, גיבוי ושיוך גם כש-enabled=false; רק "אשר" חסום
+# צד לקוח: בלי מפתח — הכל זמין כולל "אשר"; רק הערה שקליטת קודים לא זמינה
 import effie_v2 as E
 m = re.search(r"/\* \[FB-ADM\] \*/(.*?)/\* \[/FB-ADM\] \*/", E.V2_ADMIN_HTML, re.S)
 ck(m, "FB-ADM markers")
@@ -59,8 +59,8 @@ function toast(){}
 function POST(){ return Promise.resolve({}); }
 function GET(){ return Promise.resolve({}); }
 """ + m.group(1) + r"""
-var J = {ok:true, enabled:false, active:0, warn:false,
-  pending:[{agent9:'501111111', agent:'דנה', status:'pending_approval', login_masked:'d***@example.com'}],
+var J = {ok:true, enabled:true, code_enabled:false, active:0, warn:false,
+  pending:[{agent9:'501111111', agent:'דנה', status:'pending_approval', requested_ts: 1764990000}],
   agents:[{agent9:'501111111', agent:'דנה', status:'pending_approval'},
           {agent9:'503333333', agent:'רון לוי', status:'none', fallback:true}],
   unlinked:[{account:'eli', status:null, profile_name:''}]};
@@ -71,9 +71,9 @@ with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-
 p = subprocess.run(["node", f.name], capture_output=True, text=True)
 ck(p.returncode == 0, p.stderr[:800])
 h = json.loads(p.stdout)["h"]
-ck("FB_CRED_KEY" in h and "לא זמין" in h, "note about missing key")
+ck("FB_CRED_KEY" in h and "קוד" in h and "לא זמינה" in h, "note about missing key — codes only")
 ck("גיבוי מהחשבון של אייל" in h and "fbAdmFallback(" in h and "מיכל אבן" in h, "agents + fallback shown")
 ck("מפתחות לא משויכים" in h and "fbAdmLink(" in h and "שייך" in h, "link section shown")
-ck("fbAdmAct('approve'" not in h, "approve hidden without key")
+ck("fbAdmAct('approve'" in h, "approve available without key")
 ck("fbAdmAct('reject'" in h, "reject still available")
 print("OK", n)

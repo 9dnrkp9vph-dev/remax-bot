@@ -806,8 +806,9 @@ function v2MeUpload(inp){
   img.src = URL.createObjectURL(f);
 }
 /* [FB-ME] */
-/* [FB-AGENT 06/12] חיבור פייסבוק לפרסום אוטומטי — כרטיס באזור האישי. הסיסמה והקוד נשלחים פעם אחת לשרת
-   (שם הם מוצפנים) ולא נשמרים בדפדפן. רענון כל 20 שנ' רק כשהבוט באמצע (אושר/קוד/אישור בטלפון/ניתוק). */
+/* [FB-AGENT 06/12] חיבור פייסבוק לפרסום אוטומטי — כרטיס באזור האישי. הבקשה היא הסכמה בלבד: פרטי הכניסה
+   לפייסבוק לא עוברים דרך אפי — הם מוזנים בטופס המאובטח של הבוט (אייל שולח קישור אחרי האישור).
+   קוד אימות נשלח פעם אחת לשרת (מוצפן שם) ולא נשמר בדפדפן. רענון כל 20 שנ' רק כשהבוט באמצע. */
 var V2FB_POLL = {approved: 1, needs_code: 1, needs_device: 1, disconnecting: 1};
 var _v2fbT = null, _v2fbClk = null, _v2fbEnd = 0, _v2fbSt = '', _v2fbSig = '', _v2fbBusy = false;
 function v2FbPolls(st){ return !!V2FB_POLL[st]; }
@@ -835,13 +836,11 @@ function v2FbLine(color, text){
 function v2FbSub(text){ return '<div style="font-size:12.5px;color:#5B6472;line-height:1.55;margin-top:4px">' + text + '</div>'; }
 function v2FbForm(){
   return '<div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">' +
-    '<input id="v2fbLogin" type="text" dir="ltr" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="אימייל או טלפון של פייסבוק" style="' + V2FB_IN + ';text-align:right">' +
-    '<input id="v2fbPw" type="password" dir="ltr" autocomplete="current-password" placeholder="סיסמה" style="' + V2FB_IN + ';text-align:right">' +
-    '<input id="v2fbUrl" type="url" dir="ltr" autocomplete="off" autocapitalize="off" placeholder="קישור לפרופיל (לא חובה)" style="' + V2FB_IN + ';text-align:right">' +
     '<label style="display:flex;align-items:flex-start;gap:9px;font-size:13px;color:#1E3A5F;line-height:1.5;cursor:pointer;min-height:44px">' +
     '<input id="v2fbConsent" type="checkbox" style="width:20px;height:20px;margin:2px 0 0;flex-shrink:0;accent-color:#2E6BD6">' +
-    '<span>אני מאשר/ת לבוט של המשרד להתחבר לחשבון שלי ולפרסם בו נכסים</span></label>' +
-    '<button id="v2fbGo" onclick="v2FbSubmit()" style="' + V2FB_BTN + '">שלח לאישור המשרד</button></div>';
+    '<span>אני מאשר/ת לבוט של המשרד להתחבר לחשבון הפייסבוק שלי ולפרסם בו נכסים</span></label>' +
+    v2FbSub('אחרי אישור המשרד אייל ישלח לך קישור לטופס המאובטח של הבוט, ושם מזינים את פרטי הכניסה לפייסבוק. באפי לא מזינים סיסמה.') +
+    '<button id="v2fbGo" onclick="v2FbSubmit()" style="' + V2FB_BTN + '">בקש חיבור</button></div>';
 }
 function v2FbTrash(label){
   return '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding-top:10px;border-top:1px solid #E9E4D8">' +
@@ -852,28 +851,30 @@ function v2FbTrash(label){
 function v2FbRender(j){
   j = j || {};
   var r = j.rec || {}, st = r.status || 'none', h = '';
-  if (j.enabled === false) return v2FbLine('#8B8F99', 'החיבור לא זמין כרגע') + v2FbSub('אפשר יהיה לחבר את החשבון בהמשך.');
   var intro = v2FbSub('הנכסים שלך יעלו מהחשבון שלך לקבוצות ולמרקטפלייס');
   if (st === 'none'){
     h = v2FbLine('#8B8F99', 'לא מחובר') + intro + v2FbForm();
   } else if (st === 'error'){
-    h = v2FbLine('#C29435', v2FbEsc(r.message || 'החיבור נכשל')) + v2FbSub('נסה שוב: מלא את הפרטים ושלח מחדש.') + v2FbForm();
+    h = v2FbLine('#C29435', v2FbEsc(r.message || 'החיבור נכשל')) + v2FbSub('אפשר לבקש חיבור מחדש.') + v2FbForm();
   } else if (st === 'pending_approval'){
     h = v2FbLine('#C29435', 'ממתין לאישור המשרד') +
-      v2FbSub('הבקשה נשלחה' + (r.login_masked ? ' · ' + '<span dir="ltr">' + v2FbEsc(r.login_masked) + '</span>' : '') + '. נעדכן אותך בוואטסאפ.') +
+      v2FbSub('הבקשה נשלחה' + (r.requested_ts ? ' ב-' + v2FbDate(r.requested_ts, false) : '') + '. נעדכן אותך בוואטסאפ.') +
       v2FbTrash('ביטול הבקשה');
   } else if (st === 'approved'){
-    h = v2FbLine('#C29435', 'אושר — הבוט מתחבר בדקות הקרובות') + v2FbSub('ייתכן שפייסבוק תשלח לך קוד או תבקש אישור בטלפון — זה יופיע כאן.') + v2FbTrash('ביטול החיבור');
+    h = v2FbLine('#C29435', 'אושר — נשאר להזין את פרטי הכניסה בטופס של הבוט') +
+      v2FbSub('אייל ישלח לך קישור לטופס המאובטח של הבוט. שם מזינים את פרטי הכניסה לפייסבוק (לא באפי). אחר כך הבוט מתחבר בסבב הקרוב שלו — כל שעה עגולה, א\'–ו\' 08:00–20:00.') +
+      v2FbSub('ייתכן שפייסבוק תשלח לך קוד או תבקש אישור בטלפון — זה יופיע כאן.') + v2FbTrash('ביטול החיבור');
   } else if (st === 'needs_code'){
     var base = Number(r.code_wait_ts || r.updated_ts) > 0 ? Number(r.code_wait_ts || r.updated_ts) * 1000 : Date.now();
     _v2fbEnd = base + 600000;
     h = v2FbLine('#C29435', 'פייסבוק שלחה לך קוד') +
       (r.message ? v2FbSub(v2FbEsc(r.message)) : v2FbSub('הקלד את הקוד שקיבלת מפייסבוק (SMS או אימייל).')) +
       (r.has_code ? v2FbSub('הקוד התקבל — הבוט ממשיך את החיבור.') : '') +
+      (j.code_enabled === false ? v2FbSub('הזנת הקוד באפי לא זמינה כרגע — פנה לאייל.') :
       '<div style="display:flex;gap:8px;margin-top:10px">' +
       '<input id="v2fbCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="הקוד" dir="ltr" style="' + V2FB_IN + ';flex:1;min-width:0;text-align:center;letter-spacing:2px">' +
       '<button onclick="v2FbCode()" style="flex-shrink:0;min-height:44px;padding:0 18px;border-radius:13px;background:#2E6BD6;color:#fff;border:0;font-size:14px;font-weight:700;font-family:inherit;cursor:pointer">שלח קוד</button></div>' +
-      '<div id="v2fbTimer" style="font-size:12px;color:#8B8F99;margin-top:6px">' + v2FbClock() + '</div>' + v2FbTrash('ביטול החיבור');
+      '<div id="v2fbTimer" style="font-size:12px;color:#8B8F99;margin-top:6px">' + v2FbClock() + '</div>') + v2FbTrash('ביטול החיבור');
   } else if (st === 'needs_device'){
     h = v2FbLine('#C29435', 'אשר את הכניסה בטלפון שלך (פייסבוק שואלת \'האם זה אתה?\')') +
       v2FbSub('פתח את אפליקציית פייסבוק בטלפון, אשר שזה אתה, ואז לחץ "אישרתי".') +
@@ -897,7 +898,7 @@ function v2FbRender(j){
       v2FbSub('פייסבוק הגבילה זמנית את הפרסום מהחשבון. הבוט יחזור לפרסם לבד.') +
       (r.message ? v2FbSub(v2FbEsc(r.message)) : '') + v2FbTrash('ניתוק החשבון');
   } else if (st === 'disconnecting'){
-    h = v2FbLine('#8B8F99', 'מנתק…') + v2FbSub('הבוט מוחק את החיבור. זה לוקח כמה דקות.');
+    h = v2FbLine('#8B8F99', 'מנתק…') + v2FbSub('הבוט מוחק את החיבור בסבב הקרוב שלו (כל שעה עגולה).');
   } else {
     h = v2FbLine('#8B8F99', v2FbEsc(st));
   }
@@ -912,8 +913,8 @@ function v2FbStop(){
 function v2FbApply(j){
   var b = document.getElementById('v2meFbBox');
   if (!b){ v2FbStop(); return; }
-  var st = (j && j.enabled !== false && j.rec && j.rec.status) || 'none';
-  var sig = JSON.stringify([j && j.enabled, j && j.rec, j && j.recent]);
+  var st = (j && j.rec && j.rec.status) || 'none';
+  var sig = JSON.stringify([j && j.code_enabled, j && j.rec, j && j.recent]);
   if (sig !== _v2fbSig){
     var keep = st === _v2fbSt && document.getElementById('v2fbCode') ? document.getElementById('v2fbCode').value : '';
     _v2fbSig = sig; _v2fbSt = st;
@@ -928,7 +929,7 @@ function v2FbApply(j){
       t.textContent = v2FbClock();
     }, 1000);
   }
-  if (j && j.enabled !== false && v2FbPolls(st)){
+  if (j && v2FbPolls(st)){
     if (!_v2fbT) _v2fbT = setInterval(function(){
       if (!document.getElementById('v2meFbBox')){ v2FbStop(); return; }
       v2FbLoad(v2FbTok(), true);
@@ -945,8 +946,8 @@ function v2FbLoad(tok, quiet){
     var b = document.getElementById('v2meFbBox'); if (b) b.textContent = 'לא ניתן לטעון את חיבור הפייסבוק';
   });
 }
-var V2FB_WHY = {disabled: 'החיבור לא זמין כרגע', consent: 'צריך לסמן את האישור לבוט', limit: 'הגעת למספר הניסיונות להיום — נסה שוב מחר',
-  state: 'המצב השתנה — הכרטיס התעדכן', missing: 'מלא אימייל/טלפון וסיסמה', bad_code: 'הקוד צריך להיות 4–8 ספרות',
+var V2FB_WHY = {disabled: 'הזנת הקוד באפי לא זמינה כרגע — פנה לאייל', consent: 'צריך לסמן את האישור לבוט', limit: 'הגעת למספר הניסיונות להיום — נסה שוב מחר',
+  state: 'המצב השתנה — הכרטיס התעדכן', bad_code: 'הקוד צריך להיות 4–8 ספרות',
   no_phone: 'אין מספר טלפון בחשבון שלך באפי'};
 function v2FbPost(path, body, okMsg){
   if (_v2fbBusy) return;
@@ -962,15 +963,9 @@ function v2FbPost(path, body, okMsg){
     }).catch(function(){ _v2fbBusy = false; v2meToast('שגיאה — בדוק את החיבור לאינטרנט'); });
 }
 function v2FbSubmit(){
-  var L = document.getElementById('v2fbLogin'), P = document.getElementById('v2fbPw'),
-      U = document.getElementById('v2fbUrl'), C = document.getElementById('v2fbConsent');
-  if (!L || !P) return;
-  var login = (L.value || '').trim(), pw = P.value || '';
-  if (!login || !pw){ v2meToast(V2FB_WHY.missing); return; }
+  var C = document.getElementById('v2fbConsent');
   if (!(C && C.checked)){ v2meToast(V2FB_WHY.consent); return; }
-  P.value = '';   /* הסיסמה לא נשארת על המסך */
-  v2FbPost('/v2/api/me/fb', {login: login, password: pw, profile_url: (U && U.value || '').trim(), consent: true}, 'נשלח לאישור המשרד');
-  pw = '';
+  v2FbPost('/v2/api/me/fb', {consent: true}, 'הבקשה נשלחה לאישור המשרד');
 }
 function v2FbCode(){
   var f = document.getElementById('v2fbCode');
@@ -3539,19 +3534,18 @@ function fbAdmRender(j, names){
   });
   FBADM = {rows: rows, pending: j.pending || [], unlinked: j.unlinked || [], names: names};
   var h = '<div style="font-size:14px;font-weight:800">' + (j.active || 0) + ' חשבונות פעילים</div>';
-  /* בלי מפתח רק אישור בקשות חסום (הבוט לא יוכל לפתוח את הסיסמה). שיוך מפתחות וגיבוי לא צריכים אותו. */
-  if (!j.enabled)
-    h += '<div style="background:#F0EDE3;color:#5B6472;border-radius:12px;padding:8px 12px;font-size:12.5px;font-weight:700">אישור בקשות לא זמין — מפתח ההצפנה (FB_CRED_KEY) לא מוגדר בשרת. שיוך מפתחות וגיבוי עובדים כרגיל.</div>';
+  /* אפי לא מחזיקה סיסמאות (הן בכספת של הבוט). FB_CRED_KEY רק לקודי אימות — בלעדיו רק הזנת הקוד באפי לא זמינה. */
+  if (j.code_enabled === false)
+    h += '<div style="background:#F0EDE3;color:#5B6472;border-radius:12px;padding:8px 12px;font-size:12.5px;font-weight:700">הזנת קודי אימות באפי לא זמינה — מפתח ההצפנה (FB_CRED_KEY) לא מוגדר בשרת. בקשות, אישור, שיוך ומתגים עובדים כרגיל.</div>';
   if (j.warn) h += '<div style="background:#F6EEDB;color:#7A5E1C;border:1px solid #E4C56B;border-radius:12px;padding:8px 12px;font-size:12.5px;font-weight:700">מעל 10 חשבונות מאותה רשת — סיכון לחסימה</div>';
   if (FBADM.pending.length){
     h += '<div style="font-size:13px;font-weight:800;margin-top:4px">ממתינים לאישור</div>';
     h += FBADM.pending.map(function(a, i){
       return '<div style="border:1px solid #E9E4D8;border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:8px">' +
         '<div><div style="font-size:13.5px;font-weight:700">' + esc(a.agent || a.agent9) + '</div>' +
-        '<div style="font-size:12px;color:#6B7280"><span dir="ltr">' + esc(a.login_masked || '') + '</span>' +
-        (a.requested_ts ? ' · ביקש ' + esc(fbAdmDate(a.requested_ts)) : '') + '</div></div>' +
+        '<div style="font-size:12px;color:#6B7280">' + (a.requested_ts ? 'ביקש ' + esc(fbAdmDate(a.requested_ts)) : 'ממתין לאישור') + '</div></div>' +
         '<div style="display:flex;gap:8px">' +
-        (j.enabled ? '<button onclick="fbAdmAct(\'approve\',' + i + ')" style="flex:1;min-height:44px;border:none;border-radius:12px;background:#2E6BD6;color:#fff;font-size:13px;font-weight:800;font-family:inherit;cursor:pointer">אשר</button>' : '') +
+        '<button onclick="fbAdmAct(\'approve\',' + i + ')" style="flex:1;min-height:44px;border:none;border-radius:12px;background:#2E6BD6;color:#fff;font-size:13px;font-weight:800;font-family:inherit;cursor:pointer">אשר</button>' +
         '<button onclick="fbAdmAct(\'reject\',' + i + ')" style="flex:1;min-height:44px;border:1.5px solid #DCD6C8;border-radius:12px;background:#fff;color:#5B6472;font-size:13px;font-weight:800;font-family:inherit;cursor:pointer">דחה</button>' +
         '</div></div>';
     }).join('');

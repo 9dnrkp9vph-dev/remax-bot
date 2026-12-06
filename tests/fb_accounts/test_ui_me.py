@@ -24,9 +24,10 @@ for path in ("/v2/home", "/v2/buyers"):
     ck(r.status_code == 200, (path, r.status_code))
     html = r.get_data(as_text=True)
     for m in ("v2meFbBox", "v2FbSubmit", "v2FbCode", "v2FbDevice", "v2FbDisconnect", "v2FbLoad", "v2FbRender",
-              "one-time-code", 'autocomplete="username"', 'autocomplete="current-password"', "me=fb",
-              "חיבור פייסבוק לפרסום אוטומטי", "שלח לאישור המשרד", "#FBEDED"):
+              "one-time-code", "me=fb", "חיבור פייסבוק לפרסום אוטומטי", "בקש חיבור", "#FBEDED"):
         ck(m in html, (path, m))
+    for m in ("v2fbPw", "v2fbLogin", 'autocomplete="current-password"', 'type="password"'):
+        ck(m not in html, (path, "password field still served", m))
     for i, sc in enumerate(scripts(html)):
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
             f.write(sc)
@@ -40,9 +41,9 @@ ck(m, "FB-ME block markers")
 js = m.group(1) + r"""
 var out = {};
 function R(j){ return v2FbRender(j); }
-out.disabled = R({ok:true, enabled:false, rec:{status:'none'}});
-out.none = R({ok:true, enabled:true, rec:{status:'none'}});
-out.pending = R({ok:true, enabled:true, rec:{status:'pending_approval', login_masked:'a***@b.co'}});
+out.none = R({ok:true, enabled:true, code_enabled:true, rec:{status:'none'}});
+out.pending = R({ok:true, enabled:true, code_enabled:true, rec:{status:'pending_approval', requested_ts: 1764990000}});
+out.codeOff = R({ok:true, enabled:true, code_enabled:false, rec:{status:'needs_code', code_wait_ts: Date.now()/1000}});
 out.approved = R({ok:true, enabled:true, rec:{status:'approved'}});
 out.code = R({ok:true, enabled:true, rec:{status:'needs_code', message:'<b>קוד שגוי</b>', updated_ts: Date.now()/1000}});
 out.device = R({ok:true, enabled:true, rec:{status:'needs_device'}});
@@ -61,11 +62,12 @@ with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-
 p = subprocess.run(["node", f.name], capture_output=True, text=True)
 ck(p.returncode == 0, p.stderr[:600])
 o = json.loads(p.stdout)
-ck("החיבור לא זמין כרגע" in o["disabled"] and "v2fbPw" not in o["disabled"], o["disabled"])
-ck("לא מחובר" in o["none"] and 'autocomplete="current-password"' in o["none"] and "v2fbConsent" in o["none"]
-   and "שלח לאישור המשרד" in o["none"] and "#2E6BD6" in o["none"], o["none"])
-ck("ממתין לאישור המשרד" in o["pending"] and "a***@b.co" in o["pending"] and "v2fbPw" not in o["pending"], o["pending"])
-ck("אושר" in o["approved"] and "הבוט מתחבר" in o["approved"], o["approved"])
+ck("לא מחובר" in o["none"] and "v2fbConsent" in o["none"] and "בקש חיבור" in o["none"] and "#2E6BD6" in o["none"]
+   and "<input" in o["none"] and o["none"].count("<input") == 1 and "טופס המאובטח" in o["none"], o["none"])
+ck("ממתין לאישור המשרד" in o["pending"] and "<input" not in o["pending"], o["pending"])
+ck("אושר" in o["approved"] and "טופס המאובטח" in o["approved"] and "אייל ישלח" in o["approved"]
+   and "לא באפי" in o["approved"] and "<input" not in o["approved"], o["approved"])
+ck("v2fbCode" not in o["codeOff"] and "לא זמינה" in o["codeOff"], o["codeOff"])
 ck('autocomplete="one-time-code"' in o["code"] and 'inputmode="numeric"' in o["code"] and "שלח קוד" in o["code"]
    and "v2fbTimer" in o["code"] and "<b>" not in o["code"] and "&lt;b&gt;" in o["code"], o["code"])
 ck("אשר את הכניסה בטלפון שלך" in o["device"] and "אישרתי" in o["device"], o["device"])
@@ -73,10 +75,11 @@ ck("מחובר ופעיל" in o["conn"] and "Nadav R" in o["conn"] and "מחכה
    and "מרקטפלייס" in o["conn"] and "קבוצה" in o["conn"] and "#FBEDED" in o["conn"] and "42px" in o["conn"]
    and "v2FbDisconnect" in o["conn"], o["conn"])
 ck("מושהה עד" in o["paused"] and "09/12" in o["paused"], o["paused"])
-ck("סיסמה שגויה" in o["error"] and "נסה שוב" in o["error"] and "v2fbPw" in o["error"], o["error"])
+ck("סיסמה שגויה" in o["error"] and "בקש חיבור" in o["error"] and "v2fbConsent" in o["error"], o["error"])
 ck("מנתק" in o["dis"], o["dis"])
 ck(o["poll"] == ["approved", "needs_code", "needs_device", "disconnecting"], o["poll"])
-# הסיסמה לא נשמרת בדפדפן
+# אין שדה סיסמה בכלל, ושום דבר לא נשמר בדפדפן
 blk = m.group(1)
-ck("localStorage.setItem" not in blk and "console.log" not in blk, "no pw persistence/logging")
+ck("localStorage.setItem" not in blk and "console.log" not in blk, "no persistence/logging")
+ck("password" not in blk and "v2fbPw" not in blk, "no password anywhere in the card")
 print("OK", n)

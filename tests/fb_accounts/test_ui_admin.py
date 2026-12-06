@@ -45,7 +45,7 @@ function GET(u){ return Promise.resolve(GETS[u]); }
 function confirm(){ return true; }
 """ + m.group(1) + r"""
 var out = {};
-var J = {ok:true, enabled:true, active:1, warn:false,
+var J = {ok:true, enabled:true, code_enabled:true, active:1, warn:false,
   pending:[{agent9:'501111111', agent:'דנה <x>', account:'a501111111', status:'pending_approval',
             login_masked:'d***@example.com', requested_ts: 1764990000}],
   agents:[{agent9:'501111111', agent:'דנה <x>', account:'a501111111', status:'pending_approval', login_masked:'d***@example.com'},
@@ -55,7 +55,8 @@ var J = {ok:true, enabled:true, active:1, warn:false,
   unlinked:[{account:'eli', status:'connected', profile_name:'Eli P'}, {account:'eyal', status:null, profile_name:''}]};
 var AG = ['דנה <x>', 'יוסי  כהן', 'רון לוי', 'מיכל אבן'];
 out.warn = fbAdmRender({ok:true, enabled:true, active:11, warn:true, pending:[], agents:[], unlinked:[]}, []);
-out.off = fbAdmRender({ok:true, enabled:false, active:0, warn:false, pending:[], agents:[], unlinked:[]}, []);
+out.off = fbAdmRender({ok:true, enabled:true, code_enabled:false, active:0, warn:false, pending:[], agents:[], unlinked:[]}, []);
+out.on = fbAdmRender({ok:true, enabled:true, code_enabled:true, active:0, warn:false, pending:[], agents:[], unlinked:[]}, []);
 out.main = fbAdmRender(J, AG);
 out.rows = FBADM.rows.map(function(x){ return [x.name, x.agent9 || '', x.status || '']; });
 fbAdmFallback(1, true);   /* יוסי — מחובר: לא נשלח */
@@ -86,12 +87,13 @@ o = json.loads(p.stdout)
 mn = o["main"]
 ck("1 חשבונות פעילים" in mn, "active count")
 ck("סיכון לחסימה" not in mn and "סיכון לחסימה" in o["warn"] and "#F6EEDB" in o["warn"], "warn")
-ck("ממתינים לאישור" in mn and "d***@example.com" in mn and "אשר" in mn and "דחה" in mn and "#2E6BD6" in mn, "pending")
+ck("ממתינים לאישור" in mn and "ביקש 06/12/2025" in mn and "אשר" in mn and "דחה" in mn and "#2E6BD6" in mn, "pending")
+ck("d***@example.com" not in mn and "login_masked" not in m.group(1), "no masked login in the admin card")
 ck("<x>" not in mn and "&lt;x&gt;" in mn, "escaped")
 ck("Yossi K" in mn and "מחובר — מתפרסם מהחשבון שלו" in mn and "גיבוי מהחשבון של אייל" in mn, "agent row")
 ck("#FBEDED" in mn and "42px" in mn, "trash")
 ck("נראה בפרסומים" in mn and "Eli P" in mn and "שייך" in mn and "מיכל אבן" in mn, "unlinked")
-ck("לא זמין" in o["off"], o["off"])
+ck("FB_CRED_KEY" in o["off"] and "קוד" in o["off"] and "FB_CRED_KEY" not in o["on"], o["off"])
 names = [x[0] for x in o["rows"]]
 ck(names.count("יוסי כהן") + names.count("יוסי  כהן") == 1 and "מיכל אבן" in names and len(names) == 4, o["rows"])
 ck([x for x in o["rows"] if x[0] == "מיכל אבן"][0][1] == "", "michal no record")
