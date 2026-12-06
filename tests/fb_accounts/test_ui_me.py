@@ -56,6 +56,9 @@ out.conn = R({ok:true, enabled:true, rec:{status:'connected', profile_name:'Nada
                       {ts:'2026-12-02T10:00:00+00:00', platform:'marketplace', target:'marketplace'}]});
 out.connOff = R({ok:true, enabled:true, rec:{status:'connected', active:false}, recent:[]});
 out.retry = R({ok:true, enabled:true, rec:{status:'error', message:'לא הוזן קוד אימות בזמן — נסה שוב', can_retry:true}});
+out.apprOff = R({ok:true, enabled:true, rec:{status:'approved', active:false}});
+out.codeOff2 = R({ok:true, enabled:true, code_enabled:true, rec:{status:'needs_code', active:false, code_wait_ts: Date.now()/1000}});
+out.devOff = R({ok:true, enabled:true, rec:{status:'needs_device', active:false}});
 out.paused = R({ok:true, enabled:true, rec:{status:'paused', paused_until:'2026-12-09T08:00:00+00:00'}});
 out.error = R({ok:true, enabled:true, rec:{status:'error', message:'סיסמה שגויה'}});
 out.dis = R({ok:true, enabled:true, rec:{status:'disconnecting'}});
@@ -86,6 +89,9 @@ ck("מחובר ופעיל" in o["conn"] and "Nadav R" in o["conn"] and "מחכה
 ck("הפרסום כבוי כרגע" in o["connOff"] and "מחובר ופעיל" not in o["connOff"] and "הפרסום כבוי" not in o["conn"], o["connOff"])
 ck("נסה שוב" in o["retry"] and "v2FbRetry()" in o["retry"] and "בקש חיבור" not in o["retry"] and "v2fbConsent" not in o["retry"], o["retry"])
 ck("v2FbRetry()" not in o["error"], "plain error: new request")
+for k in ("apprOff", "codeOff2", "devOff"):
+    ck('הפרסום כבוי כרגע ע"י אייל' in o[k], (k, o[k]))
+ck('ע"י אייל' not in o["approved"] and 'ע"י אייל' not in o["code"] and 'ע"י אייל' not in o["device"], "only when inactive")
 ck("מושהה עד" in o["paused"] and "09/12" in o["paused"], o["paused"])
 ck("סיסמה שגויה" in o["error"] and "בקש חיבור" in o["error"] and "v2fbConsent" in o["error"], o["error"])
 ck("מנתק" in o["dis"], o["dis"])

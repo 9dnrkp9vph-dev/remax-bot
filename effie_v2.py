@@ -908,6 +908,8 @@ function v2FbRender(j){
   } else {
     h = v2FbLine('#8B8F99', v2FbEsc(st));
   }
+  if (r.active === false && (st === 'approved' || st === 'needs_code' || st === 'needs_device'))
+    h = v2FbSub('הפרסום כבוי כרגע ע"י אייל') + h;
   return h;
 }
 /* end pure render */
@@ -24149,7 +24151,8 @@ def register(app, G):
         if err:
             return err
         G["_fb_notify"](snap, ev, a9)
-        G["_fb_wake"]("connect", snap.get("account"))
+        if _fba.is_active(snap):   # סוכן כבוי — הבוט ממילא לא יתחבר (action none), אין מה להעיר
+            G["_fb_wake"]("connect", snap.get("account"))
         _fb_admin_log(s, "אישור " + _fb_name(snap.get("agent")))
         return jsonify({"ok": True, "rec": _fba.public_view(snap)})
 

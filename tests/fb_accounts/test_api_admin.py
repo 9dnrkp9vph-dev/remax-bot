@@ -200,6 +200,12 @@ ck(acc["nadav"]["active"] is True, acc["nadav"])
 r = call("post", "/v2/api/admin/fb/active", {"agent": "רינה", "on": False})
 ck(r.json["ok"] and store.all()["545555555"]["active"] is False, r.json)
 A._sbdb = FakeDB()
+# אישור סוכן כבוי: אושר, אבל בלי wake (הבוט ממילא לא יתחבר)
+store.mutate(lambda d: d.__setitem__("548000000", {"agent9": "548000000", "agent": "כבוי", "account": "a548000000",
+                                                   "status": "pending_approval", "active": False}))
+woke.clear()
+r = call("post", "/v2/api/admin/fb/approve", {"agent9": "548000000"})
+ck(r.json["ok"] and r.json["rec"]["status"] == "approved" and woke == [], ("no wake for inactive approve", woke))
 
 # שיוך מפתח שהבוט עוד לא דיווח (טקסט חופשי, למשל revital): אותיות אנגליות קטנות וספרות, 2–20 תווים
 PHONES["רויטל"] = ["0546660000"]
