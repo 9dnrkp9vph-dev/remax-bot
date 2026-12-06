@@ -273,7 +273,7 @@ os.environ["FB_BOT_WAKE_URL"] = "https://bot.example.com/wake"; os.environ["FB_B
 t = REAL_WAKE("connect", ACC)
 if t is not None: t.join(3)
 ck(calls and calls[0][0] == "https://bot.example.com/wake" and calls[0][1]["json"] == {"reason": "connect", "account": ACC}
-   and calls[0][1]["headers"].get("X-Wake-Key") == "wk" and calls[0][1]["timeout"] == 5, calls)
+   and calls[0][1]["headers"].get("X-Wake-Key") == "wk" and calls[0][1]["headers"].get("Authorization") == "Bearer wk" and calls[0][1]["timeout"] == 5, calls)
 def boom(url, **kw): raise RuntimeError("down")
 _rq.post = boom
 t = REAL_WAKE("connect", ACC)
