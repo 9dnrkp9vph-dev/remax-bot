@@ -42,6 +42,7 @@ def decrypt(key, blob):
 
 # ---------------------------------------------------------------- states
 
+CONSENT_V = "2"   # 06/12 ערב: הסכמה בלבד — פרטי הכניסה רק בטופס המאובטח של הבוט
 BOT_STATUSES = ("needs_code", "needs_device", "connected", "paused", "error", "removed")
 CODE_TTL = 600
 CODE_WAIT_TTL = 1800   # needs_code בלי קוד שהוזן — אחרי 30 דקות → error
@@ -90,8 +91,16 @@ def _recent(lst, now, window):
     return [t for t in (lst or []) if now - t < window]
 
 
+def can_retry(rec, consent_v=CONSENT_V):
+    """שגיאה אחרי שאייל כבר אישר (קוד שלא הוזן, שגיאת בוט), באותה גרסת הסכמה — ניסיון חוזר בלי אישור חדש.
+    ניתוק אמיתי עובר דרך removed, שמוחק את approved_ts — אחריו צריך אישור מחדש."""
+    return (rec.get("status") == "error" and rec.get("approved_ts") is not None
+            and rec.get("consent_v") == consent_v)
+
+
 def submit(rec, *, agent9, agent, consent_v, now, profile_url=""):
-    """בקשת חיבור = הסכמה בלבד. אין פרטי כניסה — הם מוזנים בטופס המאובטח של הבוט."""
+    """בקשת חיבור = הסכמה בלבד. אין פרטי כניסה — הם מוזנים בטופס המאובטח של הבוט.
+    מחזיר "requested" (ממתין לאישור אייל) או "retry" (אושר כבר — ישר ל-approved)."""
     if rec.get("status", "none") not in ("none", "error"):
         raise StateError("submit not allowed from " + str(rec.get("status")))
     subs = _recent(rec.get("submits"), now, SUBMITS_WINDOW)
@@ -99,8 +108,13 @@ def submit(rec, *, agent9, agent, consent_v, now, profile_url=""):
         rec["submits"] = subs
         raise LimitError("too many submits")
     subs.append(now)
+    retry = can_retry(rec, consent_v)
     _drop(rec, "code", "message", "paused_until", "profile_name")
     strip_legacy(rec)
+    if retry:
+        rec.update(status="approved", submits=subs, retry_ts=now)
+        _touch(rec, now)
+        return "retry"
     rec.update(agent9=agent9, agent=agent, account=rec.get("account") or account_for(agent9),
                status="pending_approval", profile_url=profile_url,
                consent_v=consent_v, consent_ts=now, requested_ts=now, submits=subs)
@@ -279,6 +293,7 @@ def public_view(rec):
     v = {k: rec[k] for k in _PUBLIC if k in rec}
     v.setdefault("status", "none")
     v["active"] = is_active(rec)
+    v["can_retry"] = can_retry(rec)
     v["has_code"] = bool(rec.get("code"))
     return v
 

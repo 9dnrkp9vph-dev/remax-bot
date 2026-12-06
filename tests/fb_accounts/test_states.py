@@ -145,6 +145,29 @@ ri = {"status": "connected", "agent9": "1", "account": "a1", "active": False, "f
 F.request_disconnect(ri, 1); F.bot_status(ri, "removed", {}, 2)
 ck(ri["status"] == "none" and ri["active"] is False and ri["fallback"] is True, ("active kept after removed", ri))
 
+# ניסיון חוזר אחרי שגיאה: מי שאייל כבר אישר (ובאותה גרסת הסכמה) חוזר ישר ל"אושר", בלי אישור חדש
+rt = {}
+F.submit(rt, agent9="1", agent="x", consent_v=F.CONSENT_V, now=100); F.approve(rt, 110)
+F.bot_status(rt, "needs_code", {}, 120)
+ck(F.sweep(rt, 120 + F.CODE_WAIT_TTL + 1) == "error" and F.can_retry(rt), rt)
+ck(F.public_view(rt)["can_retry"] is True, "can_retry public")
+ck(F.submit(rt, agent9="1", agent="x", consent_v=F.CONSENT_V, now=5000) == "retry", rt)
+ck(rt["status"] == "approved" and F.action(rt) == "connect" and len(rt["submits"]) == 2 and "message" not in rt, rt)
+ck(F.public_view(rt)["can_retry"] is False, "no retry outside error")
+# גרסת הסכמה אחרת → בקשה רגילה שממתינה לאישור
+rv = {"status": "error", "agent9": "1", "approved_ts": 1, "consent_v": "1"}
+ck(not F.can_retry(rv) and F.submit(rv, agent9="1", agent="x", consent_v=F.CONSENT_V, now=10) == "requested"
+   and rv["status"] == "pending_approval", rv)
+# ניתוק אמיתי עובר דרך removed (מוחק approved_ts) → בקשה אחרי ניתוק שוב צריכה אישור
+F.request_disconnect(rt, 6000); F.bot_status(rt, "removed", {}, 6001)
+ck("approved_ts" not in rt, rt)
+F.bot_status(rt, "error", {"message": "x"}, 6002)   # (מתעלמים — רשומה של סוכן ב-none)
+ck(F.submit(rt, agent9="1", agent="x", consent_v=F.CONSENT_V, now=6003) == "requested" and rt["status"] == "pending_approval", rt)
+# מגבלת השליחות חלה גם על ניסיון חוזר
+rl = {"status": "error", "agent9": "1", "approved_ts": 1, "consent_v": F.CONSENT_V, "submits": [10, 11, 12]}
+try: F.submit(rl, agent9="1", agent="x", consent_v=F.CONSENT_V, now=13); ck(False, "retry limit")
+except F.LimitError: ck(True, "")
+
 # Store
 d = tempfile.mkdtemp()
 p = os.path.join(d, "fb.json")

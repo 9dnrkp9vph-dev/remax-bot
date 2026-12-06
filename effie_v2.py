@@ -824,7 +824,7 @@ function v2FbDate(v, withTime){
 }
 function v2FbClock(){
   var left = Math.max(0, Math.round((_v2fbEnd - Date.now()) / 1000));
-  if (!left) return 'לא הוזן קוד בזמן — בטל ונסה שוב';
+  if (!left) return 'לא הוזן קוד בזמן — לחץ נסה שוב';
   return 'הקוד בתוקף עוד ' + Math.floor(left / 60) + ':' + (left % 60 < 10 ? '0' : '') + (left % 60);
 }
 var V2FB_IN = 'width:100%;box-sizing:border-box;background:#fff;border:1.5px solid #DCD6C8;border-radius:13px;padding:12px 13px;font-size:16px;font-family:inherit;color:#1E3A5F;outline:none';
@@ -855,7 +855,10 @@ function v2FbRender(j){
   if (st === 'none'){
     h = v2FbLine('#8B8F99', 'לא מחובר') + intro + v2FbForm();
   } else if (st === 'error'){
-    h = v2FbLine('#C29435', v2FbEsc(r.message || 'החיבור נכשל')) + v2FbSub('אפשר לבקש חיבור מחדש.') + v2FbForm();
+    h = v2FbLine('#C29435', v2FbEsc(r.message || 'החיבור נכשל')) + (r.can_retry ?
+      v2FbSub('המשרד כבר אישר — אפשר לנסות שוב, בלי אישור חדש.') +
+      '<button onclick="v2FbRetry()" style="' + V2FB_BTN + ';margin-top:10px">נסה שוב</button>'
+      : v2FbSub('אפשר לבקש חיבור מחדש.') + v2FbForm());
   } else if (st === 'pending_approval'){
     h = v2FbLine('#C29435', 'ממתין לאישור המשרד') +
       v2FbSub('הבקשה נשלחה' + (r.requested_ts ? ' ב-' + v2FbDate(r.requested_ts, false) : '') + '. נעדכן אותך בוואטסאפ.') +
@@ -972,6 +975,9 @@ function v2FbSubmit(){
   var C = document.getElementById('v2fbConsent');
   if (!(C && C.checked)){ v2meToast(V2FB_WHY.consent); return; }
   v2FbPost('/v2/api/me/fb', {consent: true}, 'הבקשה נשלחה לאישור המשרד');
+}
+function v2FbRetry(){   /* ההסכמה כבר נרשמה באותה גרסה — השרת מחזיר ישר ל"אושר" */
+  v2FbPost('/v2/api/me/fb', {consent: true}, 'מנסים שוב — הבוט יתחבר בסבב הקרוב');
 }
 function v2FbCode(){
   var f = document.getElementById('v2fbCode');
@@ -23519,7 +23525,7 @@ def register(app, G):
                         "approved": ("approved", "needs_code", "needs_device"),
                         "connected": ("connected",), "rejected": ("none",), "paused": ("paused",),
                         "error": ("error",), "removed": ("none",)}
-    _FB_CONSENT_V = "2"   # 06/12 ערב: הסכמה בלבד — פרטי הכניסה רק בטופס המאובטח של הבוט, לא באפי
+    _FB_CONSENT_V = _fba.CONSENT_V   # 06/12 ערב: הסכמה בלבד — פרטי הכניסה רק בטופס המאובטח של הבוט, לא באפי
     _fb_state = {"store": None}
     _fb_store_lock = _fbth.Lock()
 
@@ -23739,9 +23745,14 @@ def register(app, G):
             return jsonify({"ok": False, "reason": "limit"}), 429
         except _fba.StateError:
             return jsonify({"ok": False, "reason": "state"}), 409
-        G["_fb_notify"](snap, ev, a9)
+        if ev == "retry":   # אייל כבר אישר — בלי הודעת "בקשה חדשה", ישר להערת הבוט
+            if _fba.is_active(snap):
+                G["_fb_wake"]("connect", snap.get("account"))
+        else:
+            G["_fb_notify"](snap, ev, a9)
         try:
-            G["_log_activity"](name, s.get("role", ""), s.get("phone", ""), "חיבור פייסבוק — בקשה נשלחה")
+            G["_log_activity"](name, s.get("role", ""), s.get("phone", ""),
+                               "חיבור פייסבוק — " + ("ניסיון חוזר" if ev == "retry" else "בקשה נשלחה"))
         except Exception:
             pass
         return jsonify({"ok": True, "rec": _fba.public_view(snap)})

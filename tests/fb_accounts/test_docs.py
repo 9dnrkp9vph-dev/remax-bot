@@ -27,6 +27,7 @@ for t in ('"detail"', '"active"', "6–8", "yarin", "chai", "binyamin", "revital
           "wa.me", "agent_phone", "וירטואלי", "8 קבוצות", "CODE_WAIT_TTL", "X-Ingest-Key", "checkpoint",
           "17:08", "חתימה", "לפרטים נוספים"):
     ck(t in doc, ("doc missing", t))
+ck("ניסיון חוזר בלי אישור חדש" in doc and "נסה שוב" in doc, "retry documented")
 ck("5–15" not in doc, "no 5–15 minutes polling")
 sp = open(os.path.join(ROOT, "docs", "superpowers", "specs", "2026-12-06-fb-agent-accounts-design.md"), encoding="utf-8").read()
 ck("עדכון 06/12 אחרי תשובת הבוט" in sp, "spec update section")
