@@ -160,13 +160,13 @@
 
 ## Wake: להעיר את הבוט (לא חובה)
 
-כשיש מה לעשות (אישור → `connect`, ניתוק, קוד שהוקלד, "אישרתי" במכשיר) אפי שולחת POST ל-`FB_BOT_WAKE_URL` עם כותרת `X-Wake-Key: <FB_BOT_WAKE_KEY>` וגוף:
+כשיש מה לעשות (אישור → `connect`, ניתוק, קוד שהוקלד, "אישרתי" במכשיר) אפי שולחת POST ל-`FB_BOT_WAKE_URL` עם הכותרות `Authorization: Bearer <FB_BOT_WAKE_KEY>` ו-`X-Wake-Key: <FB_BOT_WAKE_KEY>` (אותו סוד בשתיהן) וגוף:
 ```json
 {"reason": "connect", "account": "a5xxxxxxxx"}
 ```
 `reason`: `connect` | `disconnect` | `code` | `device`. התשובה לא נבדקת, וה-timeout הוא 5 שניות. אם `FB_BOT_WAKE_URL` ריק, אפי לא שולחת כלום, והבוט תופס הכל בסבב השעתי.
 
-בעל הבוט יקים webhook עם סוד חתימה, ואייל יעביר את הכתובת והסוד. **פורמט האימות או החתימה יותאם כשהבוט יגדיר אותו.** עד אז נשאר `X-Wake-Key`. ה-wake רק מקצר את ההמתנה ולא חובה לעלייה לאוויר.
+ה-webhook של הבוט (Cursor automations) מאמת לפי `Authorization: Bearer` (אין חתימה של HMAC על הגוף). את הסוד מעתיקים מהגדרות ה-webhook ישירות ל-`FB_BOT_WAKE_KEY` ב-Render, ואת הכתובת ל-`FB_BOT_WAKE_URL` — לא דרך צ'אט. ה-wake רק מקצר את ההמתנה ולא חובה לעלייה לאוויר.
 
 ## משתני סביבה ב-Render (בלי ערכים אמיתיים בקוד או בגיט)
 

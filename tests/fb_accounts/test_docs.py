@@ -46,8 +46,10 @@ ck('("fb_bot", "חשבונות פייסבוק לבוט"' in src)
 cl = open(os.path.join(ROOT, "CLAUDE.md"), encoding="utf-8").read()
 ck("docs/fb-bot-api.md" in cl)
 fbl = [l for l in cl.splitlines() if l.startswith("- 06/12:") and "חשבונות פייסבוק" in l]
-ck(len(fbl) == 1, fbl)
-ck("credentials" not in fbl[0] and "הסיסמה מוצפנת" not in fbl[0] and "בלי סיסמאות" in fbl[0], fbl[0])
+# שורת התכנון ("בלי סיסמאות") + שורות המשך (למשל העלייה לאוויר 06/12)
+main_l = [l for l in fbl if "בלי סיסמאות" in l]
+ck(len(main_l) == 1, fbl)
+ck(all("credentials" not in l and "הסיסמה מוצפנת" not in l for l in fbl), fbl)
 
 import app as A
 import effie_v2 as V

@@ -23677,7 +23677,9 @@ def register(app, G):
         url = (os.environ.get("FB_BOT_WAKE_URL") or "").strip()
         if not url:
             return None
-        hdr = {"X-Wake-Key": (os.environ.get("FB_BOT_WAKE_KEY") or "").strip()}
+        # [06/12] ה-webhook של הבוט (Cursor automations) מאמת Authorization: Bearer; X-Wake-Key נשאר לתאימות
+        _wk = (os.environ.get("FB_BOT_WAKE_KEY") or "").strip()
+        hdr = {"X-Wake-Key": _wk, "Authorization": "Bearer " + _wk}
         body = {"reason": str(reason), "account": str(account or "")}
 
         def _go():
