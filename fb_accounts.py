@@ -156,16 +156,18 @@ def take_code(rec, now):
 
 def bot_status(rec, status, payload, now):
     """Apply a bot report. Returns the status as the event to notify, or None
-    when a status other than needs_code repeats unchanged. A stored code is always dropped."""
+    when a status other than needs_code repeats unchanged, or when the record belongs to an
+    agent and is none/pending_approval (any report, removed included, is ignored there).
+    A stored code is always dropped."""
     if status not in BOT_STATUSES:
         raise StateError("bad status " + str(status))
     payload = payload or {}
     prev = rec.get("status")
-    if status != "removed":
-        if prev == "disconnecting":
-            return None
-        if rec.get("agent9") and prev in (None, "none", "pending_approval"):
-            return None
+    if rec.get("agent9") and prev in (None, "none", "pending_approval"):
+        # removed חוזר (כבר none) או מאוחר (הסוכן כבר שלח בקשה חדשה) — בלי שינוי ובלי הודעה
+        return None
+    if status != "removed" and prev == "disconnecting":
+        return None
     _drop(rec, "code")
     if status == "removed":
         keep = {k: rec[k] for k in ("agent9", "agent", "account", "fallback", "submits", "code_puts") if k in rec}

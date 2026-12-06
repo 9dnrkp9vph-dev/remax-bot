@@ -60,6 +60,7 @@
 `account` ו-`status` חובה. שדות אופציונליים: `message`, `paused_until`, `profile_name`, `profile_url`, `groups_pending`.
 הסטטוסים המותרים (`BOT_STATUSES`): `needs_code`, `needs_device`, `connected`, `paused`, `error`, `removed`.
 `removed` מנקה את החשבון (נשאר השיוך לסוכן). דיווח על חשבון לא מוכר יוצר רשומה בלי סוכן.
+`removed` שחוזר על עצמו (החשבון כבר לא מחובר), או שמגיע אחרי שהסוכן כבר שלח בקשה חדשה (ממתין לאישור), לא משנה כלום ומחזיר `event: null` — בטוח לשלוח שוב אחרי timeout.
 ```json
 {"ok": true, "status": "connected", "event": "connected"}
 ```

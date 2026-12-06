@@ -73,7 +73,18 @@ rp = {"status": "pending_approval", "agent9": "1"}
 ck(F.bot_status(rp, "connected", {}, 5) is None and rp["status"] == "pending_approval", "pending ignores")
 rn = {"status": "none", "agent9": "1"}
 ck(F.bot_status(rn, "needs_code", {}, 5) is None and rn["status"] == "none", "none ignores")
-ck(F.bot_status(rn, "removed", {}, 6) == "removed", "removed always")
+ck(F.bot_status(rn, "removed", {}, 6) is None and rn["status"] == "none", "removed on none = repeat, no event")
+# תיקון ביקורת 2: removed חוזר/מאוחר לא שולח הודעה כפולה ולא מוחק בקשה חדשה
+rr = {"status": "connected", "agent9": "1", "account": "a1"}
+ck(F.bot_status(rr, "removed", {}, 7) == "removed" and rr["status"] == "none", "first removed")
+snap = dict(rr)
+ck(F.bot_status(rr, "removed", {}, 8) is None and rr == snap, "retried removed: no event, no change")
+rq = {"status": "pending_approval", "agent9": "1", "account": "a1", "pw": "P", "requested_ts": 50, "login": "l"}
+snap = dict(rq)
+ck(F.bot_status(rq, "removed", {}, 9) is None and rq == snap, "late removed keeps fresh request")
+for st0 in ("disconnecting", "connected", "paused", "error", "approved", "needs_code", "needs_device"):
+    rx = {"status": st0, "agent9": "1", "account": "a1", "pw": "P"}
+    ck(F.bot_status(rx, "removed", {}, 10) == "removed" and rx["status"] == "none" and "pw" not in rx, st0)
 ck(F.bot_status({"status": "disconnecting", "agent9": "1"}, "removed", {}, 6) == "removed", "disc->removed")
 ru = {"account": "eyal"}
 ck(F.bot_status(ru, "connected", {}, 5) == "connected" and ru["status"] == "connected", "unlinked accepts")
