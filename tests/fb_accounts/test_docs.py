@@ -37,6 +37,9 @@ import app as A
 import effie_v2 as V
 row = next((r for r in V.CRM_AUTOMATIONS if r[0] == "fb_bot"), None)
 ck(row is not None and row[5] == ("FB_BOT_KEY", "set"))
+# הבוט רץ כל שעה עגולה, א'–ו' 08:00–20:00 — לא כל 5–15 דקות
+ck("כל שעה עגולה" in row[2] and "08:00–20:00" in row[2] and "5–15" not in row[2], row[2])
+ck("5–15" not in src and "בדקות הקרובות" not in src, "no 5–15 minute assumptions left in effie_v2")
 rec = V.crm_automation_records([{"ts": 1000, "action": "פייסבוק: בוט שאל"},
                                 {"ts": 900, "action": "פרסומי פייסבוק — x"}], {"FB_BOT_KEY": "k"}, 2000)
 fb = next(r for r in rec if r["key"] == "fb_bot")
