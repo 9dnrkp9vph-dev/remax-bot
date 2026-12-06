@@ -23148,6 +23148,295 @@ def register(app, G):
             pass
         return jsonify({"ok": True, "saved": n, "rejected": bad})
 
+    # ── [FB-ACCOUNTS 06/12] סוכנים מחברים חשבון פייסבוק לבוט השכפול של המשרד ─────────
+    # הכל דרך G בזמן קריאה (G["_fb_wake"], G["send_text"], G["_web_auth"]...) — בדיקות מחליפות אותם.
+    # כלל: קודם mutate (תחת נעילה), ורק אחרי שהוא חוזר — הודעות והערת הבוט.
+    import fb_accounts as _fba
+    import threading as _fbth
+    _FB_URGENT = ("needs_code", "needs_device")
+    _FB_CONSENT_V = "1"
+    _fb_state = {"store": None}
+    _fb_store_lock = _fbth.Lock()
+
+    def _fb_store():
+        with _fb_store_lock:
+            if _fb_state["store"] is None:
+                base = os.environ.get("MAP_CACHE_DIR", "") or os.path.dirname(os.path.abspath(__file__))
+                _fb_state["store"] = _fba.Store(os.path.join(base, "fb_accounts.json"))
+            return _fb_state["store"]
+
+    def _fb_key():
+        return _fba.load_key(os.environ)
+
+    def _fb_admin9():
+        a = _last9(os.environ.get("FB_BOT_ADMIN_PHONE", ""))
+        if a:
+            return a
+        raw = G.get("_DEV_PHONES_RAW") or []
+        if raw:
+            return _last9(raw[0])
+        devs = sorted(G.get("DEV_PHONES") or ())
+        return devs[0] if devs else ""
+
+    _FB_MSG = {
+        "requested": "{agent} ביקש/ה לחבר חשבון פייסבוק לבוט. לאישור במסך הניהול:",
+        "approved": "הבקשה לחבר את חשבון הפייסבוק שלך אושרה. הבוט יתחבר בדקות הקרובות:",
+        "rejected": "הבקשה לחבר את חשבון הפייסבוק שלך לא אושרה. לפרטים:",
+        "needs_code": "פייסבוק שלחה לך קוד אימות. הזן אותו באפליקציה עכשיו (תקף 10 דקות):",
+        "needs_device": "פייסבוק מבקשת לאשר את הכניסה בטלפון שלך. אשר שם ולחץ \"אישרתי\" באפליקציה:",
+        "connected": "חשבון הפייסבוק שלך מחובר. מהיום הנכסים שלך יעלו גם לקבוצות ולמרקטפלייס:",
+        "paused": "פייסבוק הגבילה זמנית את החשבון שלך, והפרסום מושהה. לפרטים:",
+        "error": "יש בעיה בחיבור חשבון הפייסבוק שלך. לפרטים ולחיבור מחדש:",
+        "removed": "חשבון הפייסבוק שלך נותק מהבוט. לחיבור מחדש:",
+    }
+
+    def _fb_link():
+        return bpage_base_url() + "/v2/home?me=fb"
+
+    def _fb_text(rec, event):
+        tpl = _FB_MSG.get(event)
+        if not tpl:
+            return ""
+        agent = " ".join(str(rec.get("agent") or "סוכן").split())[:60]
+        lines = [tpl.format(agent=agent)]
+        if event == "requested":
+            lines.append(bpage_base_url() + "/v2/admin")
+        lines.append(_fb_link())
+        return "\n".join(lines)
+
+    def _fb_target9(rec, event):
+        if event == "requested":
+            return _fb_admin9()
+        a9 = _last9(rec.get("agent9", ""))
+        if not a9 or not a9.startswith("5"):
+            return ""
+        try:
+            if a9 in set(G["_agent_vphones9"]() or ()):
+                return ""
+        except Exception:
+            return ""
+        return a9
+
+    def _fb_send(rec, event):
+        """שליחה מיידית (בלי בדיקת שעות שקט). שום סוד לא נכנס להודעה."""
+        to9 = _fb_target9(rec, event)
+        text = _fb_text(rec, event)
+        if not to9 or not text:
+            return False
+        try:
+            return bool(G["send_text"](G["_wa_phone"](to9), text))
+        except Exception as e:
+            if log: log.warning(f"fb notify {event}: {type(e).__name__}")
+            return False
+
+    def _fb_notify(rec, event, key=None):
+        """needs_code/needs_device — תמיד מיד. אחר — בשעות שקט נדחה ל-outbox של הרשומה (נשמר בדיסק)."""
+        quiet = False
+        try:
+            quiet = bool(G["_quiet_hours"]())
+        except Exception:
+            pass
+        if quiet and event not in _FB_URGENT:
+            k = key or rec.get("agent9") or rec.get("account")
+            if not k:
+                return False
+            def _q(d):
+                r = d.get(k)
+                if r is not None:
+                    r.setdefault("outbox", [])
+                    if event not in r["outbox"]:
+                        r["outbox"].append(event)
+            G["_fb_store"]().mutate(_q)
+            return False
+        return _fb_send(rec, event)
+
+    def _fb_wake(reason, account):
+        url = (os.environ.get("FB_BOT_WAKE_URL") or "").strip()
+        if not url:
+            return None
+        hdr = {"X-Wake-Key": (os.environ.get("FB_BOT_WAKE_KEY") or "").strip()}
+        body = {"reason": str(reason), "account": str(account or "")}
+
+        def _go():
+            try:
+                _requests.post(url, json=body, headers=hdr, timeout=5)
+            except Exception as e:
+                if log: log.warning(f"fb wake failed ({reason}): {type(e).__name__}")
+        t = _fbth.Thread(target=_go, daemon=True)
+        t.start()
+        return t
+
+    def _fb_tick():
+        """sweep על כל הרשומות + שחרור ה-outbox כשאין שעות שקט. נקרא בתחילת כל נתיב fb."""
+        try:
+            quiet = bool(G["_quiet_hours"]())
+        except Exception:
+            quiet = False
+        now = time.time()
+
+        def _sw(d):
+            evs, outs = [], []
+            for k, r in d.items():
+                if not isinstance(r, dict):
+                    continue
+                ev = _fba.sweep(r, now)
+                if ev:
+                    evs.append((k, ev, dict(r)))
+                if not quiet and r.get("outbox"):
+                    for e in r.pop("outbox"):
+                        outs.append((k, e, dict(r)))
+            return evs, outs
+        try:
+            evs, outs = G["_fb_store"]().mutate(_sw)
+        except Exception as e:
+            if log: log.warning(f"fb tick: {type(e).__name__}")
+            return
+        for k, ev, r in evs:
+            G["_fb_notify"](r, ev, k)
+        for k, ev, r in outs:
+            _fb_send(r, ev)
+
+    for _n, _f in (("_fb_store", _fb_store), ("_fb_key", _fb_key), ("_fb_notify", _fb_notify),
+                   ("_fb_wake", _fb_wake), ("_fb_tick", _fb_tick), ("_fb_send", _fb_send),
+                   ("_fb_text", _fb_text)):
+        G[_n] = _f
+
+    def _fb_me():
+        """(session, agent9) או (None, None)."""
+        s = G["_web_auth"]()
+        if not s:
+            return None, None
+        return s, _last9(s.get("phone", ""))
+
+    def _fb_view(a9):
+        return _fba.public_view(G["_fb_store"]().all().get(a9) or {})
+
+    @app.route("/v2/api/me/fb", methods=["GET", "POST"])
+    def v2_api_me_fb():
+        s, a9 = _fb_me()
+        if not s:
+            return jsonify({"ok": False, "auth": False}), 401
+        G["_fb_tick"]()
+        key = G["_fb_key"]()
+        if request.method == "GET":
+            return jsonify({"ok": True, "enabled": key is not None, "rec": _fb_view(a9)})
+        if key is None:
+            return jsonify({"ok": False, "reason": "disabled"})
+        b = request.get_json(silent=True) or {}
+        if b.get("consent") is not True:
+            return jsonify({"ok": False, "reason": "consent"}), 400
+        if not a9:
+            return jsonify({"ok": False, "reason": "no_phone"}), 400
+        login = str(b.get("login") or "").strip()[:200]
+        pw = str(b.get("password") or "")[:200]
+        purl = str(b.get("profile_url") or "").strip()[:500]
+        if not login or not pw:
+            return jsonify({"ok": False, "reason": "missing"}), 400
+        blob = _fba.encrypt(key, pw)
+        now = time.time()
+        name = " ".join(str(s.get("name") or "").split())
+
+        def _sub(d):
+            r = d.setdefault(a9, {})
+            ev = _fba.submit(r, agent9=a9, agent=name, login=login, pw_blob=blob,
+                             profile_url=purl, consent_v=_FB_CONSENT_V, now=now)
+            return ev, dict(r)
+        try:
+            ev, snap = G["_fb_store"]().mutate(_sub)
+        except _fba.LimitError:
+            return jsonify({"ok": False, "reason": "limit"}), 429
+        except _fba.StateError:
+            return jsonify({"ok": False, "reason": "state"}), 409
+        G["_fb_notify"](snap, ev, a9)
+        try:
+            G["_log_activity"](name, s.get("role", ""), s.get("phone", ""), "חיבור פייסבוק — בקשה נשלחה")
+        except Exception:
+            pass
+        return jsonify({"ok": True, "rec": _fba.public_view(snap)})
+
+    @app.route("/v2/api/me/fb/code", methods=["POST"])
+    def v2_api_me_fb_code():
+        s, a9 = _fb_me()
+        if not s:
+            return jsonify({"ok": False, "auth": False}), 401
+        G["_fb_tick"]()
+        key = G["_fb_key"]()
+        if key is None:
+            return jsonify({"ok": False, "reason": "disabled"})
+        code = str((request.get_json(silent=True) or {}).get("code") or "").strip()
+        if not _re.fullmatch(r"\d{4,8}", code):
+            return jsonify({"ok": False, "reason": "bad_code"}), 400
+        blob = _fba.encrypt(key, code)
+        now = time.time()
+
+        def _put(d):
+            r = d.get(a9)
+            if r is None:
+                raise _fba.StateError("no record")
+            _fba.put_code(r, blob, now)
+            return dict(r)
+        try:
+            snap = G["_fb_store"]().mutate(_put)
+        except _fba.LimitError:
+            return jsonify({"ok": False, "reason": "limit"}), 429
+        except _fba.StateError:
+            return jsonify({"ok": False, "reason": "state"}), 409
+        G["_fb_wake"]("code", snap.get("account"))
+        return jsonify({"ok": True, "rec": _fba.public_view(snap)})
+
+    @app.route("/v2/api/me/fb/device", methods=["POST"])
+    def v2_api_me_fb_device():
+        s, a9 = _fb_me()
+        if not s:
+            return jsonify({"ok": False, "auth": False}), 401
+        G["_fb_tick"]()
+        now = time.time()
+
+        def _ack(d):
+            r = d.get(a9)
+            if r is None:
+                raise _fba.StateError("no record")
+            _fba.device_ack(r, now)
+            return dict(r)
+        try:
+            snap = G["_fb_store"]().mutate(_ack)
+        except _fba.StateError:
+            return jsonify({"ok": False, "reason": "state"}), 409
+        G["_fb_wake"]("device", snap.get("account"))
+        return jsonify({"ok": True, "rec": _fba.public_view(snap)})
+
+    @app.route("/v2/api/me/fb/disconnect", methods=["POST"])
+    def v2_api_me_fb_disconnect():
+        """ממתין לאישור → ביטול (כמו דחייה, בלי הודעה ובלי הערה). none → 409. אחרת → disconnecting + הערה."""
+        s, a9 = _fb_me()
+        if not s:
+            return jsonify({"ok": False, "auth": False}), 401
+        G["_fb_tick"]()
+        now = time.time()
+
+        def _dis(d):
+            r = d.get(a9)
+            st = (r or {}).get("status", "none")
+            if r is None or st == "none":
+                raise _fba.StateError("nothing to disconnect")
+            if st == "pending_approval":
+                _fba.reject(r, now)
+                return False, dict(r)
+            _fba.request_disconnect(r, now)
+            return True, dict(r)
+        try:
+            wake, snap = G["_fb_store"]().mutate(_dis)
+        except _fba.StateError:
+            return jsonify({"ok": False, "reason": "state"}), 409
+        if wake:
+            G["_fb_wake"]("disconnect", snap.get("account"))
+        try:
+            G["_log_activity"](s.get("name", ""), s.get("role", ""), s.get("phone", ""),
+                               "חיבור פייסבוק — " + ("ניתוק" if wake else "ביטול בקשה"))
+        except Exception:
+            pass
+        return jsonify({"ok": True, "rec": _fba.public_view(snap)})
+
     @app.route("/v2/crm/parallel", methods=["GET"])
     def v2_crm_parallel_page():
         """[CRM-1] עמוד לדוח המקבילות — קורא את ה-API עם טוקן הכניסה של אפי (fbTok), כמו שאר המסכים."""
