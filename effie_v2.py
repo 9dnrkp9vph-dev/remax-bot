@@ -23665,6 +23665,234 @@ def register(app, G):
                             "agent_phone": _fb_phone(r) if r else "", "account": account})
         return jsonify({"ok": True, "posts": out})
 
+    # ── נתיבי הניהול /v2/api/admin/fb* — אייל בלבד (_is_dev). מנהלים אחרים: 403 ──
+    # תשובות רק דרך public_view — בלי pw, בלי code, בלי login מלא.
+    def _fb_admin_gate():
+        s = G["_web_auth"]()
+        if not s:
+            return None, (jsonify({"ok": False, "auth": False}), 401)
+        try:
+            dev = bool(G["_is_dev"](s.get("phone", "")))
+        except Exception:
+            dev = False
+        if not dev:
+            return None, (jsonify({"ok": False, "reason": "forbidden"}), 403)
+        G["_fb_tick"]()
+        return s, None
+
+    def _fb_name(x):
+        return " ".join(str(x or "").split())[:80]
+
+    def _fb_agent9_for(name):
+        """הנייד האישי של הסוכן לפי שם (כמו _agent_personal): 9 ספרות שמתחילות ב-5, לא מרכזיה."""
+        try:
+            virt = set(G["_agent_vphones9"]() or ())
+        except Exception:
+            virt = set()
+        try:
+            phones = G["_phones_for_name"](name) or []
+        except Exception:
+            phones = []
+        for p in phones:
+            l9 = _last9(p)
+            if len(l9) == 9 and l9.startswith("5") and l9 not in virt:
+                return l9
+        return ""
+
+    def _fb_admin_log(s, what):
+        try:
+            G["_log_activity"](s.get("name", ""), s.get("role", ""), s.get("phone", ""), "חשבונות פייסבוק — " + what)
+        except Exception:
+            pass
+
+    @app.route("/v2/api/admin/fb", methods=["GET"])
+    def v2_api_admin_fb():
+        s, deny = _fb_admin_gate()
+        if deny:
+            return deny
+        data = G["_fb_store"]().all()
+        rows = []
+        try:
+            rows = list(G["_sbdb"].fb_posts_recent(30) or [])
+        except Exception as e:
+            if log: log.warning(f"admin fb: fb_posts: {type(e).__name__}")
+        last = {}
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            acc = str(row.get("account") or "").strip()
+            ts = _fb_parse_since(row.get("ts"))
+            if acc and ts is not None and ts > last.get(acc, float("-inf")):
+                last[acc] = ts
+        recs = [(k, r) for k, r in data.items() if isinstance(r, dict)]
+        agents, unlinked, known = [], [], set()
+        for k, r in recs:
+            if r.get("account"):
+                known.add(r["account"])
+            if str(k).startswith("k:"):
+                unlinked.append({"account": r.get("account") or str(k)[2:], "status": r.get("status", "none"),
+                                 "profile_name": r.get("profile_name") or ""})
+            elif r.get("agent9"):
+                v = _fba.public_view(r)
+                v["last_post_ts"] = last.get(r.get("account")) if r.get("account") else None
+                agents.append(v)
+        for acc in sorted(last):
+            if acc not in known:
+                unlinked.append({"account": acc, "status": None, "profile_name": ""})
+        pending = sorted((v for v in agents if v.get("status") == "pending_approval"),
+                         key=lambda v: v.get("requested_ts") or 0, reverse=True)
+        active = sum(1 for v in agents if v.get("status") == "connected")
+        return jsonify({"ok": True, "enabled": G["_fb_key"]() is not None, "active": active,
+                        "warn": active >= 10, "pending": pending, "agents": agents, "unlinked": unlinked})
+
+    def _fb_admin_a9():
+        return _last9(str((request.get_json(silent=True) or {}).get("agent9") or ""))
+
+    def _fb_admin_step(fn):
+        """fn(rec, now) תחת הנעילה → (snap, result). 404 לרשומה חסרה, 409 למעבר לא חוקי."""
+        a9 = _fb_admin_a9()
+        now = time.time()
+
+        def _m(d):
+            r = d.get(a9) if a9 else None
+            if r is None:
+                return None, None
+            return fn(r, now), dict(r)
+        try:
+            res, snap = G["_fb_store"]().mutate(_m)
+        except _fba.StateError:
+            return a9, None, None, (jsonify({"ok": False, "reason": "state"}), 409)
+        if snap is None:
+            return a9, None, None, (jsonify({"ok": False, "reason": "unknown"}), 404)
+        return a9, res, snap, None
+
+    @app.route("/v2/api/admin/fb/approve", methods=["POST"])
+    def v2_api_admin_fb_approve():
+        s, deny = _fb_admin_gate()
+        if deny:
+            return deny
+        a9, ev, snap, err = _fb_admin_step(lambda r, now: _fba.approve(r, now))
+        if err:
+            return err
+        G["_fb_notify"](snap, ev, a9)
+        G["_fb_wake"]("connect", snap.get("account"))
+        _fb_admin_log(s, "אישור " + _fb_name(snap.get("agent")))
+        return jsonify({"ok": True, "rec": _fba.public_view(snap)})
+
+    @app.route("/v2/api/admin/fb/reject", methods=["POST"])
+    def v2_api_admin_fb_reject():
+        s, deny = _fb_admin_gate()
+        if deny:
+            return deny
+        a9, ev, snap, err = _fb_admin_step(lambda r, now: _fba.reject(r, now))
+        if err:
+            return err
+        G["_fb_notify"](snap, ev, a9)
+        _fb_admin_log(s, "דחייה " + _fb_name(snap.get("agent")))
+        return jsonify({"ok": True, "rec": _fba.public_view(snap)})
+
+    @app.route("/v2/api/admin/fb/disconnect", methods=["POST"])
+    def v2_api_admin_fb_disconnect():
+        """ממתין לאישור → כמו דחייה (בלי הערה). none → 409. אחרת → disconnecting + הערה."""
+        s, deny = _fb_admin_gate()
+        if deny:
+            return deny
+
+        def _dis(r, now):
+            st = r.get("status", "none")
+            if st == "none":
+                raise _fba.StateError("nothing to disconnect")
+            r.pop("outbox", None)
+            if st == "pending_approval":
+                _fba.reject(r, now)
+                return False
+            _fba.request_disconnect(r, now)
+            return True
+        a9, wake, snap, err = _fb_admin_step(_dis)
+        if err:
+            return err
+        if wake:
+            G["_fb_wake"]("disconnect", snap.get("account"))
+        _fb_admin_log(s, ("ניתוק " if wake else "ביטול בקשה ") + _fb_name(snap.get("agent")))
+        return jsonify({"ok": True, "rec": _fba.public_view(snap)})
+
+    @app.route("/v2/api/admin/fb/fallback", methods=["POST"])
+    def v2_api_admin_fb_fallback():
+        s, deny = _fb_admin_gate()
+        if deny:
+            return deny
+        b = request.get_json(silent=True) or {}
+        on = b.get("on")
+        if not isinstance(on, bool):
+            return jsonify({"ok": False, "reason": "bad_request"}), 400
+        name = _fb_name(b.get("agent"))
+        a9 = _last9(str(b.get("agent9") or ""))
+        if not a9:
+            if not name:
+                return jsonify({"ok": False, "reason": "bad_request"}), 400
+            a9 = _fb_agent9_for(name)
+            if not a9:
+                return jsonify({"ok": False, "reason": "no_phone"}), 400
+        now = time.time()
+
+        def _fbk(d):
+            r = d.get(a9)
+            if r is None:
+                if not name:
+                    return None
+                r = d[a9] = {"status": "none", "agent9": a9, "agent": name, "account": _fba.account_for(a9)}
+            if name and not r.get("agent"):
+                r["agent"] = name
+            r["fallback"] = on
+            r["updated_ts"] = now
+            return dict(r)
+        snap = G["_fb_store"]().mutate(_fbk)
+        if snap is None:
+            return jsonify({"ok": False, "reason": "unknown"}), 404
+        _fb_admin_log(s, "גיבוי %s %s" % ("הודלק" if on else "כובה", _fb_name(snap.get("agent"))))
+        return jsonify({"ok": True, "rec": _fba.public_view(snap)})
+
+    @app.route("/v2/api/admin/fb/link", methods=["POST"])
+    def v2_api_admin_fb_link():
+        """שיוך מפתח קיים (eyal/eli/nadav/irena או מפתח שהבוט דיווח) לסוכן: הרשומה עוברת למפתח הסוכן, connected."""
+        s, deny = _fb_admin_gate()
+        if deny:
+            return deny
+        b = request.get_json(silent=True) or {}
+        acc = str(b.get("account") or "").strip()[:100]
+        name = _fb_name(b.get("agent"))
+        if not acc or not name:
+            return jsonify({"ok": False, "reason": "bad_request"}), 400
+        a9 = _fb_agent9_for(name)
+        if not a9:
+            return jsonify({"ok": False, "reason": "no_phone"}), 400
+        now = time.time()
+
+        def _ln(d):
+            r = d.get(a9) or {}
+            if r.get("account") and r["account"] != acc and r.get("status", "none") != "none":
+                raise _fba.StateError("agent has another account")
+            for k, o in d.items():
+                if (k != a9 and not str(k).startswith("k:") and isinstance(o, dict)
+                        and o.get("account") == acc):
+                    raise _fba.StateError("account belongs to another agent")
+            src = d.pop("k:" + acc, None) or {}
+            for f in ("profile_name", "profile_url", "groups_pending"):
+                if f in src:
+                    r[f] = src[f]
+            for f in ("pw", "code", "code_ts", "outbox", "message", "paused_until",
+                      "device_ts", "device_ack_ts"):
+                r.pop(f, None)
+            r.update(status="connected", account=acc, agent=name, agent9=a9, updated_ts=now)
+            d[a9] = r
+            return dict(r)
+        try:
+            snap = G["_fb_store"]().mutate(_ln)
+        except _fba.StateError:
+            return jsonify({"ok": False, "reason": "state"}), 409
+        _fb_admin_log(s, "שיוך %s ל-%s" % (acc, name))
+        return jsonify({"ok": True, "rec": _fba.public_view(snap)})
+
     @app.route("/v2/crm/parallel", methods=["GET"])
     def v2_crm_parallel_page():
         """[CRM-1] עמוד לדוח המקבילות — קורא את ה-API עם טוקן הכניסה של אפי (fbTok), כמו שאר המסכים."""
