@@ -810,7 +810,7 @@ function v2MeUpload(inp){
    לפייסבוק לא עוברים דרך אפי — הם מוזנים בטופס המאובטח של הבוט (אייל שולח קישור אחרי האישור).
    קוד אימות נשלח פעם אחת לשרת (מוצפן שם) ולא נשמר בדפדפן. רענון כל 20 שנ' רק כשהבוט באמצע. */
 var V2FB_POLL = {approved: 1, needs_code: 1, needs_device: 1, disconnecting: 1};
-var _v2fbT = null, _v2fbClk = null, _v2fbEnd = 0, _v2fbSt = '', _v2fbSig = '', _v2fbBusy = false;
+var _v2fbT = null, _v2fbClk = null, _v2fbEnd = 0, _v2fbSt = '', _v2fbSig = '', _v2fbBusy = false, _v2fbWait = '';
 function v2FbPolls(st){ return !!V2FB_POLL[st]; }
 function v2FbEsc(s){
   return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; });
@@ -868,7 +868,8 @@ function v2FbRender(j){
     var base = Number(r.code_wait_ts || r.updated_ts) > 0 ? Number(r.code_wait_ts || r.updated_ts) * 1000 : Date.now();
     _v2fbEnd = base + 600000;
     h = v2FbLine('#C29435', 'פייסבוק שלחה לך קוד') +
-      (r.message ? v2FbSub(v2FbEsc(r.message)) : v2FbSub('הקלד את הקוד שקיבלת מפייסבוק (SMS או אימייל).')) +
+      (r.detail ? v2FbSub(v2FbEsc(r.detail)) : '') +
+      (r.message ? v2FbSub(v2FbEsc(r.message)) : (r.detail ? '' : v2FbSub('הקלד את הקוד שקיבלת מפייסבוק (SMS או אימייל).'))) +
       (r.has_code ? v2FbSub('הקוד התקבל — הבוט ממשיך את החיבור.') : '') +
       (j.code_enabled === false ? v2FbSub('הזנת הקוד באפי לא זמינה כרגע — פנה לאייל.') :
       '<div style="display:flex;gap:8px;margin-top:10px">' +
@@ -878,6 +879,7 @@ function v2FbRender(j){
   } else if (st === 'needs_device'){
     h = v2FbLine('#C29435', 'אשר את הכניסה בטלפון שלך (פייסבוק שואלת \'האם זה אתה?\')') +
       v2FbSub('פתח את אפליקציית פייסבוק בטלפון, אשר שזה אתה, ואז לחץ "אישרתי".') +
+      (r.detail ? v2FbSub(v2FbEsc(r.detail)) : '') +
       '<button onclick="v2FbDevice()" style="' + V2FB_BTN + ';margin-top:10px">אישרתי</button>' + v2FbTrash('ביטול החיבור');
   } else if (st === 'connected'){
     var rec = (j.recent || []).slice(0, 5);
@@ -917,8 +919,10 @@ function v2FbApply(j){
   var st = (j && j.rec && j.rec.status) || 'none';
   var sig = JSON.stringify([j && j.code_enabled, j && j.rec, j && j.recent]);
   if (sig !== _v2fbSig){
-    var keep = st === _v2fbSt && document.getElementById('v2fbCode') ? document.getElementById('v2fbCode').value : '';
-    _v2fbSig = sig; _v2fbSt = st;
+    /* קוד שהוקלד נשמר רק לאותה בקשת קוד; בקשה חדשה (code_wait_ts אחר) מבטלת את הקודמת */
+    var wait = (j && j.rec && j.rec.code_wait_ts) || '';
+    var keep = st === _v2fbSt && wait === _v2fbWait && document.getElementById('v2fbCode') ? document.getElementById('v2fbCode').value : '';
+    _v2fbSig = sig; _v2fbSt = st; _v2fbWait = wait;
     b.innerHTML = v2FbRender(j);
     if (keep && document.getElementById('v2fbCode')) document.getElementById('v2fbCode').value = keep;
   }
@@ -947,8 +951,9 @@ function v2FbLoad(tok, quiet){
     var b = document.getElementById('v2meFbBox'); if (b) b.textContent = 'לא ניתן לטעון את חיבור הפייסבוק';
   });
 }
+var V2FB_CODE_RE = /^\d{6,8}$/;   /* קודי פייסבוק: 6 ספרות (SMS/אימייל), 6–8 (מחולל קודים / קודי גיבוי) */
 var V2FB_WHY = {disabled: 'הזנת הקוד באפי לא זמינה כרגע — פנה לאייל', consent: 'צריך לסמן את האישור לבוט', limit: 'הגעת למספר הניסיונות להיום — נסה שוב מחר',
-  state: 'המצב השתנה — הכרטיס התעדכן', bad_code: 'הקוד צריך להיות 4–8 ספרות',
+  state: 'המצב השתנה — הכרטיס התעדכן', bad_code: 'הקוד צריך להיות 6–8 ספרות',
   no_phone: 'אין מספר טלפון בחשבון שלך באפי'};
 function v2FbPost(path, body, okMsg){
   if (_v2fbBusy) return;
@@ -971,7 +976,7 @@ function v2FbSubmit(){
 function v2FbCode(){
   var f = document.getElementById('v2fbCode');
   var code = (f && f.value || '').replace(/\D/g, '');
-  if (!/^\d{4,8}$/.test(code)){ v2meToast(V2FB_WHY.bad_code); return; }
+  if (!V2FB_CODE_RE.test(code)){ v2meToast(V2FB_WHY.bad_code); return; }
   f.value = '';
   v2FbPost('/v2/api/me/fb/code', {code: code}, 'הקוד נשלח — הבוט ממשיך');
 }
@@ -23564,6 +23569,9 @@ def register(app, G):
             return ""
         agent = " ".join(str(rec.get("agent") or "סוכן").split())[:60]
         lines = [tpl.format(agent=agent)]
+        detail = " ".join(str(rec.get("detail") or "").split())[:200]
+        if detail and event in _FB_URGENT:   # לאן נשלח הקוד / על איזה מספר ללחוץ
+            lines.append(detail)
         if event == "requested":
             lines.append(bpage_base_url() + "/v2/admin")
         lines.append(_fb_link())
@@ -23747,7 +23755,7 @@ def register(app, G):
         if key is None:
             return jsonify({"ok": False, "reason": "disabled"})
         code = str((request.get_json(silent=True) or {}).get("code") or "").strip()
-        if not _re.fullmatch(r"\d{4,8}", code):
+        if not _re.fullmatch(r"\d{6,8}", code):   # קודי פייסבוק: SMS/אימייל 6, מחולל קודים 6–8, קודי גיבוי 8
             return jsonify({"ok": False, "reason": "bad_code"}), 400
         blob = _fba.encrypt(key, code)
         now = time.time()
@@ -23913,7 +23921,7 @@ def register(app, G):
         st = str(b.get("status") or "")
         if not acc or st not in _fba.BOT_STATUSES:
             return jsonify({"ok": False, "reason": "bad_request"}), 400
-        payload = {f: b[f] for f in ("message", "paused_until", "profile_name", "profile_url", "groups_pending")
+        payload = {f: b[f] for f in ("message", "detail", "paused_until", "profile_name", "profile_url", "groups_pending")
                    if f in b}
         now = time.time()
 

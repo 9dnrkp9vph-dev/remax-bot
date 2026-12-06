@@ -192,6 +192,12 @@ def bot_status(rec, status, payload, now):
         rec["groups_pending"] = bool(payload["groups_pending"])
     if payload.get("profile_url"):
         rec["profile_url"] = str(payload["profile_url"])[:500]
+    # detail (2FA): לאן נשלח הקוד / על איזה מספר ללחוץ — רק בזמן המתנה; כל דיווח מחליף את הקודם
+    detail = " ".join(str(payload.get("detail") or "").split())[:200]
+    if detail and status in ("needs_code", "needs_device"):
+        rec["detail"] = detail
+    else:
+        rec.pop("detail", None)
     if status != "needs_device":
         rec.pop("device_ack_ts", None)
     if status == "needs_code":
@@ -265,7 +271,7 @@ def action(rec):
 
 
 _PUBLIC = ("agent9", "agent", "account", "status", "consent_ts", "consent_v", "profile_url",
-           "profile_name", "message", "paused_until", "groups_pending", "fallback",
+           "profile_name", "message", "detail", "paused_until", "groups_pending", "fallback",
            "requested_ts", "approved_ts", "device_ts", "code_wait_ts", "updated_ts")
 
 

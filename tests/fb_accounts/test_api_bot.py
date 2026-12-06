@@ -85,6 +85,13 @@ ck(c.get("/v2/api/fbbot/code?account=" + ACC, headers=H).json["reason"] == "no_c
 store.mutate(lambda d: F.put_code(d[ME], F.encrypt(KEY, "111111"), time.time() - 700))
 ck(c.get("/v2/api/fbbot/code?account=" + ACC, headers=H).json["reason"] == "no_code", "expired code")
 
+# detail ב-needs_code: נשמר, מוצג לסוכן, ונכנס להודעת הוואטסאפ
+r = c.post("/v2/api/fbbot/status", headers=H, json={"account": ACC, "status": "needs_code", "detail": "SMS למספר שמסתיים ב-89"})
+ck(r.json["ok"] and store.all()[ME]["detail"] == "SMS למספר שמסתיים ב-89", store.all()[ME])
+ck(sent and sent[-1][0].endswith(ME) and "SMS למספר שמסתיים ב-89" in sent[-1][1], sent[-1:])
+r = c.post("/v2/api/fbbot/status", headers=H, json={"account": ACC, "status": "needs_device", "detail": "לחץ על 47"})
+ck(store.all()[ME]["detail"] == "לחץ על 47" and "לחץ על 47" in sent[-1][1], sent[-1:])
+
 # connected
 r = c.post("/v2/api/fbbot/status", headers=H, json={"account": ACC, "status": "connected", "profile_name": "N"})
 ck(r.json["ok"], r.json)

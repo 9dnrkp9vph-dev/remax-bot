@@ -47,6 +47,10 @@ out.codeOff = R({ok:true, enabled:true, code_enabled:false, rec:{status:'needs_c
 out.approved = R({ok:true, enabled:true, rec:{status:'approved'}});
 out.code = R({ok:true, enabled:true, rec:{status:'needs_code', message:'<b>קוד שגוי</b>', updated_ts: Date.now()/1000}});
 out.device = R({ok:true, enabled:true, rec:{status:'needs_device'}});
+out.codeDetail = R({ok:true, enabled:true, code_enabled:true, rec:{status:'needs_code', detail:'<i>SMS</i> ל-89', code_wait_ts: Date.now()/1000}});
+out.deviceDetail = R({ok:true, enabled:true, rec:{status:'needs_device', detail:'לחץ על <b>47</b>'}});
+out.why = V2FB_WHY.bad_code;
+out.codeRe = [/^\d{6,8}$/.source === V2FB_CODE_RE.source, V2FB_CODE_RE.test('12345'), V2FB_CODE_RE.test('123456'), V2FB_CODE_RE.test('12345678')];
 out.conn = R({ok:true, enabled:true, rec:{status:'connected', profile_name:'Nadav R', groups_pending:true},
               recent:[{ts:'2026-12-01T10:00:00+00:00', platform:'group', target:'12345'},
                       {ts:'2026-12-02T10:00:00+00:00', platform:'marketplace', target:'marketplace'}]});
@@ -71,6 +75,9 @@ ck("אושר" in o["approved"] and "טופס המאובטח" in o["approved"] an
 ck("v2fbCode" not in o["codeOff"] and "לא זמינה" in o["codeOff"], o["codeOff"])
 ck('autocomplete="one-time-code"' in o["code"] and 'inputmode="numeric"' in o["code"] and "שלח קוד" in o["code"]
    and "v2fbTimer" in o["code"] and "<b>" not in o["code"] and "&lt;b&gt;" in o["code"], o["code"])
+ck("&lt;i&gt;SMS&lt;/i&gt; ל-89" in o["codeDetail"] and "<i>" not in o["codeDetail"], o["codeDetail"])
+ck("לחץ על &lt;b&gt;47&lt;/b&gt;" in o["deviceDetail"] and "<b>47" not in o["deviceDetail"], o["deviceDetail"])
+ck("6–8" in o["why"] and o["codeRe"] == [True, False, True, True], (o["why"], o["codeRe"]))
 ck("אשר את הכניסה בטלפון שלך" in o["device"] and "אישרתי" in o["device"], o["device"])
 ck("מחובר ופעיל" in o["conn"] and "Nadav R" in o["conn"] and "מחכה לאישור מנהלי הקבוצות" in o["conn"]
    and "מרקטפלייס" in o["conn"] and "קבוצה" in o["conn"] and "#FBEDED" in o["conn"] and "42px" in o["conn"]

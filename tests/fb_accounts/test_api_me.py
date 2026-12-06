@@ -107,7 +107,7 @@ ck(not rec().get("outbox"), "needs_code not queued")
 QUIET["on"] = False
 
 # קוד לא תקין → 400
-for bad in ("12", "123456789", "12ab56", ""):
+for bad in ("12", "1234", "12345", "123456789", "12ab56", ""):   # פייסבוק: 6–8 ספרות
     ck(c.post("/v2/api/me/fb/code", json={"code": bad}).status_code == 400, "bad code " + bad)
 ck(not woke, "no wake on bad code")
 r = c.post("/v2/api/me/fb/code", json={"code": "483921"})
@@ -116,6 +116,8 @@ ck("483921" not in r.get_data(as_text=True), "code not echoed")
 ck(woke[-1] == ("code", ACC), woke)
 ck("483921" not in disk() and rec().get("code"), "code encrypted on disk")
 ck(all("483921" not in t for _, t in sent), "code never in a message")
+
+ck(c.post("/v2/api/me/fb/code", json={"code": "12345678"}).status_code == 200, "8-digit code ok")
 
 # needs_device → אישרתי
 bot("needs_device")

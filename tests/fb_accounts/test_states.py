@@ -124,6 +124,22 @@ F.bot_status(rm, "connected", {"profile_name": "N", "groups_pending": 1, "profil
 ck("message" not in rm and rm["groups_pending"] is True and rm["profile_url"] == "https://fb.example/x", rm)
 F.bot_status(rm, "paused", {"message": "limited", "paused_until": "d"}, 9); ck(rm["message"] == "limited", "msg paused")
 F.bot_status(rm, "connected", {}, 10); ck("message" not in rm, "stale msg cleared")
+# detail (2FA): לאן נשלח הקוד / על איזה מספר ללחוץ. נשמר רק ב-needs_code/needs_device, עד 200 תווים;
+# כל דיווח חדש מחליף אותו (בלי detail — נמחק), כך שהסוכן רואה רק את הבקשה האחרונה
+rdt = {"status": "approved", "agent9": "1", "account": "a1"}
+F.bot_status(rdt, "needs_code", {"detail": "SMS ל-05xxxxx89  " + "x" * 300}, 1)
+ck(len(rdt["detail"]) == 200 and rdt["detail"].startswith("SMS ל-05xxxxx89"), rdt.get("detail"))
+ck(F.public_view(rdt)["detail"] == rdt["detail"], "detail is public")
+F.put_code(rdt, "C", 2)
+ck(F.bot_status(rdt, "needs_code", {"detail": "WhatsApp"}, 3) == "needs_code" and rdt["detail"] == "WhatsApp"
+   and not rdt.get("code") and rdt["code_wait_ts"] == 3, ("new request replaces detail, drops code, restarts wait", rdt))
+F.bot_status(rdt, "needs_code", {}, 4); ck("detail" not in rdt, "report without detail clears the old one")
+F.bot_status(rdt, "needs_device", {"detail": "לחץ על 47"}, 5); ck(rdt["detail"] == "לחץ על 47", rdt)
+F.bot_status(rdt, "needs_device", {"detail": 12345}, 6); ck(rdt["detail"] == "12345", "non-string detail coerced")
+F.bot_status(rdt, "connected", {"detail": "x"}, 7); ck("detail" not in rdt and "detail" not in F.public_view(rdt), "detail only while waiting")
+F.bot_status(rdt, "error", {"message": "צריך אימות פנים בפייסבוק", "detail": "x"}, 8)
+ck("detail" not in rdt and rdt["message"] == "צריך אימות פנים בפייסבוק", rdt)
+
 # Store
 d = tempfile.mkdtemp()
 p = os.path.join(d, "fb.json")
