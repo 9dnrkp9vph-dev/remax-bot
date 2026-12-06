@@ -140,6 +140,7 @@ def put_code(rec, code_blob, now):
 def device_ack(rec, now):
     if rec.get("status") != "needs_device":
         raise StateError("ack only in needs_device")
+    rec["device_ack_ts"] = now
     _touch(rec, now)
 
 
@@ -160,6 +161,11 @@ def bot_status(rec, status, payload, now):
         raise StateError("bad status " + str(status))
     payload = payload or {}
     prev = rec.get("status")
+    if status != "removed":
+        if prev == "disconnecting":
+            return None
+        if rec.get("agent9") and prev in (None, "none", "pending_approval"):
+            return None
     _drop(rec, "code")
     if status == "removed":
         keep = {k: rec[k] for k in ("agent9", "agent", "account", "fallback", "submits", "code_puts") if k in rec}
@@ -168,8 +174,20 @@ def bot_status(rec, status, payload, now):
         _touch(rec, now)
         return "removed"
     rec["status"] = status
+    msg = str(payload.get("message") or "")[:300]
+    if msg:
+        rec["message"] = msg
+    else:
+        rec.pop("message", None)
+    if "groups_pending" in payload:
+        rec["groups_pending"] = bool(payload["groups_pending"])
+    if payload.get("profile_url"):
+        rec["profile_url"] = str(payload["profile_url"])[:500]
+    if status != "needs_device":
+        rec.pop("device_ack_ts", None)
     if status == "needs_device":
         rec["device_ts"] = now
+        rec.pop("device_ack_ts", None)
     elif status == "connected":
         _drop(rec, "pw")
         rec.pop("message", None)
@@ -179,11 +197,9 @@ def bot_status(rec, status, payload, now):
     elif status == "paused":
         _drop(rec, "pw")
         rec["paused_until"] = payload.get("paused_until")
-        if payload.get("message"):
-            rec["message"] = str(payload["message"])[:300]
     elif status == "error":
         _drop(rec, "pw")
-        rec["message"] = str(payload.get("message") or "")[:300]
+        rec["message"] = msg
     _touch(rec, now)
     if prev == status and status != "needs_code":
         return None
@@ -216,8 +232,13 @@ def credentials_allowed(rec):
 
 def action(rec):
     st = rec.get("status")
-    if st in ("approved", "needs_code", "needs_device"):
+    if st == "approved":
         return "connect"
+    if st == "needs_code":
+        return "connect" if rec.get("code") else "none"
+    if st == "needs_device":
+        ack = rec.get("device_ack_ts")
+        return "connect" if ack is not None and ack >= (rec.get("device_ts") or 0) else "none"
     if st == "disconnecting":
         return "disconnect"
     return "none"

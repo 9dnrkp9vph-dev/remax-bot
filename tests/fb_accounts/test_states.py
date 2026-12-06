@@ -57,6 +57,35 @@ ck(F.sweep(r3, 7 * 86400 + 1) == "error" and not r3.get("pw"), "stale pw -> erro
 r4 = {"status": "needs_device", "device_ts": 0, "updated_ts": 0}
 ck(F.sweep(r4, 1801) == "error", "device timeout 30m")
 ck(F.sweep({"status": "connected"}, 10 ** 9) is None, "sweep noop")
+# fix 1: action()
+ra = {"status": "approved", "pw": "x", "agent9": "1"}
+ck(F.action(ra) == "connect", "approved")
+F.bot_status(ra, "needs_code", {}, 10)
+ck(F.action(ra) == "none", "needs_code w/o code")
+F.put_code(ra, "C", 11); ck(F.action(ra) == "connect", "needs_code with code")
+F.bot_status(ra, "needs_device", {}, 20); ck(F.action(ra) == "none", "needs_device waits")
+F.device_ack(ra, 25); ck(F.action(ra) == "connect", "after ack")
+F.bot_status(ra, "needs_device", {}, 30); ck(F.action(ra) == "none", "new report resets ack")
+# fix 2: guards
+rd = {"status": "disconnecting", "agent9": "1"}
+ck(F.bot_status(rd, "connected", {}, 5) is None and rd["status"] == "disconnecting", "disconnecting ignores")
+rp = {"status": "pending_approval", "agent9": "1"}
+ck(F.bot_status(rp, "connected", {}, 5) is None and rp["status"] == "pending_approval", "pending ignores")
+rn = {"status": "none", "agent9": "1"}
+ck(F.bot_status(rn, "needs_code", {}, 5) is None and rn["status"] == "none", "none ignores")
+ck(F.bot_status(rn, "removed", {}, 6) == "removed", "removed always")
+ck(F.bot_status({"status": "disconnecting", "agent9": "1"}, "removed", {}, 6) == "removed", "disc->removed")
+ru = {"account": "eyal"}
+ck(F.bot_status(ru, "connected", {}, 5) == "connected" and ru["status"] == "connected", "unlinked accepts")
+# fix 3: payload fields
+rm = {"status": "approved", "agent9": "1", "pw": "x"}
+ck(F.bot_status(rm, "needs_code", {"message": "m" * 400}, 5) == "needs_code" and len(rm["message"]) == 300, "msg needs_code")
+ck(F.bot_status(rm, "needs_code", {"message": "m" * 400}, 6) == "needs_code", "repeat needs_code event")
+F.bot_status(rm, "needs_device", {"message": "ok?"}, 7); ck(rm["message"] == "ok?", "msg needs_device")
+F.bot_status(rm, "connected", {"profile_name": "N", "groups_pending": 1, "profile_url": "https://fb.example/x"}, 8)
+ck("message" not in rm and rm["groups_pending"] is True and rm["profile_url"] == "https://fb.example/x", rm)
+F.bot_status(rm, "paused", {"message": "limited", "paused_until": "d"}, 9); ck(rm["message"] == "limited", "msg paused")
+F.bot_status(rm, "connected", {}, 10); ck("message" not in rm, "stale msg cleared")
 # Store
 d = tempfile.mkdtemp()
 p = os.path.join(d, "fb.json")
