@@ -140,6 +140,11 @@ F.bot_status(rdt, "connected", {"detail": "x"}, 7); ck("detail" not in rdt and "
 F.bot_status(rdt, "error", {"message": "צריך אימות פנים בפייסבוק", "detail": "x"}, 8)
 ck("detail" not in rdt and rdt["message"] == "צריך אימות פנים בפייסבוק", rdt)
 
+# מתג "פעיל" שורד ניתוק: כבוי → ניתוק → removed → עדיין כבוי
+ri = {"status": "connected", "agent9": "1", "account": "a1", "active": False, "fallback": True}
+F.request_disconnect(ri, 1); F.bot_status(ri, "removed", {}, 2)
+ck(ri["status"] == "none" and ri["active"] is False and ri["fallback"] is True, ("active kept after removed", ri))
+
 # Store
 d = tempfile.mkdtemp()
 p = os.path.join(d, "fb.json")

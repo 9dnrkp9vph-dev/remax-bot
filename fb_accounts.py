@@ -177,7 +177,7 @@ def bot_status(rec, status, payload, now):
         return None
     _drop(rec, "code")
     if status == "removed":
-        keep = {k: rec[k] for k in ("agent9", "agent", "account", "fallback", "submits", "code_puts") if k in rec}
+        keep = {k: rec[k] for k in ("agent9", "agent", "account", "fallback", "active", "submits", "code_puts") if k in rec}
         rec.clear()
         rec.update(keep, status="none")
         _touch(rec, now)
