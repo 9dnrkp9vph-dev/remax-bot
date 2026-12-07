@@ -16099,7 +16099,7 @@ function mkHtml(j){var T=j.totals||{},h='';
  if(F&&F.listings&&F.listings.length){
   h+='<h2 class="sec">נכסים שהופצו</h2><div class="card"><table><tr><th>נכס</th><th>סוכן</th><th>חשבון</th><th>קבוצות</th><th>מרקטפלייס</th></tr>'+
    F.listings.map(function(x){var nm=esc(x.note||'—');if(x.url)nm='<a href="'+esc(x.url)+'" target="_blank" rel="noopener">'+nm+'</a>';
-    return '<tr><td>'+nm+'</td><td>'+(x.agent?esc(x.agent):'<span class="z">—</span>')+'</td><td>'+esc(x.account)+'</td><td>'+c(x.groups)+'</td><td>'+(x.marketplace?'כן':'<span class="z">—</span>')+'</td></tr>';}).join('')+'</table></div>';}
+    return '<tr><td>'+nm+'</td><td>'+(x.agent?esc(x.agent):'<span class="z">—</span>')+'</td><td>'+esc(x.account)+'</td><td>'+c(x.groups)+'</td><td>'+(x.marketplace?(x.mp_url?'<a href="'+esc(x.mp_url)+'" target="_blank" rel="noopener">כן</a>':'כן'):'<span class="z">—</span>')+'</td></tr>';}).join('')+'</table></div>';}
  return h;}
 function segs(){[].forEach.call(document.querySelectorAll('#seg button'),function(b){b.classList.toggle('on',b.getAttribute('data-p')===P);});}
 function load(){var t='';try{t=localStorage.getItem('crmTok')||localStorage.getItem('fbTok')||'';}catch(e){}

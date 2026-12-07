@@ -51,6 +51,12 @@ def clean_url(u):
     return u.replace("://m.facebook.com", "://www.facebook.com").replace("://facebook.com", "://www.facebook.com")
 
 
+def web_url(u):
+    """[07/12] קישור שמוצג כ-href — רק http(s), מנוקה כמו listing_url; אחרת ריק."""
+    u = clean_url(u)[:500]
+    return u if re.match(r"https?://", u, re.I) else ""
+
+
 def norm_row(raw):
     """שורת יומן → dict לטבלה, או None כשחסר זמן/חשבון/פלטפורמה."""
     if not isinstance(raw, dict):
@@ -65,10 +71,13 @@ def norm_row(raw):
     status = _s(raw.get("status")).lower() or "live"
     note = _s(raw.get("note"))[:300]
     agent = _s(raw.get("agent") or raw.get("agent_name"))[:80]
+    # [07/12 אייל] הקישור לפוסט שנוצר בקבוצה / למודעת המרקטפלייס. לא נכנס למפתח — שורה שנשלחה
+    # קודם בלי קישור ואחר כך איתו מתעדכנת במקום.
+    post_url = web_url(raw.get("post_url"))
     ident = "|".join([str(int(ts)), acc, plat, target, url or note])
     return {"source_key": hashlib.sha1(ident.encode("utf-8")).hexdigest(), "ts": ts, "account": acc,
             "platform": plat, "listing_url": url, "target": target, "status": status, "note": note,
-            "agent": agent}
+            "agent": agent, "post_url": post_url}
 
 
 def parse_payload(body):
@@ -178,8 +187,12 @@ def count(rows, start, end, agent_of_url=None, addr_idx=None, only=None, canon=N
             note = _s(note[9:])
         lk = r.get("listing_url") or ("note:" + note)
         L = lst.setdefault(lk, {"note": note, "url": r.get("listing_url") or "", "account": "",
-                                "groups": 0, "marketplace": False, "last": 0, "_rows": [], "_ag": ""})
+                                "groups": 0, "marketplace": False, "mp_url": "", "last": 0, "_rows": [], "_ag": "",
+                                "_mpt": 0})
         L["_rows"].append(r)
+        if r.get("platform") == "marketplace" and _s(r.get("post_url")) and ts >= L["_mpt"]:
+            L["_mpt"] = ts
+            L["mp_url"] = _s(r.get("post_url"))
         if ts >= L["last"]:
             L["last"] = ts
             L["account"] = ACCOUNT_LABELS.get(r.get("account") or "", r.get("account") or "")
@@ -189,6 +202,7 @@ def count(rows, start, end, agent_of_url=None, addr_idx=None, only=None, canon=N
     tot = {"groups": {"n": 0, "live": 0, "pending": 0}, "marketplace": 0, "listings": 0}
     accs, agents, listings = {}, {}, []
     for L in lst.values():
+        L.pop("_mpt", None)
         ag = L.pop("_ag")                      # הבוט שלח את שם הסוכן — גובר על כל ניחוש
         if not ag and L["url"] and agent_of_url:
             try:
