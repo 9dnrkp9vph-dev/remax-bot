@@ -92,18 +92,19 @@
 פוסטים ורילס שאפי העלתה לדף המשרד מאז `since` (ISO; בלי `since`: יומיים אחרונים; מקסימום 14 יום).
 ```json
 {"ok": true, "posts": [
-  {"fb_url": "https://www.facebook.com/example/posts/1", "kind": "post",
+  {"fb_url": "https://www.facebook.com/example/posts/1", "kind": "post", "property_key": "abc123",
    "agents": ["ישראל ישראלי"], "agent": "ישראל ישראלי",
    "agent_phone": "05xxxxxxxx", "account": "a5xxxxxxxx",
    "created_at": "2026-12-06T09:12:00+00:00", "text": "דירת 4 חדרים למכירה...",
    "images": ["https://img.example.com/1.jpg", "https://img.example.com/2.jpg"]},
-  {"fb_url": "https://www.facebook.com/example/videos/2", "kind": "reel",
+  {"fb_url": "https://www.facebook.com/example/videos/2", "kind": "reel", "property_key": "def456",
    "agents": ["דנה לוי", "אחר"], "agent": "דנה לוי",
    "agent_phone": "", "account": null,
    "created_at": "2026-12-06T10:30:00+00:00", "text": "", "images": []}
 ]}
 ```
 - `kind`: `post` או `reel`.
+- `property_key`: מזהה הנכס. לפוסט ולריל של אותו נכס יש **אותו** `property_key` — כך מזהים שהם אותו נכס (למשל לקריאת `done` אחת).
 - `created_at`: מתי אפי העלתה לדף המשרד. `text`: הטקסט המלא של הפוסט כפי שעלה, ו-`images`: כתובות התמונות של הפוסט, כדי שלא תצטרך לקרוא את הדף. ברילס `text` ריק ו-`images` ריקה (הטקסט של הריל לא נשמר אצלנו) — לריל קוראים מהדף.
 - `account`: החשבון שממנו משכפלים. הסדר: הסוכן הראשון בנכס שמחובר ופעיל. אחרת, אם אחד הסוכנים מושהה (`paused`), `null`. אחרת, אם הגיבוי של אחד הסוכנים דולק, `fallback_account`. אחרת `null`.
 - **`account: null`**: לא משכפלים את הפוסט, ולא מנחשים חשבון אחר.
@@ -134,7 +135,7 @@
 - `groups`: בכמה קבוצות **פורסם בפועל בסבב הזה**. `marketplace_url` לא חובה — רק כשפורסם במרקטפלייס. `repost`: `true` בפרסום החוזר השבועי.
 - אפי שולחת פוש אחד **לסוכן של הנכס בלבד** (לא למנהלים): אם הסוכן של `account` הוא אחד מסוכני הנכס — אליו, אחרת לסוכן הראשון בנכס. "הנכס פורסם בפייסבוק" — "נץ 5, קרית אתא: פורסם ב-8 קבוצות ובמרקטפלייס"; בסבב השבועי: "פורסם שוב ב-3 קבוצות".
 - הפוש מכבד את שעות השקט (22:00–08:00): בשעות האלה הוא לא נשלח (`quiet_hours`).
-- אותו `fb_url` + `account` + `repost` באותו יום → `{"ok": true, "pushed": false, "dup": true, "reason": "dup"}` בלי פוש שני. בטוח לשלוח שוב.
+- קוראים **פעם אחת לכל `property_key`** (מ-`GET posts`), לא פעם לפוסט ופעם לריל. כפילות לא מזיקה: אפי מזהה את הנכס, ואותו נכס + `repost` באותו יום (גם מ-`fb_url` אחר או מחשבון אחר) → `{"ok": true, "pushed": false, "dup": true, "reason": "dup"}` בלי פוש שני. בטוח לשלוח שוב.
 
 תשובה:
 ```json

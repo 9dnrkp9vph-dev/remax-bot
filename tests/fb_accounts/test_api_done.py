@@ -58,7 +58,8 @@ class FakeDB:
     def social_recent(self, days):
         return [{"property_key": "K1", "fb_status": "ok", "fb_permalink": "https://www.facebook.com/remaxfamily1/posts/pfbidK1", "created_at": iso(NOW - 40 * 86400)},
                 {"property_key": "L:K2", "fb_status": "ok", "fb_permalink": "https://www.facebook.com/remaxfamily1/posts/pfbidK2", "created_at": iso(NOW - 3600)},
-                {"property_key": "K3", "fb_status": "ok", "fb_permalink": "https://www.facebook.com/remaxfamily1/posts/pfbidK3", "created_at": iso(NOW - 3600)}]
+                {"property_key": "K3", "fb_status": "ok", "fb_permalink": "https://www.facebook.com/remaxfamily1/posts/pfbidK3", "created_at": iso(NOW - 3600)},
+                {"property_key": "K4", "fb_status": "ok", "fb_permalink": "https://www.facebook.com/remaxfamily1/posts/pfbidK4", "created_at": iso(NOW - 3600)}]
     def video_recent(self, days):
         return [{"property_key": "K1", "fb_reel_status": "ok", "fb_reel_permalink": "https://www.facebook.com/reel/111", "created_at": iso(NOW - 600)}]
     def fb_posts_recent(self, days):
@@ -67,7 +68,8 @@ A._sbdb = FakeDB()
 SP.soc_office_rows = lambda G: [
     {"מספר מודעה": "L:K1", "סוכן 1": "נדב", "סוכן 2": "דנה", "כתובת": "נץ", "מספר בית": "5", "עיר / ישוב": "קרית אתא"},
     {"מספר מודעה": "K2", "סוכן 1": "רפי", "סוכן 2": "", "כתובת": "יוספטל <b>", "מספר בית": "12", "עיר / ישוב": "קרית ים"},
-    {"מספר מודעה": "K3", "סוכן 1": "", "סוכן 2": "", "כתובת": "הגפן", "מספר בית": "1", "עיר / ישוב": "חיפה"}]
+    {"מספר מודעה": "K3", "סוכן 1": "", "סוכן 2": "", "כתובת": "הגפן", "מספר בית": "1", "עיר / ישוב": "חיפה"},
+    {"מספר מודעה": "K4", "סוכן 1": "נדב", "סוכן 2": "דנה", "כתובת": "הזית", "מספר בית": "3", "עיר / ישוב": "חיפה"}]
 
 c = A.app.test_client()
 store = A._fb_store()
@@ -103,10 +105,20 @@ r = c.post("/v2/api/fbbot/done", json={"fb_url": URL1, "account": "eli", "groups
 ck(r == {"ok": True, "pushed": True, "agent": "דנה"}, r)
 ck(pushes[-1][1] == "נץ 5, קרית אתא: פורסם שוב ב-3 קבוצות" and pushes[-1][2] == ["542222222"], pushes[-1])
 
-# --- רילס של אותו נכס; חשבון של מי שאינו מסוכני הנכס → הסוכן הראשון (נדב) ---
+# --- [I1] הריל של אותו נכס (גם מחשבון אחר) באותו יום → dup, בלי פוש שני ---
+k1 = len(pushes)
 r = c.post("/v2/api/fbbot/done", json={"fb_url": "https://www.facebook.com/reel/111", "account": "eyal", "groups": 2}, headers=H).json
+ck(r.get("ok") and r.get("dup") is True and r.get("pushed") is False, r)
+ck(len(pushes) == k1, "reel of same property → no second push")
+# --- חשבון של מי שאינו מסוכני הנכס → הסוכן הראשון (נדב) ---
+r = c.post("/v2/api/fbbot/done", json={"fb_url": "https://www.facebook.com/remaxfamily1/posts/pfbidK4", "account": "eyal", "groups": 2}, headers=H).json
 ck(r == {"ok": True, "pushed": True, "agent": "נדב"}, r)
-ck(pushes[-1][2] == ["541111111"] and pushes[-1][1] == "נץ 5, קרית אתא: פורסם ב-2 קבוצות", pushes[-1])
+ck(pushes[-1][2] == ["541111111"] and pushes[-1][1] == "הזית 3, חיפה: פורסם ב-2 קבוצות", pushes[-1])
+# --- [I1] posts מחזיר property_key — לפוסט ולריל של אותו נכס אותו מפתח ---
+pp = c.get("/v2/api/fbbot/posts?since=" + iso(NOW - 86400).replace("+", "%2B"), headers=H).json["posts"]
+ck({x["property_key"] for x in pp if x["fb_url"] in (URL1, "https://www.facebook.com/reel/111")} <= {"K1"}, pp)
+ck(any(x["kind"] == "reel" and x["property_key"] == "K1" for x in pp) and
+   any(x["fb_url"].endswith("pfbidK2") and x["property_key"] == "K2" for x in pp), pp)
 
 # --- groups=0 בלי מרקטפלייס → בלי פוש ---
 k0 = len(pushes)

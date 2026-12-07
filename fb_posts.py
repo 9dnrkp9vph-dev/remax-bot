@@ -304,9 +304,10 @@ def done_text(address, groups, marketplace, repost):
     return DONE_TITLE, "%s: פורסם %s%s" % (addr, again, what)
 
 
-def done_key(fb_url, account, repost, day):
-    """מפתח האידמפוטנטיות: אותו פוסט + חשבון + סבב (ראשון/שבועי) באותו יום בישראל = פוש אחד."""
-    return "|".join([clean_url(fb_url), _s(account).lower(), "1" if repost else "0", str(day)])
+def done_key(property_key, repost, day):
+    """מפתח האידמפוטנטיות: אותו נכס + סבב (ראשון/שבועי) באותו יום בישראל = פוש אחד —
+    גם כשהבוט מדווח גם על הפוסט וגם על הריל של הנכס, או מכמה חשבונות."""
+    return "|".join([_s(property_key), "1" if repost else "0", str(day)])
 
 
 def il_day(ts=None):

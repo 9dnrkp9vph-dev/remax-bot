@@ -24245,7 +24245,7 @@ def register(app, G):
                 # [06/12 בקשת הבוט] זמן, טקסט ותמונות — כדי שהבוט לא יצטרך לקרוא את הדף.
                 # לרילס הטקסט לא נשמר אצלנו (נבנה ברגע ההעלאה) → ריק, ותמונות רק לפוסט.
                 imgs = rec.get("images") if kind == "post" else None
-                out.append({"fb_url": url, "kind": kind, "agents": agents, "agent": agent,
+                out.append({"fb_url": url, "kind": kind, "property_key": pk, "agents": agents, "agent": agent,
                             "agent_phone": _fb_phone(r) if r else "", "account": account,
                             "created_at": str(rec.get("created_at") or ""),
                             "text": str(rec.get("body") or "") if kind == "post" else "",
@@ -24311,7 +24311,7 @@ def register(app, G):
                 if _canon(a) and _canon(a) == _canon(rec["agent"]):
                     agent = a
                     break
-        dkey = _fp.done_key(fb_url, acc, repost, _fp.il_day(now))
+        dkey = _fp.done_key(pk, repost, _fp.il_day(now))
 
         def _reserve(d):
             _fp.done_prune(d, now)
