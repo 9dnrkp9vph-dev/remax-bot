@@ -53,9 +53,11 @@ A._phones_for_name = lambda name: list(PHONES.get(" ".join(str(name or "").split
 
 iso = lambda t: dt.datetime.fromtimestamp(t, dt.timezone.utc).isoformat()
 FBROWS = []
+BROKEN = {}
 class FakeDB:
     def enabled(self): return True
     def social_recent(self, days):
+        if BROKEN.get("social"): raise RuntimeError("supabase timeout")
         return [{"property_key": "K1", "fb_status": "ok", "fb_permalink": "https://www.facebook.com/remaxfamily1/posts/pfbidK1", "created_at": iso(NOW - 40 * 86400)},
                 {"property_key": "L:K2", "fb_status": "ok", "fb_permalink": "https://www.facebook.com/remaxfamily1/posts/pfbidK2", "created_at": iso(NOW - 3600)},
                 {"property_key": "K3", "fb_status": "ok", "fb_permalink": "https://www.facebook.com/remaxfamily1/posts/pfbidK3", "created_at": iso(NOW - 3600)},
@@ -159,6 +161,28 @@ old_key = "x|old|0|2000-01-01"
 A._fb_done_store().mutate(lambda d: d.setdefault("sent", {}).__setitem__(old_key, NOW - 20 * 86400))
 c.post("/v2/api/fbbot/done", json={"fb_url": URL1, "account": "zz", "groups": 1}, headers=H)
 ck(old_key not in json.load(open(os.path.join(TMP, "fb_done.json"), encoding="utf-8"))["sent"], "pruned")
+
+# --- [M3] כשל קריאה בזמן הזיהוי → 503 temporary (לא unknown_post), בלי לתפוס את מפתח הכפילות ---
+K4 = "https://www.facebook.com/remaxfamily1/posts/pfbidK4"
+BROKEN["social"] = True
+k3 = len(pushes)
+r = c.post("/v2/api/fbbot/done", json={"fb_url": K4, "account": "eli", "groups": 2, "repost": True}, headers=H)
+ck(r.status_code == 503 and r.json == {"ok": False, "reason": "temporary"}, (r.status_code, r.json))
+r = c.post("/v2/api/fbbot/done", json={"fb_url": "https://www.facebook.com/remaxfamily1/posts/nope", "account": "eli", "groups": 2}, headers=H)
+ck(r.status_code == 503 and r.json["reason"] == "temporary", r.json)
+# הריל נמצא גם כשהפוסטים נפלו — זיהוי תקין, לא 503
+r = c.post("/v2/api/fbbot/done", json={"fb_url": "https://www.facebook.com/reel/111", "account": "eli", "groups": 2}, headers=H)
+ck(r.status_code == 200 and r.json.get("dup") is True, r.json)
+BROKEN.clear()
+_orig_rows = SP.soc_office_rows
+def _rows_boom(G): raise RuntimeError("sheet down")
+SP.soc_office_rows = _rows_boom
+r = c.post("/v2/api/fbbot/done", json={"fb_url": K4, "account": "eli", "groups": 2, "repost": True}, headers=H)
+ck(r.status_code == 503 and r.json["reason"] == "temporary", r.json)
+SP.soc_office_rows = _orig_rows
+ck(len(pushes) == k3, "no push on temporary")
+r = c.post("/v2/api/fbbot/done", json={"fb_url": K4, "account": "eli", "groups": 2, "repost": True}, headers=H).json
+ck(r.get("pushed") is True, r)   # המפתח לא נתפס בכשל — הניסיון החוזר עובר
 
 # --- GET /v2/api/props/fbreach — קבוצות השבוע + מרקטפלייס, בהיקף של "שלי" ---
 FBROWS[:] = [{"ts": NOW - 3600, "platform": "group", "status": "live", "listing_url": URL1, "account": "eli"},

@@ -24135,8 +24135,8 @@ def register(app, G):
             t = t.replace(tzinfo=_dtm.timezone.utc)
         return t.timestamp()
 
-    def _fb_office_index(label):
-        """{מפתח נכס: שורת הגיליון} של נכסי המשרד (הראשונה לכל מפתח). כשל → {} (נרשם ללוג)."""
+    def _fb_office_index(label, errors=None):
+        """{מפתח נכס: שורת הגיליון} של נכסי המשרד (הראשונה לכל מפתח). כשל → {} (נרשם ללוג, ול-errors אם ניתן)."""
         out = {}
         try:
             import social_publish as _sp
@@ -24146,6 +24146,8 @@ def register(app, G):
                     out[k] = row
         except Exception as e:
             if log: log.warning(f"{label}: office rows: {type(e).__name__}")
+            if errors is not None:
+                errors.append("office_rows")
         return out
 
     def _fb_row_agents(row):
@@ -24158,8 +24160,9 @@ def register(app, G):
         a = " ".join(x for x in (str(row.get("כתובת") or "").strip(), str(row.get("מספר בית") or "").strip()) if x)
         return ", ".join(x for x in (a, str(row.get("עיר / ישוב") or "").strip()) if x)
 
-    def _fb_url_keys(days, label):
-        """{קישור מנוקה לפוסט/לריל בדף המשרד: מפתח הנכס} מ-days הימים האחרונים (רק מה שעלה בהצלחה)."""
+    def _fb_url_keys(days, label, errors=None):
+        """{קישור מנוקה לפוסט/לריל בדף המשרד: מפתח הנכס} מ-days הימים האחרונים (רק מה שעלה בהצלחה).
+        מקור שנפל — נרשם ב-errors (אם ניתן), כדי שהמתקשר יבדיל בין 'לא מוכר' לבין 'לא הצלחנו לבדוק'."""
         import fb_posts as _fp
         import social_publish as _sp
         sb = G.get("_sbdb")
@@ -24170,6 +24173,8 @@ def register(app, G):
                 rows = list(getattr(sb, fn)(days) or [])
             except Exception as e:
                 if log: log.warning(f"{label}: {fn}: {type(e).__name__}")
+                if errors is not None:
+                    errors.append(fn)
                 continue
             for rec in rows:
                 if not isinstance(rec, dict) or rec.get(stf) != "ok":
@@ -24283,15 +24288,21 @@ def register(app, G):
             groups = 0
         mp_url = _fp.web_url(b.get("marketplace_url"))
         repost = b.get("repost") is True or str(b.get("repost") or "").lower() in ("1", "true")
-        pk = _fb_url_keys(_FB_RESOLVE_DAYS, "fbbot done").get(fb_url)
+        errs = []
+        pk = _fb_url_keys(_FB_RESOLVE_DAYS, "fbbot done", errs).get(fb_url)
         if not pk:
+            if errs:   # לא הצלחנו לבדוק — הבוט ינסה שוב (unknown_post = לא לנסות שוב)
+                return jsonify({"ok": False, "reason": "temporary"}), 503
             return jsonify({"ok": False, "pushed": False, "reason": "unknown_post"})
         now = time.time()
         if mp_url:   # קישור המרקטפלייס לכרטיס "הנכסים שלי" — נשמר גם כשאין פוש
             def _mp(d):
                 d.setdefault("mp", {})[pk] = {"url": mp_url, "ts": now}
             G["_fb_done_store"]().mutate(_mp)
-        row = _fb_office_index("fbbot done").get(pk)
+        errs = []
+        row = _fb_office_index("fbbot done", errs).get(pk)
+        if errs:   # גיליון הנכסים לא נקרא — לא מדווחים no_agent בטעות; הבוט ינסה שוב
+            return jsonify({"ok": False, "reason": "temporary"}), 503
         txt = _fp.done_text(_fb_row_address(row), groups, bool(mp_url), repost)
         if not txt:
             return jsonify({"ok": True, "pushed": False, "reason": "nothing_posted"})

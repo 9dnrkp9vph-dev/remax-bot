@@ -33,6 +33,7 @@ ck("`agent_phone` ריק" in doc, "empty agent_phone documented")
 ck("5–15" not in doc, "no 5–15 minutes polling")
 # [07/12] post_url ב-fb-ingest + נתיב done + שעות שקט
 ck('"property_key"' in doc and "פעם אחת לכל `property_key`" in doc, "property_key documented")
+ck('"temporary"' in doc and "503" in doc, "temporary documented")
 ck("### POST /v2/api/fbbot/done" in doc and '"post_url"' in doc and '"marketplace_url"' in doc and '"repost"' in doc, "done + post_url documented")
 for t in ("unknown_post", "no_agent", "no_device", "quiet_hours", '"dup": true', "nothing_posted", "22:00–08:00", "פעם אחת לכל נכס"):
     ck(t in doc, ("doc missing", t))

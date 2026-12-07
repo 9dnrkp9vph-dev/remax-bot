@@ -141,7 +141,7 @@
 ```json
 {"ok": true, "pushed": true, "agent": "ישראל ישראלי"}
 ```
-כשלא נשלח פוש: `"pushed": false` ו-`reason`: `nothing_posted` (0 קבוצות ובלי מרקטפלייס), `no_agent` (לנכס אין סוכן), `no_device` (לסוכן אין טלפון רשום), `quiet_hours`, `push_failed`, `dup`. פוסט שאפי לא מכירה: `200 {"ok": false, "pushed": false, "reason": "unknown_post"}` — לא לנסות שוב. בלי `fb_url`: `400 bad_request`.
+כשלא נשלח פוש: `"pushed": false` ו-`reason`: `nothing_posted` (0 קבוצות ובלי מרקטפלייס), `no_agent` (לנכס אין סוכן), `no_device` (לסוכן אין טלפון רשום), `quiet_hours`, `push_failed`, `dup`. פוסט שאפי לא מכירה: `200 {"ok": false, "pushed": false, "reason": "unknown_post"}` — לא לנסות שוב. תקלה זמנית אצל אפי (מסד הנתונים / גיליון הנכסים לא נקראו): `503 {"ok": false, "reason": "temporary"}` — לנסות שוב מאוחר יותר (בסבב הבא); שום דבר לא נשמר ולא נחסם. בלי `fb_url`: `400 bad_request`.
 `account` יכול להיות כל מפתח, גם החדשים (`yarin`, `chai`, `binyamin`, `revital`) וגם מפתח סוכן `a<9 ספרות>`. הוא נשמר באותיות קטנות. במסך השיווק יש תוויות בעברית למפתחות הקבועים.
 
 ### נתיב שהוסר: credentials
