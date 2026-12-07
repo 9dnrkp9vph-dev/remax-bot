@@ -13,7 +13,7 @@ import threading
 import time
 
 FORM_KINDS = {"value": "הערכת שווי", "contact": "צור קשר", "career": "קריירה"}
-FIELD_LABELS = {"name": "שם", "phone": "טלפון", "address": "כתובת הנכס", "city": "עיר", "when": "מתי מתכננים למכור",
+FIELD_LABELS = {"office": "משרד", "name": "שם", "phone": "טלפון", "address": "כתובת הנכס", "city": "עיר", "when": "מתי מתכננים למכור",
                 "experience": "ניסיון בנדל\"ן", "message": "הודעה", "page": "עמוד", "src": "מקור"}
 MAX_FEATURED = 6
 
@@ -54,7 +54,8 @@ def form_email(kind, fields, office_name):
     """פנייה מהאתר → (נושא, HTML מוגן, טקסט)."""
     title = FORM_KINDS[kind]
     name = re.sub(r"\s+", " ", str(fields.get("name", "") or "")).strip()[:80]
-    subject = "פנייה מהאתר — " + title + (" — " + name if name else "")
+    branch = re.sub(r"\s+", " ", str(fields.get("office", "") or "")).strip()[:40]   # בחירת משרד באתר (07/12)
+    subject = "פנייה מהאתר — " + title + (" — " + name if name else "") + (" — " + branch if branch else "")
     rows = [(FIELD_LABELS[k], str(v or "")[:1500]) for k, v in fields.items()
             if k in FIELD_LABELS and str(v or "").strip()]
     text = "\n".join("%s: %s" % (l, v) for l, v in rows)
@@ -836,7 +837,7 @@ def register_site(app, G, store=None):
                 where = " ".join(x for x in (fields.get("address", ""), fields.get("city", "")) if x).strip()
                 body = " · ".join(x for x in (fields.get("name", ""), fields.get("phone", ""), where,
                                                ("מקור: " + fields["src"]) if fields.get("src") else "") if x)
-                G["send_push"](FORM_KINDS[kind] + " מהאתר", body[:180])
+                G["send_push"](FORM_KINDS[kind] + " מהאתר" + ((" · " + fields["office"]) if fields.get("office") else ""), body[:180])
                 pushed = True
             except Exception as e:
                 if log: log.warning(f"site form push: {e}")

@@ -75,3 +75,10 @@ def test_form_answers_fast_when_mail_slow(make_app, monkeypatch):
     r = app.test_client().post("/site/api/form", json={"key": "secret", "kind": "value", "fields": {"name": "א", "phone": "0521234567"}})
     assert r.get_json() == {"ok": True} and _t.time() - t0 < 1.0
     gate.set()
+
+
+def test_form_email_shows_office():   # בחירת משרד בטפסי האתר (אייל 07/12)
+    s, h, t = form_email("contact", {"office": "פמילי מוצקין", "name": "דנה", "phone": "0521234567"}, "X")
+    assert s == "פנייה מהאתר — צור קשר — דנה — פמילי מוצקין"
+    assert t.startswith("משרד: פמילי מוצקין") and "פמילי מוצקין" in h
+    assert form_email("contact", {"name": "דנה"}, "X")[0] == "פנייה מהאתר — צור קשר — דנה"
