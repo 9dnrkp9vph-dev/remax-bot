@@ -13,7 +13,7 @@ import threading
 import time
 
 FORM_KINDS = {"value": "הערכת שווי", "contact": "צור קשר", "career": "קריירה"}
-FIELD_LABELS = {"name": "שם", "phone": "טלפון", "address": "כתובת הנכס", "city": "עיר", "when": "מתי מתכננים למכור",
+FIELD_LABELS = {"office": "משרד", "name": "שם", "phone": "טלפון", "address": "כתובת הנכס", "city": "עיר", "when": "מתי מתכננים למכור",
                 "experience": "ניסיון בנדל\"ן", "message": "הודעה", "page": "עמוד", "src": "מקור"}
 MAX_FEATURED = 6
 
@@ -54,7 +54,8 @@ def form_email(kind, fields, office_name):
     """פנייה מהאתר → (נושא, HTML מוגן, טקסט)."""
     title = FORM_KINDS[kind]
     name = re.sub(r"\s+", " ", str(fields.get("name", "") or "")).strip()[:80]
-    subject = "פנייה מהאתר — " + title + (" — " + name if name else "")
+    branch = re.sub(r"\s+", " ", str(fields.get("office", "") or "")).strip()[:40]   # בחירת משרד באתר (07/12)
+    subject = "פנייה מהאתר — " + title + (" — " + name if name else "") + (" — " + branch if branch else "")
     rows = [(FIELD_LABELS[k], str(v or "")[:1500]) for k, v in fields.items()
             if k in FIELD_LABELS and str(v or "").strip()]
     text = "\n".join("%s: %s" % (l, v) for l, v in rows)
@@ -65,6 +66,27 @@ def form_email(kind, fields, office_name):
             '</table><p style="color:#6B7280;font-size:12px">נשלח מהאתר של ' + _html.escape(office_name or "") +
             '</p></div>')
     return subject, html, text
+
+
+_LEAD_WA = (("מוצקין", "SITE_LEAD_WA_MOTZKIN", "0549505555"), ("ביאליק", "SITE_LEAD_WA_BIALIK", "0505709865"))
+
+
+def form_wa_target(fields):
+    """[07/12 אייל] ליד מטופס באתר → וואטסאפ למשרד שנבחר: מוצקין 0549505555, ביאליק 0505709865.
+    env SITE_LEAD_WA_MOTZKIN / SITE_LEAD_WA_BIALIK מחליף מספר; '0' מכבה. בלי משרד → ''."""
+    office = str((fields or {}).get("office") or "")
+    for word, env, default in _LEAD_WA:
+        if word in office:
+            v = str(os.environ.get(env, default) or "").strip()
+            return "" if v == "0" else v
+    return ""
+
+
+def site_form_append(cfg, kind, fields, now, cap=1000):
+    """[07/12] כל פנייה מטופס באתר נשמרת (v2_site_forms) — מודול 'לידים מהאתר' ב-CRM. עד המייל היא הלכה רק למייל."""
+    lst = [x for x in (cfg.get("v2_site_forms") or []) if isinstance(x, dict)]
+    lst.append({"ts": float(now), "kind": str(kind), "fields": dict(fields)})
+    cfg["v2_site_forms"] = lst[-cap:]
 
 
 def prop_flags(rows):
@@ -830,16 +852,30 @@ def register_site(app, G, store=None):
             except Exception:
                 office = ""
             subject, html, text = form_email(kind, fields, office or "המשרד")
+            try:   # [07/12] לרשימת הלידים ב-CRM — כשל כאן לא עוצר את המייל והפוש
+                _now = time.time()
+                G["_config_mutate"](lambda c: site_form_append(c, kind, fields, _now))
+            except Exception as e:
+                if log: log.warning(f"site form store: {e}")
             # פוש מיידי לבעל המשרד (פרסום ממומן 20/10 — ליד שלא חוזרים אליו תוך שעה מת)
             pushed = False
             try:
                 where = " ".join(x for x in (fields.get("address", ""), fields.get("city", "")) if x).strip()
                 body = " · ".join(x for x in (fields.get("name", ""), fields.get("phone", ""), where,
                                                ("מקור: " + fields["src"]) if fields.get("src") else "") if x)
-                G["send_push"](FORM_KINDS[kind] + " מהאתר", body[:180])
+                G["send_push"](FORM_KINDS[kind] + " מהאתר" + ((" · " + fields["office"]) if fields.get("office") else ""), body[:180])
                 pushed = True
             except Exception as e:
                 if log: log.warning(f"site form push: {e}")
+
+            to = form_wa_target(fields)
+            if to:   # [07/12] וואטסאפ רשמי למשרד שנבחר — ברקע, כשל לא משפיע על הטופס
+                def _wa():
+                    try:
+                        G["send_text"](to, subject + "\n" + text)
+                    except Exception as e:
+                        if log: log.warning(f"site form wa: {e}")
+                threading.Thread(target=_wa, name="site-form-wa", daemon=True).start()
 
             def _mail():
                 try:

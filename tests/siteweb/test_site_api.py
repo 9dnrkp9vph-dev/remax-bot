@@ -75,3 +75,58 @@ def test_form_answers_fast_when_mail_slow(make_app, monkeypatch):
     r = app.test_client().post("/site/api/form", json={"key": "secret", "kind": "value", "fields": {"name": "א", "phone": "0521234567"}})
     assert r.get_json() == {"ok": True} and _t.time() - t0 < 1.0
     gate.set()
+
+
+def test_form_email_shows_office():   # בחירת משרד בטפסי האתר (אייל 07/12)
+    s, h, t = form_email("contact", {"office": "פמילי מוצקין", "name": "דנה", "phone": "0521234567"}, "X")
+    assert s == "פנייה מהאתר — צור קשר — דנה — פמילי מוצקין"
+    assert t.startswith("משרד: פמילי מוצקין") and "פמילי מוצקין" in h
+    assert form_email("contact", {"name": "דנה"}, "X")[0] == "פנייה מהאתר — צור קשר — דנה"
+
+
+def test_form_kept_for_crm():   # 07/12 — 'לידים מהאתר' ב-CRM: כל השדות נשמרים, החדש בסוף, עד התקרה
+    from site_api import site_form_append
+    cfg = {}
+    site_form_append(cfg, "contact", {"office": "פמילי ביאליק", "name": "דנה", "phone": "0521234567"}, 100.0, cap=2)
+    site_form_append(cfg, "value", {"name": "יוסי"}, 200.0, cap=2)
+    site_form_append(cfg, "career", {"name": "רון"}, 300.0, cap=2)
+    f = cfg["v2_site_forms"]
+    assert [x["fields"]["name"] for x in f] == ["יוסי", "רון"] and f[-1] == {"ts": 300.0, "kind": "career", "fields": {"name": "רון"}}
+
+
+def test_form_route_stores_lead(make_app, monkeypatch):
+    saved = {}
+    def mutate(fn):
+        fn(saved)
+    app = make_app(_config_mutate=mutate, send_push=lambda *a, **k: None,
+                   _report_send_email=lambda *a: True, _load_config=lambda: {})
+    monkeypatch.setenv("SITE_KEY", "k")
+    r = app.test_client().post("/site/api/form", json={"key": "k", "kind": "contact",
+                                                        "fields": {"office": "פמילי מוצקין", "name": "דנה", "phone": "0521234567"}})
+    assert r.get_json()["ok"] and saved["v2_site_forms"][0]["fields"]["office"] == "פמילי מוצקין"
+
+
+def test_form_wa_target_by_office(monkeypatch):   # 07/12 אייל: מוצקין → 0549505555, ביאליק → 0505709865
+    from site_api import form_wa_target
+    monkeypatch.delenv("SITE_LEAD_WA_MOTZKIN", raising=False); monkeypatch.delenv("SITE_LEAD_WA_BIALIK", raising=False)
+    assert form_wa_target({"office": "פמילי מוצקין"}) == "0549505555"
+    assert form_wa_target({"office": "פמילי ביאליק"}) == "0505709865"
+    assert form_wa_target({"office": ""}) == "" and form_wa_target({}) == ""
+    monkeypatch.setenv("SITE_LEAD_WA_MOTZKIN", "0521112222")
+    assert form_wa_target({"office": "פמילי מוצקין"}) == "0521112222"
+    monkeypatch.setenv("SITE_LEAD_WA_MOTZKIN", "0")
+    assert form_wa_target({"office": "פמילי מוצקין"}) == ""
+
+
+def test_form_route_sends_wa_to_branch(make_app, monkeypatch):
+    sent = []
+    app = make_app(_config_mutate=lambda fn: fn({}), send_push=lambda *a, **k: None, send_text=lambda to, t: sent.append((to, t)) or True,
+                   _report_send_email=lambda *a: True, _load_config=lambda: {})
+    monkeypatch.setenv("SITE_KEY", "k"); monkeypatch.delenv("SITE_LEAD_WA_MOTZKIN", raising=False)
+    import site_api
+    monkeypatch.setattr(site_api.threading, "Thread", lambda target, **k: type("T", (), {"start": lambda s: target()})())
+    r = app.test_client().post("/site/api/form", json={"key": "k", "kind": "contact",
+                                                        "fields": {"office": "פמילי מוצקין", "name": "דנה", "phone": "0521234567", "message": "שלום"}})
+    assert r.get_json()["ok"]
+    assert len(sent) == 1 and sent[0][0] == "0549505555"
+    assert "פמילי מוצקין" in sent[0][1] and "0521234567" in sent[0][1] and "שלום" in sent[0][1] and "צור קשר" in sent[0][1]

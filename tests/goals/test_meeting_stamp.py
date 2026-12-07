@@ -21,10 +21,10 @@ tree = ast.parse(src)
 fns = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
 def body(name): return ast.get_source_segment(src, fns[name])
 assert "meeting_stamp(" in body("api_newborn_status"), "status handler"
-assert "meeting_stamp(" in body("api_newborn_status_edit"), "edit handler"
+assert "meeting_edit_stamp(" in body("api_newborn_status_edit"), "edit handler"
 done = body("api_newborn_status_done")
 assert "meeting_at" not in done and 'm[skey] = ' not in done and "mm[skey] = " not in done, "done must not replace record"
 ed = body("api_newborn_status_edit")
-assert ed.index("meeting_stamp(") < ed.index('rec["status"] = new_status'), "החותמת מחושבת לפי המצב הקודם"
+assert ed.index("meeting_edit_stamp(") < ed.index('rec["status"] = new_status'), "החותמת מחושבת לפי המצב הקודם"
 assert "_fresh" in body("api_newborn_status"), "פגישה חדשה — מי שתיאם עכשיו"
 print("OK")

@@ -1085,6 +1085,20 @@ def meeting_stamp(prev, new_status, now):
     return now
 
 
+def meeting_edit_stamp(prev, new_status, new_date, now):
+    """[07/12 'המתאמות טוענות מספרים אחרים'] עריכה בכרטיס: (חותמת, האם זו פגישה חדשה).
+    פולו-אפ שהפך לפגישה, או מועד חדש לפגישה שעברה/בוצעה — פגישה שנקבעה עכשיו (ו'תיאם' = מי שערך).
+    הזזת פגישה פעילה עתידית, הערה בלבד, או פגישה→פולו-אפ — החותמת הקיימת, לא חדשה."""
+    prev = prev or {}
+    ex = prev.get("meeting_at")
+    final = new_status or prev.get("status")
+    changed = (new_status and new_status != prev.get("status")) or (new_date and new_date != prev.get("date"))
+    if final != "meeting" or not changed:
+        return (ex or None), False
+    ms = meeting_stamp(prev, "meeting", now)
+    return ms, ms != ex
+
+
 # ── שליפת המקורות (משותף לראוטי היעדים וללוח הבקרה) ─────────────────────────────────
 def g_canon(G, n):
     return G["_canon_key"](str(n or "").strip())
