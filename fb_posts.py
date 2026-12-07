@@ -273,3 +273,84 @@ def listing_credits(rows, agent_of_url=None, addr_idx=None):
             ag = agent_from_note(L["note"], addr_idx)
         out.extend({"key": lk, "agent": ag, "ts": t} for t in L["ts"])
     return out
+
+
+# ── [07/12 אייל] הבוט סיים נכס (POST /v2/api/fbbot/done) → פוש לסוכן של הנכס, ושורה בכרטיס "הנכסים שלי" ──
+DONE_TITLE = "הנכס פורסם בפייסבוק"
+DONE_KEEP_DAYS = 14      # מפתחות "כבר נשלח פוש" — מספיק להגנה על אותו יום
+MP_KEEP_DAYS = 30        # קישורי מרקטפלייס שהבוט דיווח
+
+
+def _groups_txt(g):
+    return "בקבוצה אחת" if g == 1 else "ב-%d קבוצות" % g
+
+
+def done_text(address, groups, marketplace, repost):
+    """→ (כותרת, גוף) לפוש, או None כשלא פורסם כלום (0 קבוצות ובלי מרקטפלייס)."""
+    try:
+        g = max(0, int(groups or 0))
+    except (TypeError, ValueError):
+        g = 0
+    if g <= 0 and not marketplace:
+        return None
+    addr = _s(address) or "הנכס"
+    again = "שוב " if repost else ""
+    if g <= 0:
+        what = "במרקטפלייס"
+    elif repost:
+        what = _groups_txt(g)
+    else:
+        what = _groups_txt(g) + (" ובמרקטפלייס" if marketplace else "")
+    return DONE_TITLE, "%s: פורסם %s%s" % (addr, again, what)
+
+
+def done_key(fb_url, account, repost, day):
+    """מפתח האידמפוטנטיות: אותו פוסט + חשבון + סבב (ראשון/שבועי) באותו יום בישראל = פוש אחד."""
+    return "|".join([clean_url(fb_url), _s(account).lower(), "1" if repost else "0", str(day)])
+
+
+def il_day(ts=None):
+    return _dt.datetime.fromtimestamp(ts if ts is not None else _dt.datetime.now().timestamp(), _IL).date().isoformat()
+
+
+def done_prune(d, now):
+    """ניקוי מצב ישן — נקרא בתוך mutate."""
+    sent = d.get("sent")
+    if isinstance(sent, dict):
+        for k in [k for k, t in sent.items() if not isinstance(t, (int, float)) or now - t > DONE_KEEP_DAYS * 86400]:
+            sent.pop(k, None)
+    mp = d.get("mp")
+    if isinstance(mp, dict):
+        for k in [k for k, v in mp.items()
+                  if not isinstance(v, dict) or not isinstance(v.get("ts"), (int, float)) or now - v["ts"] > MP_KEEP_DAYS * 86400]:
+            mp.pop(k, None)
+
+
+def reach(rows, key_of_url, start, end):
+    """→ {מפתח נכס: {'groups': פוסטים בקבוצות בין start ל-end, 'mp': קישור המרקטפלייס האחרון, 'mp_ts'}}.
+    נספרים רק live/pending; הנכס לפי הפוסט המקורי בדף (listing_url → key_of_url). מרקטפלייס — מכל השורות שניתנו."""
+    out = {}
+    for r in rows or []:
+        if not isinstance(r, dict) or r.get("status") not in COUNTED:
+            continue
+        ts = r.get("ts")
+        try:
+            ts = float(ts)
+        except (TypeError, ValueError):
+            ts = _ts(ts)
+        if ts is None:
+            continue
+        url = clean_url(r.get("listing_url"))
+        k = key_of_url(url) if url else None
+        if not k:
+            continue
+        if r.get("platform") == "marketplace":
+            u = web_url(r.get("post_url"))
+            if u:
+                o = out.setdefault(k, {"groups": 0, "mp": "", "mp_ts": 0})
+                if ts >= o["mp_ts"]:
+                    o["mp"], o["mp_ts"] = u, ts
+        elif start <= ts <= end:
+            o = out.setdefault(k, {"groups": 0, "mp": "", "mp_ts": 0})
+            o["groups"] += 1
+    return out
