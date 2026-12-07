@@ -11463,11 +11463,16 @@ def api_newborn_status_edit():
         rec = dict(rec)
         rec["agent"] = new_agent
     cal_changed = new_skey != skey
+    # [07/12] פולו-אפ→פגישה או מועד חדש לפגישה שעברה = פגישה חדשה; 'תיאם' = מי שערך עכשיו
+    _ms, _fresh = _goals.meeting_edit_stamp(dict(rec), new_status if new_status in ("meeting", "followup") else "",
+                                            new_date, time.time())
+    if _ms is not None: rec["meeting_at"] = _ms
+    if _fresh:
+        rec["by"] = s.get("name", "")
+        rec["by_phone"] = _last9(s.get("phone", ""))
     if new_status in ("meeting", "followup") and new_status != rec.get("status"):
-        _ms = _goals.meeting_stamp(dict(rec), new_status, time.time())   # יעדים: followup→meeting מקבל חותמת (לפי המצב הקודם)
         rec["status"] = new_status
         cal_changed = True
-        if _ms is not None: rec["meeting_at"] = _ms
     if note_in is not None and str(note_in)[:1000] != (rec.get("note") or ""):
         rec["note"] = str(note_in)[:1000]
         cal_changed = True   # ההערה מופיעה בתיאור אירוע היומן — רענון שישקף אותה

@@ -32,7 +32,7 @@ ns = dict(
     web_contacts_phone_name=lambda: {}, _load_config=lambda: CFG,
     _canon_key=lambda n: "".join(str(n or "").split()), _last9=lambda p: str(p)[-9:],
     _nb_cal_create=cal_create, _gauth_email_for_phone=lambda p: "coord@x",
-    _goals=types.SimpleNamespace(meeting_stamp=lambda prev, st, t: None),
+    _goals=types.SimpleNamespace(meeting_stamp=lambda prev, st, t: None, meeting_edit_stamp=lambda prev, st, d, t: (None, False)),
     _config_mutate=mutate, _nb_result_bump=lambda: None,
     _log_activity=lambda *a: LOG.append(a), gcal_delete_event=lambda e, i: DELETED.append(i),
 )
