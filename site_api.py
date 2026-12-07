@@ -68,11 +68,11 @@ def form_email(kind, fields, office_name):
     return subject, html, text
 
 
-_LEAD_WA = (("מוצקין", "SITE_LEAD_WA_MOTZKIN", "0529505555"), ("ביאליק", "SITE_LEAD_WA_BIALIK", "0505709865"))
+_LEAD_WA = (("מוצקין", "SITE_LEAD_WA_MOTZKIN", "0549505555"), ("ביאליק", "SITE_LEAD_WA_BIALIK", "0505709865"))
 
 
 def form_wa_target(fields):
-    """[07/12 אייל] ליד מטופס באתר → וואטסאפ למשרד שנבחר: מוצקין 0529505555, ביאליק 0505709865.
+    """[07/12 אייל] ליד מטופס באתר → וואטסאפ למשרד שנבחר: מוצקין 0549505555, ביאליק 0505709865.
     env SITE_LEAD_WA_MOTZKIN / SITE_LEAD_WA_BIALIK מחליף מספר; '0' מכבה. בלי משרד → ''."""
     office = str((fields or {}).get("office") or "")
     for word, env, default in _LEAD_WA:
