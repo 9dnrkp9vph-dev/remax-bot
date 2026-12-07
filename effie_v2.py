@@ -2788,9 +2788,20 @@ function loadData(){
     }
   });
 }
+var DC_HID = 0;
 document.addEventListener('visibilitychange', function(){
   // חזרה מהרקע (iOS לא טוען את הדף מחדש) — נתונים ישנים/כושלים מתרעננים בשקט
   if (document.visibilityState === 'visible' && Date.now() - LD_TS > 90000) loadData();
+  // [DC 08/12] פתיחת האפליקציה מהרקע אחרי 30 דק' ומעלה (או ביום חדש) = פתיחה — האתגר היומי עולה שוב
+  if (document.visibilityState === 'hidden'){ DC_HID = Date.now(); return; }
+  if (DC_HID && !STORY.open && typeof TOK !== 'undefined' && TOK){
+    var dayNew = false; try{ dayNew = localStorage.getItem(seenKey()) !== todayStr(); }catch(e){}
+    if (dayNew || Date.now() - DC_HID > 30 * 60000){
+      try{ localStorage.setItem(seenKey(), todayStr()); }catch(e){}
+      DC_A = null; DC_MAN = null; openStory();
+    }
+  }
+  DC_HID = 0;
 });
 
 /* [HOME-TILES 08/11] העיגולים — אותו סגנון של היעדים בסטורי (gRing). גיוס/קונים = השבוע מול היעד השבועי
@@ -3163,7 +3174,11 @@ el('story').addEventListener('touchmove', function(e){
     }
     var seenSess = null;
     try{ seenSess = sessionStorage.getItem('v2BriefSess'); }catch(e){}
-    if (!seenSess){   // כל כניסה לאפליקציה (סשן חדש) — לא בכל רענון או חזרה לבית
+    // [DC 08/12 אייל: 'פתיחת האפליקציה לא פותחת את האתגר היומי'] באייפון ה-sessionStorage שורד סגירה
+    // ופתיחה של האפליקציה, ולכן 'סשן חדש' לבד לא מספיק: נפתח גם ביום חדש (פעם ראשונה היום).
+    var seenDay = null;
+    try{ seenDay = localStorage.getItem(seenKey()); }catch(e){}
+    if (!seenSess || seenDay !== todayStr()){   // כל כניסה לאפליקציה (סשן חדש או יום חדש) — לא בכל רענון או חזרה לבית
       try{ sessionStorage.setItem('v2BriefSess', '1'); localStorage.setItem(seenKey(), todayStr()); }catch(e){}
       openStory();   // הסטורי הוא מסך הפתיחה
     }
