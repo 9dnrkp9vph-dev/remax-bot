@@ -1718,30 +1718,50 @@ def fb_posts_upsert(rows):
                     "account": r.get("account") or "", "platform": r.get("platform") or "",
                     "listing_url": r.get("listing_url") or "", "target": r.get("target") or "",
                     "status": r.get("status") or "", "note": r.get("note") or "", "received_at": now})
-    # עמודות שנוספו אחרי הטבלה: agent (20261130_fb_posts_agent.sql), post_url (20261207_fb_posts_post_url.sql).
-    # לפני שה-SQL הורץ — נשמר בלי העמודה החדשה (קודם בלי post_url, אחר כך גם בלי agent). לא מפיל קליטה.
-    # [07/12] post_url נשלח רק בשורות שיש להן קישור: שורה בלי קישור (למשל עדכון סטטוס) לא דורסת קישור
-    # שכבר נשמר. PostgREST דורש אותן עמודות בכל קריאה — לכן שתי אצוות: עם קישור ובלי.
+    # עמודות שנוספו אחרי הטבלה: agent (20261130_fb_posts_agent.sql), post_url (20261207_fb_posts_post_url.sql),
+    # group_name (20261207_fb_posts_group_name.sql). לפני שה-SQL הורץ — נשמר בלי העמודה החדשה (קודם בלי
+    # group_name, אחר כך בלי post_url, ואז גם בלי agent). לא מפיל קליטה.
+    # [07/12] post_url / group_name נשלחים רק בשורות שיש להן ערך: שורה בלי (למשל עדכון סטטוס) לא דורסת ערך
+    # שכבר נשמר. PostgREST דורש אותן עמודות בכל קריאה — לכן אצווה לכל צירוף (עם/בלי קישור × עם/בלי שם).
     pairs = list(zip(out, rows or []))
-    with_url = [(o, r) for o, r in pairs if (r.get("post_url") or "")]
-    rest = [(o, r) for o, r in pairs if not (r.get("post_url") or "")]
     n = 0
-    for part, can_url in ((with_url, True), (rest, False)):
-        if part:
-            n += _fb_posts_upsert_part(part, can_url)
+    for has_url in (True, False):
+        for has_name in (True, False):
+            part = [(o, r) for o, r in pairs
+                    if bool(r.get("post_url") or "") == has_url and bool(r.get("group_name") or "") == has_name]
+            if part:
+                n += _fb_posts_upsert_part(part, has_url, has_name)
     return n
 
 
-def _fb_posts_upsert_part(pairs, has_url):
-    out = [o for o, _r in pairs]
-    extras = [c for c in ("agent",) if any((r.get(c) or "") for _o, r in pairs)] + (["post_url"] if has_url else [])
-    for i in range(len(extras), 0, -1):
-        cols = extras[:i]
+_FB_OPT_COLS = ("agent", "post_url", "group_name")
+
+
+def _fb_missing_cols(exc, cols):
+    """[07/12] העמודות האופציונליות שהשגיאה אומרת שלא קיימות (PGRST204 / 42703 / "does not exist").
+    שגיאה אחרת (timeout, 5xx, שורה פגומה) → רשימה ריקה — לא מורידים עמודות בשקט."""
+    txt = str(exc)
+    try:
+        txt += " " + str(getattr(getattr(exc, "response", None), "text", "") or "")
+    except Exception:
+        pass
+    if not re.search(r"PGRST204|42703|does not exist|could not find the", txt, re.I):
+        return []
+    return [c for c in cols if re.search(r"(?<![A-Za-z0-9_])" + c + r"(?![A-Za-z0-9_])", txt)]
+
+
+def _fb_posts_upsert_part(pairs, has_url, has_name=False):
+    cols = ([c for c in ("agent",) if any((r.get(c) or "") for _o, r in pairs)] + (["post_url"] if has_url else [])
+            + (["group_name"] if has_name else []))
+    # נופלים רק על "העמודה לא קיימת", ומורידים בדיוק את העמודה שנקראה בשם; כל שגיאה אחרת עולה כמו קודם.
+    while True:
         try:
             return _upsert_bulk("fb_posts", [dict(o, **{c: (r.get(c) or "") for c in cols}) for o, r in pairs])
-        except Exception:
-            pass
-    return _upsert_bulk("fb_posts", out)
+        except Exception as e:
+            drop = _fb_missing_cols(e, cols)
+            if not drop:
+                raise
+            cols = [c for c in cols if c not in drop]
 
 
 def fb_posts_recent(days):
