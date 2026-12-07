@@ -74,10 +74,12 @@ def norm_row(raw):
     # [07/12 אייל] הקישור לפוסט שנוצר בקבוצה / למודעת המרקטפלייס. לא נכנס למפתח — שורה שנשלחה
     # קודם בלי קישור ואחר כך איתו מתעדכנת במקום.
     post_url = web_url(raw.get("post_url"))
+    # [07/12 אייל] שם הקבוצה מהבוט (אופציונלי) — לרשימת הקבוצות בכרטיס הנכס. לא נכנס למפתח.
+    group_name = _s(raw.get("group_name"))[:120]
     ident = "|".join([str(int(ts)), acc, plat, target, url or note])
     return {"source_key": hashlib.sha1(ident.encode("utf-8")).hexdigest(), "ts": ts, "account": acc,
             "platform": plat, "listing_url": url, "target": target, "status": status, "note": note,
-            "agent": agent, "post_url": post_url}
+            "agent": agent, "post_url": post_url, "group_name": group_name}
 
 
 def parse_payload(body):
