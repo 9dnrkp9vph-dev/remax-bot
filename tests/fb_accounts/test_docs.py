@@ -39,6 +39,9 @@ for t in ("unknown_post", "no_agent", "no_device", "quiet_hours", '"dup": true',
     ck(t in doc, ("doc missing", t))
 cl0 = open(os.path.join(ROOT, "CLAUDE.md"), encoding="utf-8").read()
 ck(any(l.startswith("- 07/12:") and "fbbot/done" in l and "post_url" in l for l in cl0.splitlines()), "CLAUDE.md decision line")
+# [07/12] group_name ב-fb-ingest + רשימת הקבוצות בכרטיס
+ck('"group_name"' in doc and "- `group_name`" in doc, "group_name documented with example")
+ck(any(l.startswith("- 07/12:") and "group_name" in l and "groups_list" in l for l in cl0.splitlines()), "CLAUDE.md group_name line")
 sp = open(os.path.join(ROOT, "docs", "superpowers", "specs", "2026-12-06-fb-agent-accounts-design.md"), encoding="utf-8").read()
 ck("עדכון 06/12 אחרי תשובת הבוט" in sp, "spec update section")
 for t in ("X-Bot-Key", "X-Wake-Key", "FB_CRED_KEY", "FB_BOT_KEY", "FB_BOT_WAKE_URL", "FB_BOT_WAKE_KEY",

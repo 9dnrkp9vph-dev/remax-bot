@@ -8559,7 +8559,7 @@ function socWhen(iso){
   var d = new Date(iso || ''); if (isNaN(d)) return '';
   return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0');
 }
-function socRow(p){
+function socRow(p, fr){
   if (!socOn()) return '';
   var k = String((p && p.id) || ''); var it = k && SOC.items[k];
   if (!it) return '';
@@ -8572,6 +8572,7 @@ function socRow(p){
     h += '<div style="font-size:12px;color:#5B6472;font-weight:700;margin-top:8px">פורסם ' + esc(socWhen(L.created_at)) + ' · ' +
          link('פייסבוק', L.fb_status, L.fb_permalink) + ' · ' + link('אינסטגרם', L.ig_status, L.ig_permalink) + '</div>';
   }
+  h += fr || '';   // [07/12] קבוצות פייסבוק + מרקטפלייס — מתחת לשורת "פורסם"
   var can = it.can || {}, fb = can.fb || {}, ig = can.ig || {};
   var age = L ? (Date.now() - new Date(L.created_at).getTime()) / 86400000 : 99;
   var test = SOC.mode === 'publish' ? '' : ' (מצב בדיקה)';
@@ -8611,8 +8612,9 @@ function socPublish(k, ch){
     setTimeout(function(){ delete SOC.busy[k]; delete SOC.asked[k]; socLoad([{id: k}]); }, 8000);
   }).catch(function(){ delete SOC.busy[k]; render(); toast('שגיאה — לא נשלח'); });
 }
-/* [07/12 אייל] מה שהבוט הפיץ בפייסבוק: "פורסם ב-N קבוצות השבוע" + קישור למודעת המרקטפלייס */
-var FBR = {items: {}, asked: {}};
+/* [07/12 אייל] מה שהבוט הפיץ בפייסבוק — בתוך "שיווק" בכרטיס, מתחת לשורת "פורסם": "קבוצות פייסבוק: N השבוע ›"
+   (לחיצה פותחת את רשימת הקבוצות: שם · תאריך · חשבון · לפוסט/לקבוצה) + קישור למודעת המרקטפלייס */
+var FBR = {items: {}, asked: {}, open: {}};
 function fbrLoad(list){
   if (MODE !== 'mine' && MODE !== 'office') return;
   var keys = (list || []).slice(0, 40).map(function(p){ return String((p && p.id) || ''); })
@@ -8626,13 +8628,43 @@ function fbrLoad(list){
     if (got.length) render();
   }).catch(function(){});
 }
+function fbrDate(ts){
+  var d = new Date(Number(ts || 0) * 1000); if (!ts || isNaN(d)) return '';
+  return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0');
+}
+function fbrList(list){
+  return (list || []).map(function(g){
+    var t = String((g && g.target) || ''), u = String((g && g.url) || '');
+    var name = String((g && g.name) || '') || ('קבוצה' + (t ? ' ' + t.slice(-6) : ''));
+    var meta = [fbrDate(g && g.ts), String((g && g.account_label) || '')].filter(Boolean).join(' · ');
+    var lnk = /^https?:\/\//i.test(u) ? '<a href="' + esc(u) + '" target="_blank" rel="noopener" style="color:#2E6BD6;font-weight:800;' +
+      'display:inline-flex;align-items:center;min-height:44px;padding:0 4px;flex:none">' +
+      (g.kind === 'group' ? 'לקבוצה' : 'לפוסט') + '</a>' : '';
+    return '<div style="display:flex;align-items:center;gap:8px;min-height:44px;border-top:1px solid #E9E4D8;font-size:12px">' +
+      '<span style="flex:1;min-width:0;color:#1E3A5F;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(name) + '</span>' +
+      '<span style="color:#5B6472;font-weight:600;flex:none">' + esc(meta) + '</span>' + lnk + '</div>';
+  }).join('');
+}
 function fbrRow(p, o){
   if (o && o.shtaf) return '';
-  var it = FBR.items[String((p && p.id) || '')];
+  var k = String((p && p.id) || ''), it = FBR.items[k];
   if (!it || !(it.groups > 0 || it.mp)) return '';
-  var g = it.groups > 0 ? (it.groups === 1 ? 'פורסם בקבוצה אחת השבוע' : 'פורסם ב-' + it.groups + ' קבוצות השבוע') : '';
-  var m = it.mp ? '<a href="' + esc(it.mp) + '" target="_blank" rel="noopener" style="color:#157A43;font-weight:800">במרקטפלייס</a>' : '';
-  return '<div style="font-size:12px;color:#5B6472;font-weight:700;margin-top:2px">' + [esc(g), m].filter(Boolean).join(' · ') + '</div>';
+  var m = /^https?:\/\//i.test(String(it.mp || '')) ? '<a href="' + esc(it.mp) + '" target="_blank" rel="noopener" style="color:#157A43;font-weight:800;' +
+    'display:inline-flex;align-items:center;min-height:44px;flex:none">במרקטפלייס</a>' : '';
+  if (!(it.groups > 0)) return m ? '<div style="font-size:12px;margin-top:4px">' + m + '</div>' : '';
+  var op = !!FBR.open[k];
+  return '<div style="margin-top:4px"><div style="display:flex;align-items:center;gap:10px">' +
+    '<button type="button" data-k="' + esc(k) + '" onclick="fbrTog(this)" aria-expanded="' + op + '" style="flex:1;min-height:44px;' +
+    'text-align:right;background:none;border:none;padding:0;font-family:inherit;font-size:12px;font-weight:700;color:#5B6472;cursor:pointer">' +
+    'קבוצות פייסבוק: ' + esc(String(it.groups)) + ' השבוע <span style="display:inline-block;transition:transform .15s' + (op ? ';transform:rotate(90deg)' : '') + '">›</span></button>' +
+    m + '</div><div style="display:' + (op ? 'block' : 'none') + '">' + fbrList(it.groups_list) + '</div></div>';
+}
+function fbrTog(b){
+  var k = b.getAttribute('data-k'); FBR.open[k] = !FBR.open[k];
+  var l = b.parentNode && b.parentNode.nextElementSibling, c = b.querySelector('span');
+  if (l) l.style.display = FBR.open[k] ? 'block' : 'none';
+  if (c) c.style.transform = FBR.open[k] ? 'rotate(90deg)' : '';
+  b.setAttribute('aria-expanded', FBR.open[k] ? 'true' : 'false');
 }
 /* [SOCIAL-VIDEO 02/11] סרטון סטורי + ריל לנכס — למפתח בלבד (social_video.py) */
 var VID = {items: {}, busy: {}, asked: {}};
@@ -9163,7 +9195,8 @@ function mineCard(p, i, o){
     ? '<div class="reqRow" style="margin-top:0"><button class="dn" style="min-height:44px" onclick="doneListing(' + i + ')">הטיפול בוצע — הסר את הסימון</button></div>'
     : '<div class="reqRow" style="margin-top:0"><button class="rq" style="min-height:44px;font-size:14px" onclick="reqPrice(' + i + ')">' +
       '<svg width="13" height="13" viewBox="0 0 16 16"><path d="M10.5 2.5l3 3L6 13l-3.7.7L3 10z" fill="none" stroke="#1E3A5F" stroke-width="1.6" stroke-linejoin="round"/></svg>עדכן מחיר</button></div>';
-  var mk = o.hotRow + socRow(p) + vidRow(p) + soldRow(p);
+  var fr = fbrRow(p, o);   // [07/12] קבוצות פייסבוק — בתוך "שיווק" (socRow שם מתחת לשורת "פורסם"; בלעדיו — לבד)
+  var mk = o.hotRow + (socRow(p, fr) || fr) + vidRow(p) + soldRow(p);
   var hint = cardHint(p, o.hot);
   var mkBox = !mk ? '' : '<details class="pg"' + (CARD_OPEN[ck + ':m'] ? ' open' : '') + ' ontoggle="cardTog(\'' + esc(ck) + ':m\',this)">' +
     '<summary><span style="width:8px;height:8px;border-radius:50%;background:#C29435;flex:none"></span>שיווק' +
@@ -9183,7 +9216,6 @@ function mineCard(p, i, o){
     '<div class="dt"' + (o.shtaf ? ' style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden"' : '') + '>' + [o.shtaf ? o.who : '', esc(o.dt), o.shtaf ? '' : o.who].filter(Boolean).join(' · ') + '</div>' +
     '<div style="margin-top:3px">' + price + '</div>' +
     (propDate(p) ? '<div style="font-size:12px;color:#6B7280;font-weight:600">' + esc(propDate(p)) + '</div>' : '') +
-    fbrRow(p, o) +
     (p.score != null ? '<div style="font-size:12px;font-weight:700;color:' + (p.score >= 90 ? '#157A43' : '#7A5E1C') + '">' + p.score + '% התאמה</div>' : '') +
     '</div></div>' +
     '<div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center">' + o.chip + featChips(p).replace('margin-top:5px', 'margin-top:0') + '</div>' +
@@ -24675,7 +24707,7 @@ def register(app, G):
             return jsonify({"ok": True, "pushed": False, "reason": reason, "agent": agent})
         return jsonify({"ok": True, "pushed": True, "agent": agent})
 
-    # [07/12] "הנכסים שלי": כמה קבוצות השבוע + קישור המרקטפלייס, לכל נכס. מטמון 2 דקות לכל המשרד.
+    # [07/12] "הנכסים שלי": כמה קבוצות השבוע + קישור המרקטפלייס + רשימת הקבוצות, לכל נכס. מטמון 2 דקות לכל המשרד.
     _fb_reach_cache = {"t": 0, "v": None}
 
     def _fb_reach_all():
@@ -24690,6 +24722,7 @@ def register(app, G):
             rows = []
         urls = _fb_url_keys(_FB_RESOLVE_DAYS, "props fbreach") if rows else {}
         R = _fp.reach(rows, urls.get, now - 7 * 86400, now)
+        GL = _fp.group_list(rows, urls.get, now - 7 * 86400, now)   # [07/12] רשימת הקבוצות לכרטיס ("שיווק")
         try:
             mp = dict(G["_fb_done_store"]().all().get("mp") or {})
         except Exception:
@@ -24700,7 +24733,8 @@ def register(app, G):
             o = R.setdefault(k, {"groups": 0, "mp": "", "mp_ts": 0})
             if float(v.get("ts") or 0) >= o["mp_ts"]:
                 o["mp"], o["mp_ts"] = v["url"], float(v.get("ts") or 0)
-        out = {k: {"groups": v["groups"], "mp": v["mp"]} for k, v in R.items() if v["groups"] or v["mp"]}
+        out = {k: {"groups": v["groups"], "mp": v["mp"], "groups_list": GL.get(k) or []}
+               for k, v in R.items() if v["groups"] or v["mp"]}
         _fb_reach_cache.update(t=now, v=out)
         return out
 

@@ -189,7 +189,8 @@ ck(r.get("pushed") is True, r)   # המפתח לא נתפס בכשל — הני�
 # --- GET /v2/api/props/fbreach — קבוצות השבוע + מרקטפלייס, בהיקף של "שלי" ---
 FBROWS[:] = [{"ts": NOW - 3600, "platform": "group", "status": "live", "listing_url": URL1, "account": "eli", "target": "g1"},
              {"ts": NOW - 3000, "platform": "group", "status": "pending", "listing_url": "https://www.facebook.com/reel/111", "account": "eli", "target": "g2"},
-             {"ts": NOW - 2000, "platform": "group", "status": "live", "listing_url": "https://www.facebook.com/reel/111", "account": "nadav", "target": "g1"},
+             {"ts": NOW - 2000, "platform": "group", "status": "live", "listing_url": "https://www.facebook.com/reel/111", "account": "nadav", "target": "g1",
+              "group_name": "דירות בקריות", "post_url": "https://www.facebook.com/groups/g1/posts/5"},
              {"ts": NOW - 3600, "platform": "group", "status": "live", "listing_url": "https://www.facebook.com/remaxfamily1/posts/pfbidK2", "account": "eli", "target": "g7"}]
 A._web_auth = lambda: None
 ck(c.get("/v2/api/props/fbreach?keys=K1").status_code == 401, "auth")
@@ -197,23 +198,29 @@ A._web_auth = lambda: {"phone": "0542222222", "name": "דנה", "role": "agent"}
 SP.soc_user_owns = lambda G, s, row: bool(row) and "דנה" in (row.get("סוכן 1"), row.get("סוכן 2"))
 j = c.get("/v2/api/props/fbreach?keys=K1,K2,L:K3").json
 ck(j["ok"] and set(j["items"]) == {"K1"}, j)       # K2 לא שלה — לא מוחזר
-ck(j["items"]["K1"] == {"groups": 2, "mp": "https://www.facebook.com/marketplace/item/777"}, j["items"])
+K1 = j["items"]["K1"]
+ck(K1["groups"] == 2 and K1["mp"] == "https://www.facebook.com/marketplace/item/777", j["items"])   # שדות קיימים נשמרו
+# [07/12] רשימת הקבוצות: קבוצה שונה פעם אחת, החדשה קודם, קישור לפוסט / לדף הקבוצה
+ck([(g["target"], g["account_label"], g["name"], g["url"]) for g in K1["groups_list"]] ==
+   [("g1", "נדב", "דירות בקריות", "https://www.facebook.com/groups/g1/posts/5"),
+    ("g2", "אלי", "", "https://www.facebook.com/groups/g2")], K1["groups_list"])
+ck(K1["groups_list"][0]["ts"] == int(NOW - 2000), K1["groups_list"][0])
 A._web_auth = lambda: {"phone": "0500000000", "name": "אייל", "role": "admin", "drole": "developer"}
 j = c.get("/v2/api/props/fbreach?keys=K1,K2,K3").json
-ck(set(j["items"]) == {"K1", "K2"} and j["items"]["K2"] == {"groups": 1, "mp": ""}, j)   # K3 — אין כלום
+ck(set(j["items"]) == {"K1", "K2"} and j["items"]["K2"]["groups"] == 1 and j["items"]["K2"]["mp"] == "", j)   # K3 — אין כלום
+ck([g["target"] for g in j["items"]["K2"]["groups_list"]] == ["g7"], j["items"]["K2"])
 
-# --- הלקוח: שורת הכרטיס (escaped, ירוק למרקטפלייס, בלי אימוג'י) ---
+# --- הלקוח: השורה בתוך "שיווק" (escaped, ירוק למרקטפלייס, בלי אימוג'י) — הפירוט ב-test_ui_groups.py ---
 import effie_v2 as E
 html = E.V2_PROPS_HTML
-fn = re.search(r"function fbrRow\(p, o\)\{.*?\n\}\n", html, re.S).group(0)
-esc = re.search(r"function esc\(s\)\{.*?\n\}\n", html, re.S).group(0)
-prog = esc + fn + ("var FBR={items:{K1:{groups:2,mp:'https://www.facebook.com/marketplace/item/7\"x'},K2:{groups:1,mp:''},"
-                   "K3:{groups:0,mp:''}}};console.log(JSON.stringify([fbrRow({id:'K1'},{}),fbrRow({id:'K2'},{}),"
-                   "fbrRow({id:'K3'},{}),fbrRow({id:'K9'},{}),fbrRow({id:'K1'},{shtaf:true})]));")
+fns = "".join(re.search(r"function " + f + r"\(.*?\n\}\n", html, re.S).group(0) for f in ("esc", "fbrDate", "fbrList", "fbrRow"))
+prog = fns + ("var FBR={open:{},items:{K1:{groups:2,mp:'https://www.facebook.com/marketplace/item/7\"x',groups_list:[]},K2:{groups:1,mp:''},"
+              "K3:{groups:0,mp:''}}};console.log(JSON.stringify([fbrRow({id:'K1'},{}),fbrRow({id:'K2'},{}),"
+              "fbrRow({id:'K3'},{}),fbrRow({id:'K9'},{}),fbrRow({id:'K1'},{shtaf:true})]));")
 out = json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout)
-ck("פורסם ב-2 קבוצות השבוע" in out[0] and 'href="https://www.facebook.com/marketplace/item/7&quot;x"' in out[0], out[0])
+ck("קבוצות פייסבוק: 2 השבוע" in out[0] and 'href="https://www.facebook.com/marketplace/item/7&quot;x"' in out[0], out[0])
 ck('target="_blank" rel="noopener"' in out[0] and "#157A43" in out[0] and "במרקטפלייס" in out[0], out[0])
-ck("פורסם בקבוצה אחת השבוע" in out[1] and "מרקטפלייס" not in out[1], out[1])
+ck("קבוצות פייסבוק: 1 השבוע" in out[1] and "מרקטפלייס" not in out[1], out[1])
 ck(out[2] == "" and out[3] == "" and out[4] == "", out)
 ck("fbrLoad(src)" in html and "/v2/api/props/fbreach?keys=" in html and "fbrRow(p, o)" in html, "wired")
 scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
