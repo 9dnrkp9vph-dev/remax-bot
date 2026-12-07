@@ -34,7 +34,7 @@
       - checkpoint, אימות פנים או כל חסימה אחרת שהבוט לא פותר: `error` עם `message` בעברית קצרה (מוצג לסוכן).
 3. לכל חשבון עם `"action": "disconnect"`: מוחקים את פרופיל ה-Chrome של החשבון ומדווחים `removed`.
 4. לפני שכפול: `GET posts?since=...`. כל פוסט משוכפל לפי השדה `account` שלו בלבד (ראו "שיוך פוסט לחשבון"). פוסט עם `account: null` לא משכפלים.
-5. `fb-ingest`: מדווחים פרסומים כמו קודם, ועם `post_url` כשיש (הקישור לפוסט שנוצר בקבוצה / למודעת המרקטפלייס).
+5. `fb-ingest`: מדווחים פרסומים כמו קודם, ועם `post_url` כשיש (הקישור לפוסט שנוצר בקבוצה / למודעת המרקטפלייס) ו-`group_name` (שם הקבוצה).
 6. `POST done`: **פעם אחת לכל נכס**, בסוף הטיפול שלו בסבב — גם בסבב הראשון וגם בפרסום החוזר השבועי (`"repost": true`). אפי שולחת פוש לסוכן של הנכס.
 
 ## הנתיבים
@@ -111,12 +111,12 @@
 - סוכן כבוי (`active: false`) לא משתתף בכלל: לא החשבון שלו, לא הגיבוי שלו, והוא לא חוסם סוכן אחר באותו נכס.
 
 ### POST /v2/api/marketing/fb-ingest
-כותרת `X-Ingest-Key: <FB_INGEST_KEY>`, גוף `{"rows": [...]}` (או CSV), כל שורה עם `timestamp`, `account`, `platform` (`group` / `marketplace`), `target`, `listing_url`, `status`, `note`, `agent`, ו-`post_url` (לא חובה).
+כותרת `X-Ingest-Key: <FB_INGEST_KEY>`, גוף `{"rows": [...]}` (או CSV), כל שורה עם `timestamp`, `account`, `platform` (`group` / `marketplace`), `target`, `listing_url`, `status`, `note`, `agent`, `post_url` ו-`group_name` (שניהם לא חובה).
 ```json
 {"rows": [{"timestamp": "2026-12-06T10:05:00+02:00", "account": "chai", "platform": "group",
            "target": "https://www.facebook.com/groups/123", "listing_url": "https://www.facebook.com/example/posts/1",
            "status": "live", "agent": "חי",
-           "post_url": "https://www.facebook.com/groups/123/posts/456"},
+           "post_url": "https://www.facebook.com/groups/123/posts/456", "group_name": "דירות למכירה בקריות"},
           {"timestamp": "2026-12-06T10:09:00+02:00", "account": "chai", "platform": "marketplace",
            "target": "marketplace", "listing_url": "https://www.facebook.com/example/posts/1",
            "status": "live", "agent": "חי",
@@ -124,6 +124,7 @@
 ```
 - `listing_url`: הפוסט **המקורי** בדף המשרד (ה-`fb_url` מ-`posts`). כך אפי יודעת לאיזה נכס הפרסום שייך.
 - `post_url` (חדש 07/12, לא חובה): הקישור לפוסט **שנוצר** בקבוצה, או למודעת המרקטפלייס. רק `http(s)`. אפשר לשלוח שוב את אותה שורה עם הקישור כשהוא נודע — היא מתעדכנת במקום (הקישור לא חלק מהמפתח). קישור המרקטפלייס מוצג לסוכן בכרטיס הנכס ב"הנכסים שלי" ובמסך השיווק.
+- `group_name` (חדש 07/12, לא חובה): שם הקבוצה כפי שמופיע בפייסבוק. נחתך ל-120 תווים, לא חלק מהמפתח (אפשר לשלוח שוב את אותה שורה עם השם), ושורה בלי שם לא מוחקת שם שכבר נשמר. מוצג לסוכן ברשימת הקבוצות בכרטיס הנכס ("שיווק" ← "קבוצות פייסבוק: N השבוע"); בלי שם מוצג "קבוצה" + סוף המזהה. בשורות מרקטפלייס — לא נדרש.
 
 ### POST /v2/api/fbbot/done
 הבוט סיים לטפל בנכס בסבב הזה. קוראים **פעם אחת לכל נכס**, בסוף הטיפול שלו — גם בסבב הראשון וגם בפרסום החוזר השבועי. כותרת `X-Bot-Key` כמו בשאר הנתיבים.
