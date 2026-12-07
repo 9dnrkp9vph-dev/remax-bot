@@ -24367,7 +24367,7 @@ def register(app, G):
             return jsonify({"ok": True, "pushed": False, "reason": reason, "agent": agent})
         return jsonify({"ok": True, "pushed": True, "agent": agent})
 
-    # [07/12] "הנכסים שלי": כמה קבוצות השבוע + קישור המרקטפלייס, לכל נכס. מטמון 2 דקות לכל המשרד.
+    # [07/12] "הנכסים שלי": כמה קבוצות השבוע + קישור המרקטפלייס + רשימת הקבוצות, לכל נכס. מטמון 2 דקות לכל המשרד.
     _fb_reach_cache = {"t": 0, "v": None}
 
     def _fb_reach_all():
@@ -24382,6 +24382,7 @@ def register(app, G):
             rows = []
         urls = _fb_url_keys(_FB_RESOLVE_DAYS, "props fbreach") if rows else {}
         R = _fp.reach(rows, urls.get, now - 7 * 86400, now)
+        GL = _fp.group_list(rows, urls.get, now - 7 * 86400, now)   # [07/12] רשימת הקבוצות לכרטיס ("שיווק")
         try:
             mp = dict(G["_fb_done_store"]().all().get("mp") or {})
         except Exception:
@@ -24392,7 +24393,8 @@ def register(app, G):
             o = R.setdefault(k, {"groups": 0, "mp": "", "mp_ts": 0})
             if float(v.get("ts") or 0) >= o["mp_ts"]:
                 o["mp"], o["mp_ts"] = v["url"], float(v.get("ts") or 0)
-        out = {k: {"groups": v["groups"], "mp": v["mp"]} for k, v in R.items() if v["groups"] or v["mp"]}
+        out = {k: {"groups": v["groups"], "mp": v["mp"], "groups_list": GL.get(k) or []}
+               for k, v in R.items() if v["groups"] or v["mp"]}
         _fb_reach_cache.update(t=now, v=out)
         return out
 

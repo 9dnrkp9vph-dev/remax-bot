@@ -362,3 +362,50 @@ def reach(rows, key_of_url, start, end):
                 gs.add(g)
                 o["groups"] += 1
     return out
+
+
+GROUPS_LIST_CAP = 50
+
+
+def group_list(rows, key_of_url, start, end, cap=GROUPS_LIST_CAP):
+    """[07/12 אייל] → {מפתח נכס: [{name, target, ts, account, account_label, url}]} — הקבוצות של השבוע, החדשה קודם.
+    אותן שורות כמו reach (live/pending, קבוצות בלבד, בין start ל-end; הפוסט והריל מתאחדים). שורה אחת לקבוצה:
+    הזמן והחשבון מהשורה החדשה, השם מהשורה החדשה ביותר שיש בה שם, הקישור — post_url החדש ביותר (http(s) בלבד),
+    אחרת דף הקבוצה. ה-escape בצד הלקוח."""
+    from urllib.parse import quote
+    per = {}
+    for r in rows or []:
+        if not isinstance(r, dict) or r.get("status") not in COUNTED or r.get("platform") == "marketplace":
+            continue
+        ts = r.get("ts")
+        try:
+            ts = float(ts)
+        except (TypeError, ValueError):
+            ts = _ts(ts)
+        if ts is None or not (start <= ts <= end):
+            continue
+        url = clean_url(r.get("listing_url"))
+        k = key_of_url(url) if url else None
+        if not k:
+            continue
+        tgt = _s(r.get("target"))
+        g = tgt or ("#" + _s(r.get("source_key") or id(r)))
+        e = per.setdefault(k, {}).setdefault(g, {"target": tgt, "ts": -1, "account": "", "name": "", "name_ts": -1,
+                                                  "post": "", "post_ts": -1})
+        if ts > e["ts"]:
+            e["ts"], e["account"] = ts, _s(r.get("account")).lower()
+        nm = _s(r.get("group_name"))[:120]
+        if nm and ts > e["name_ts"]:
+            e["name"], e["name_ts"] = nm, ts
+        pu = web_url(r.get("post_url"))
+        if pu and ts > e["post_ts"]:
+            e["post"], e["post_ts"] = pu, ts
+    out = {}
+    for k, groups in per.items():
+        lst = []
+        for e in sorted(groups.values(), key=lambda x: -x["ts"])[:cap]:
+            url = e["post"] or ("https://www.facebook.com/groups/" + quote(e["target"], safe="") if e["target"] else "")
+            lst.append({"name": e["name"], "target": e["target"], "ts": int(e["ts"]), "account": e["account"],
+                        "account_label": ACCOUNT_LABELS.get(e["account"], e["account"]), "url": url})
+        out[k] = lst
+    return out
