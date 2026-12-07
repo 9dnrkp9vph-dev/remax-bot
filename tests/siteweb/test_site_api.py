@@ -104,3 +104,29 @@ def test_form_route_stores_lead(make_app, monkeypatch):
     r = app.test_client().post("/site/api/form", json={"key": "k", "kind": "contact",
                                                         "fields": {"office": "פמילי מוצקין", "name": "דנה", "phone": "0521234567"}})
     assert r.get_json()["ok"] and saved["v2_site_forms"][0]["fields"]["office"] == "פמילי מוצקין"
+
+
+def test_form_wa_target_by_office(monkeypatch):   # 07/12 אייל: מוצקין → 0544445454, ביאליק → 0505709865
+    from site_api import form_wa_target
+    monkeypatch.delenv("SITE_LEAD_WA_MOTZKIN", raising=False); monkeypatch.delenv("SITE_LEAD_WA_BIALIK", raising=False)
+    assert form_wa_target({"office": "פמילי מוצקין"}) == "0544445454"
+    assert form_wa_target({"office": "פמילי ביאליק"}) == "0505709865"
+    assert form_wa_target({"office": ""}) == "" and form_wa_target({}) == ""
+    monkeypatch.setenv("SITE_LEAD_WA_MOTZKIN", "0521112222")
+    assert form_wa_target({"office": "פמילי מוצקין"}) == "0521112222"
+    monkeypatch.setenv("SITE_LEAD_WA_MOTZKIN", "0")
+    assert form_wa_target({"office": "פמילי מוצקין"}) == ""
+
+
+def test_form_route_sends_wa_to_branch(make_app, monkeypatch):
+    sent = []
+    app = make_app(_config_mutate=lambda fn: fn({}), send_push=lambda *a, **k: None, send_text=lambda to, t: sent.append((to, t)) or True,
+                   _report_send_email=lambda *a: True, _load_config=lambda: {})
+    monkeypatch.setenv("SITE_KEY", "k"); monkeypatch.delenv("SITE_LEAD_WA_MOTZKIN", raising=False)
+    import site_api
+    monkeypatch.setattr(site_api.threading, "Thread", lambda target, **k: type("T", (), {"start": lambda s: target()})())
+    r = app.test_client().post("/site/api/form", json={"key": "k", "kind": "contact",
+                                                        "fields": {"office": "פמילי מוצקין", "name": "דנה", "phone": "0521234567", "message": "שלום"}})
+    assert r.get_json()["ok"]
+    assert len(sent) == 1 and sent[0][0] == "0544445454"
+    assert "פמילי מוצקין" in sent[0][1] and "0521234567" in sent[0][1] and "שלום" in sent[0][1] and "צור קשר" in sent[0][1]

@@ -68,6 +68,20 @@ def form_email(kind, fields, office_name):
     return subject, html, text
 
 
+_LEAD_WA = (("מוצקין", "SITE_LEAD_WA_MOTZKIN", "0544445454"), ("ביאליק", "SITE_LEAD_WA_BIALIK", "0505709865"))
+
+
+def form_wa_target(fields):
+    """[07/12 אייל] ליד מטופס באתר → וואטסאפ למשרד שנבחר: מוצקין 0544445454, ביאליק 0505709865.
+    env SITE_LEAD_WA_MOTZKIN / SITE_LEAD_WA_BIALIK מחליף מספר; '0' מכבה. בלי משרד → ''."""
+    office = str((fields or {}).get("office") or "")
+    for word, env, default in _LEAD_WA:
+        if word in office:
+            v = str(os.environ.get(env, default) or "").strip()
+            return "" if v == "0" else v
+    return ""
+
+
 def site_form_append(cfg, kind, fields, now, cap=1000):
     """[07/12] כל פנייה מטופס באתר נשמרת (v2_site_forms) — מודול 'לידים מהאתר' ב-CRM. עד המייל היא הלכה רק למייל."""
     lst = [x for x in (cfg.get("v2_site_forms") or []) if isinstance(x, dict)]
@@ -853,6 +867,15 @@ def register_site(app, G, store=None):
                 pushed = True
             except Exception as e:
                 if log: log.warning(f"site form push: {e}")
+
+            to = form_wa_target(fields)
+            if to:   # [07/12] וואטסאפ רשמי למשרד שנבחר — ברקע, כשל לא משפיע על הטופס
+                def _wa():
+                    try:
+                        G["send_text"](to, subject + "\n" + text)
+                    except Exception as e:
+                        if log: log.warning(f"site form wa: {e}")
+                threading.Thread(target=_wa, name="site-form-wa", daemon=True).start()
 
             def _mail():
                 try:
