@@ -36,7 +36,8 @@ ck(g[0]["name"] == "דירות בקריות", g[0])                             
 ck(g[0]["url"] == "https://www.facebook.com/groups/g1/posts/9", g[0])   # post_url כשיש
 ck(g[1]["url"] == "https://www.facebook.com/groups/222", g[1])           # javascript: נדחה → קישור לקבוצה
 ck(g[1]["name"] == "<b>נדלן</b>" and g[1]["account_label"] == "a123456789", g[1])   # ה-escape בצד הלקוח
-ck(set(g[0]) == {"name", "target", "ts", "account", "account_label", "url"}, g[0])
+ck(set(g[0]) == {"name", "target", "ts", "account", "account_label", "url", "kind"}, g[0])
+ck(g[0]["kind"] == "post" and g[1]["kind"] == "group", g)   # [M1] התווית נקבעת בשרת
 # מרקטפלייס לא ברשימה; failed / מחוץ לחלון לא
 ck(not any(x["target"] in ("marketplace", "g9", "old") for x in g), g)
 # אורך הרשימה = מספר הקבוצות שב-reach
@@ -49,7 +50,9 @@ ck(len(L2["K1"]) == 50 and L2["K1"][0]["target"] == "t0", len(L2["K1"]))
 L3 = FP.group_list([{"ts": NOW, "platform": "group", "status": "live", "listing_url": P, "target": "a b?c"},
                     {"ts": NOW - 5, "platform": "group", "status": "live", "listing_url": P, "target": "", "source_key": "s1"}],
                    {P: "K1"}.get, NOW - 60, NOW + 1)
-ck(L3["K1"][0]["url"] == "https://www.facebook.com/groups/a%20b%3Fc", L3)
-ck(L3["K1"][1]["url"] == "" and L3["K1"][1]["target"] == "", L3)
+ck(L3["K1"][0]["url"] == "https://www.facebook.com/groups/a%20b%3Fc" and L3["K1"][0]["kind"] == "group", L3)
+L4 = FP.group_list([{"ts": NOW, "platform": "group", "status": "live", "listing_url": P, "target": "x(1)'y"}], {P: "K1"}.get, NOW - 60, NOW + 1)
+ck(L4["K1"][0]["kind"] == "group", L4)   # תווים ש-quote ו-encodeURIComponent מקודדים אחרת
+ck(L3["K1"][1]["url"] == "" and L3["K1"][1]["target"] == "" and L3["K1"][1]["kind"] == "", L3)
 ck(FP.group_list(None, {}.get, 0, NOW) == {}, "empty")
 print("OK", n)

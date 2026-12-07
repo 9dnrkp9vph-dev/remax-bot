@@ -368,7 +368,7 @@ GROUPS_LIST_CAP = 50
 
 
 def group_list(rows, key_of_url, start, end, cap=GROUPS_LIST_CAP):
-    """[07/12 אייל] → {מפתח נכס: [{name, target, ts, account, account_label, url}]} — הקבוצות של השבוע, החדשה קודם.
+    """[07/12 אייל] → {מפתח נכס: [{name, target, ts, account, account_label, url, kind}]} — הקבוצות של השבוע, החדשה קודם.
     אותן שורות כמו reach (live/pending, קבוצות בלבד, בין start ל-end; הפוסט והריל מתאחדים). שורה אחת לקבוצה:
     הזמן והחשבון מהשורה החדשה, השם מהשורה החדשה ביותר שיש בה שם, הקישור — post_url החדש ביותר (http(s) בלבד),
     אחרת דף הקבוצה. ה-escape בצד הלקוח."""
@@ -405,7 +405,8 @@ def group_list(rows, key_of_url, start, end, cap=GROUPS_LIST_CAP):
         lst = []
         for e in sorted(groups.values(), key=lambda x: -x["ts"])[:cap]:
             url = e["post"] or ("https://www.facebook.com/groups/" + quote(e["target"], safe="") if e["target"] else "")
+            kind = "post" if e["post"] else ("group" if url else "")   # [M1] התווית "לפוסט"/"לקבוצה" נקבעת כאן
             lst.append({"name": e["name"], "target": e["target"], "ts": int(e["ts"]), "account": e["account"],
-                        "account_label": ACCOUNT_LABELS.get(e["account"], e["account"]), "url": url})
+                        "account_label": ACCOUNT_LABELS.get(e["account"], e["account"]), "url": url, "kind": kind})
         out[k] = lst
     return out

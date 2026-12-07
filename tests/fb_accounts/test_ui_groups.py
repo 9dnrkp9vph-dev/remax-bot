@@ -34,9 +34,10 @@ var MODE = 'mine', DEAL = '', SOC = {dev: true, user: true, mode: 'publish', ite
 var FBR = {items: {}, asked: {}, open: {}};
 var T = %d;
 FBR.items.K1 = {groups: 3, mp: 'https://www.facebook.com/marketplace/item/7"x', groups_list: [
-  {name: '<img src=x onerror=alert(1)>', target: 'g1', ts: T, account: 'eli', account_label: 'אלי', url: 'https://www.facebook.com/groups/g1/posts/9'},
-  {name: '', target: '1234567890', ts: T, account: 'nadav', account_label: 'נדב', url: 'https://www.facebook.com/groups/1234567890'},
-  {name: 'רעה', target: 'g3', ts: T, account: 'eli', account_label: 'אלי', url: 'javascript:alert(1)'}]};
+  {name: '<img src=x onerror=alert(1)>', target: 'g1', ts: T, account: 'eli', account_label: 'אלי', url: 'https://www.facebook.com/groups/g1/posts/9', kind: 'post'},
+  {name: '', target: '1234567890', ts: T, account: 'nadav', account_label: 'נדב', url: 'https://www.facebook.com/groups/1234567890', kind: 'group'},
+  {name: 'רעה', target: 'g3', ts: T, account: 'eli', account_label: 'אלי', url: 'javascript:alert(1)', kind: 'post'},
+  {name: 'סוגריים', target: "x(1)'y", ts: T, account: 'eli', account_label: 'אלי', url: 'https://www.facebook.com/groups/x%%281%%29%%27y', kind: 'group'}]};
 FBR.items.K2 = {groups: 0, mp: 'https://www.facebook.com/marketplace/item/8', groups_list: []};
 FBR.items.K3 = {groups: 0, mp: '', groups_list: []};
 var out = {closed: fbrRow({id: 'K1'}, {}), mpOnly: fbrRow({id: 'K2'}, {}), none: fbrRow({id: 'K3'}, {}),
@@ -73,7 +74,9 @@ ck(dd in op, (dd, op))
 ck('href="https://www.facebook.com/groups/g1/posts/9"' in op and ">לפוסט<" in op, "post link")
 ck('href="https://www.facebook.com/groups/1234567890"' in op and ">לקבוצה<" in op, "group link")
 ck("javascript:" not in op and "רעה" in op, "javascript: url not rendered")
-ck(op.count('target="_blank" rel="noopener"') == 3, op)   # מרקטפלייס + 2 קבוצות
+ck(op.count('target="_blank" rel="noopener"') == 4, op)   # מרקטפלייס + 3 קבוצות
+ck(op.count(">לקבוצה<") == 2 and op.count(">לפוסט<") == 1, "label from server kind")   # [M1]
+ck("encodeURIComponent" not in fn("fbrList"), "no client-side re-derivation")
 ck("#2E6BD6" in op and "#5B6472" in op, "palette")
 m = o["mpOnly"]
 ck("במרקטפלייס" in m and "קבוצות פייסבוק" not in m and "fbrTog" not in m, m)

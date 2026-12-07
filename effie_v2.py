@@ -8396,7 +8396,7 @@ function fbrList(list){
     var meta = [fbrDate(g && g.ts), String((g && g.account_label) || '')].filter(Boolean).join(' · ');
     var lnk = /^https?:\/\//i.test(u) ? '<a href="' + esc(u) + '" target="_blank" rel="noopener" style="color:#2E6BD6;font-weight:800;' +
       'display:inline-flex;align-items:center;min-height:44px;padding:0 4px;flex:none">' +
-      (t && u === 'https://www.facebook.com/groups/' + encodeURIComponent(t) ? 'לקבוצה' : 'לפוסט') + '</a>' : '';
+      (g.kind === 'group' ? 'לקבוצה' : 'לפוסט') + '</a>' : '';
     return '<div style="display:flex;align-items:center;gap:8px;min-height:44px;border-top:1px solid #E9E4D8;font-size:12px">' +
       '<span style="flex:1;min-width:0;color:#1E3A5F;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(name) + '</span>' +
       '<span style="color:#5B6472;font-weight:600;flex:none">' + esc(meta) + '</span>' + lnk + '</div>';
