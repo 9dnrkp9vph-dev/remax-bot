@@ -15250,7 +15250,7 @@ body.hasNav{padding-right:216px}
 <nav id="crmNav" aria-label="ניווט ב-CRM"></nav>
 <script>
 function navGroups(mods, me, cur){
-  var G = [['היום', ['dashboard', 'goals', 'care', 'calls', 'meetings', 'kits']], ['לקוחות', ['buyers', 'signatures', 'processes', 'deals', 'invoices']],
+  var G = [['היום', ['dashboard', 'goals', 'care', 'calls', 'meetings', 'kits']], ['לקוחות', ['leads', 'buyers', 'signatures', 'processes', 'deals', 'invoices']],
            ['נכסים', ['props', 'marketing']], ['מערכת', ['flows', 'automations', 'team', 'ai', 'parallel', 'access']]];
   var T = {dashboard: 'לוח בקרה', goals: 'יעדים', marketing: 'שיווק', parallel: 'דוח מקבילות', access: 'הרשאות'}, have = {}, used = {};
   (mods || []).forEach(function(m){ have[m[0]] = m[1]; });
@@ -17287,6 +17287,17 @@ CRM_MODULES = {
                   ("sig", "חתימות ממתינות"), ("like", "קונים שסימנו מתאים"), ("newmatch", "התאמות חדשות"),
                   ("sell", "מפרסמים נכס"), ("draft", "טיוטות"), ("no_agent", "בלי סוכן"), ("hidden", "הוסרו מהרשימה")],
     },
+    "leads": {   # [07/12 אייל] 'רשימת לידים מהאתר ב-CRM כולל ההיסטוריה'
+        "title": "לידים מהאתר",
+        "columns": [("date", "זמן", "date"), ("kind", "סוג", "text"), ("office", "משרד", "text"), ("name", "שם", "text"),
+                    ("phone", "טלפון", "phone"), ("place", "כתובת הנכס", "text"), ("message", "הודעה / מה מחפש", "long"),
+                    ("extra", "פרטים נוספים", "text"), ("agent", "סוכן", "text"), ("src", "מקור", "text"),
+                    ("page", "עמוד", "text"), ("link", "קונה", "link", "לכרטיס הקונה")],
+        "default_cols": ["date", "kind", "office", "name", "phone", "place", "message", "agent", "src", "link"],
+        "editable": [],
+        "views": [("all", "כל הלידים"), ("today", "היום"), ("value", "הערכת שווי"), ("contact", "צור קשר"),
+                  ("career", "קריירה"), ("ai", "סוכן AI"), ("bialik", "פמילי ביאליק"), ("motzkin", "פמילי מוצקין")],
+    },
     "invoices": {
         "title": "מקבלי מסמכים",
         "columns": [("date", "נוצר בתאריך", "date"), ("client", "שם לקוח", "text"), ("phone", "טלפון", "phone"),
@@ -17488,7 +17499,7 @@ def team_compare(values, table):
 # ── [CRM-ACCESS 21/10] כניסה עם Google בלבד + הרשאות לפי משתמש (ספק 2026-10-21-crm-access-design) ──
 CRM_OWNER_ONLY = ("ai",)   # [21/10 אייל: 'התראות רק לי'] — לא מופיע במסך ההרשאות
 CRM_ACCESS_MODULES = [m for m in CRM_MODULES if m not in CRM_OWNER_ONLY] + ["dashboard"]
-_CRM_AGENTLESS = ("flows", "automations", "team")      # אין שדה סוכן → רק להיקף 'הכל'
+_CRM_AGENTLESS = ("flows", "automations", "team", "leads")      # אין שדה סוכן → רק להיקף 'הכל'
 
 
 def crm_team_admin(ctx):
@@ -17686,6 +17697,13 @@ CRM_VIEWS = {
                   "signing": lambda r, t: not r.get("is_deal") and r.get("stage") == "לקראת חתימה",
                   "closed": lambda r, t: bool(r.get("is_deal")),
                   "today": lambda r, t: _crm_day(r.get("date"), t)},
+    "leads": {"today": lambda r, t: _crm_day(r.get("date"), t),
+              "value": lambda r, t: r.get("kind") == "הערכת שווי",
+              "contact": lambda r, t: r.get("kind") == "צור קשר",
+              "career": lambda r, t: r.get("kind") == "קריירה",
+              "ai": lambda r, t: r.get("kind") == "סוכן AI",
+              "bialik": lambda r, t: "ביאליק" in str(r.get("office") or ""),
+              "motzkin": lambda r, t: "מוצקין" in str(r.get("office") or "")},
     "invoices": {"today": lambda r, t: _crm_day(r.get("date"), t),
                  "tax": lambda r, t: "חשבונית" in (r.get("type") or ""),
                  "receipt": lambda r, t: r.get("type") == "קבלה",
@@ -17749,6 +17767,57 @@ CRM_AUTOMATIONS = [
     ("review_inv", "בקשת ביקורת בגוגל — חשבוניות", "שבוע אחרי חשבונית מעל 10,000 ₪ ללקוח שאינו איש צוות (עד 20 ביום, כולל היסטוריה, א'-ה' 19:00-20:30, ו' 10:00-12:30)", "וואטסאפ רשמי ללקוח בשם הסוכן (או צוות המשרד), טלפון אחד = הודעה אחת", "יוצא", ("REVIEW_INV", "not0"), ("בקשת ביקורת (חשבונית)",)),
     ("shabbat", "השתקה בשבת וחג", "שעה לפני כניסת שבת/חג", "עוצר פוש ווואטסאפ עד שעה אחרי היציאה", "מערכת", ("SHABBAT_AUTO", "not0"), ()),
 ]
+
+
+_CRM_LEAD_KINDS = {"value": "הערכת שווי", "contact": "צור קשר", "career": "קריירה"}
+
+
+def crm_site_lead_records(forms, act, buyers, ep):
+    """[07/12 אייל] 'לידים מהאתר': טפסי האתר (נשמרים מ-07/12 ב-v2_site_forms, עם כל השדות), פניות ישנות מיומן
+    הפעילות ('פנייה מהאתר — …' — שם בלבד, הטלפון וההודעה במייל שנשלח), ולידים של סוכן ה-AI (קונים 'ליד מהאתר').
+    בלי פניות בדיקה (שם עם 'בדיקה')."""
+    import hashlib as _hl
+    out, seen = [], []
+    test = lambda nm: "בדיקה" in nm
+    for f in forms or []:
+        fl = f.get("fields") if isinstance(f.get("fields"), dict) else {}
+        nm = str(fl.get("name") or "").strip()
+        ts = float(f.get("ts") or 0)
+        if test(nm) or not ts:
+            continue
+        seen.append((_crm_norm(nm), ts))
+        extra = " · ".join(x for x in (str(fl.get("when") or "").strip(), str(fl.get("experience") or "").strip()) if x)
+        out.append({"key": "sf:" + _hl.sha1(("%s|%s|%s" % (ts, nm, fl.get("phone"))).encode("utf-8")).hexdigest()[:16],
+                    "date": ts, "kind": _CRM_LEAD_KINDS.get(str(f.get("kind") or ""), str(f.get("kind") or "")),
+                    "office": str(fl.get("office") or "").strip(), "name": nm, "phone": str(fl.get("phone") or "").strip(),
+                    "place": ", ".join(x for x in (str(fl.get("address") or "").strip(), str(fl.get("city") or "").strip()) if x),
+                    "message": str(fl.get("message") or "").strip(), "extra": extra, "agent": "",
+                    "src": str(fl.get("src") or "").strip(), "page": str(fl.get("page") or "").strip(), "link": ""})
+    for a in act or []:
+        action, ts = str(a.get("action") or ""), float(a.get("ts") or 0)
+        if not action.startswith("פנייה מהאתר — ") or not ts:
+            continue
+        parts = [x.strip() for x in str(a.get("detail") or "").split(" · ")]
+        nm = parts[0] if parts else ""
+        if test(nm) or any(k == _crm_norm(nm) and abs(t - ts) <= 900 for k, t in seen):
+            continue
+        out.append({"key": "sa:" + _hl.sha1(("%s|%s|%s" % (ts, action, a.get("detail"))).encode("utf-8")).hexdigest()[:16],
+                    "date": ts, "kind": action[len("פנייה מהאתר — "):].strip(), "office": "", "name": nm, "phone": "",
+                    "place": "", "message": "פנייה מלפני 07/12 — הטלפון וההודעה במייל שנשלח באותו יום", "extra": "",
+                    "agent": "", "src": parts[2] if len(parts) > 2 else "", "page": parts[1] if len(parts) > 1 else "", "link": ""})
+    for b in buyers or []:
+        sm = str(b.get("summary") or "").strip()
+        if not sm.startswith("ליד מהאתר"):
+            continue
+        nm, ph = str(b.get("name") or "").strip(), str(b.get("phone") or "").strip()
+        if test(nm):
+            continue
+        out.append({"key": "sb:" + str(b.get("row") or b.get("bid") or ph or nm), "date": ep(b.get("date") or "") or 0,
+                    "kind": "סוכן AI", "office": "", "name": nm, "phone": ph, "place": "",
+                    "message": str(b.get("search") or "").strip(), "extra": "", "agent": str(b.get("agent") or "").strip(),
+                    "src": sm.split(" · ", 1)[1].strip() if " · " in sm else "", "page": "",
+                    "link": ("/v2/crm/buyers?q=" + ph) if ph else ""})
+    return out
 
 
 def crm_flow_records(act):
@@ -22311,6 +22380,28 @@ def register(app, G):
                 return crm_unify_agents(recs, lambda n: G["_canon_key"](G["_canon_agent_name"](n)), also=())
             swr = G.get("_swr")
             return swr("crmai", 120, _build_ai, max_stale=_CRM_STALE) if swr else _build_ai()
+        if module == "leads":
+            def _build_leads():
+                import time as _tl
+                try:
+                    forms = (G["_load_config"]() or {}).get("v2_site_forms") or []
+                except Exception as e:
+                    if log: log.warning(f"crm leads forms: {e}")
+                    forms = []
+                act = []
+                try:
+                    if sb and sb.enabled() and hasattr(sb, "fetch_activity_actions"):
+                        act = sb.fetch_activity_actions(1790000000, ["פנייה מהאתר — "]) or []   # מ-14/09/2026 (לפני האתר)
+                except Exception as e:
+                    if log: log.warning(f"crm leads activity: {e}")
+                try:
+                    buyers = G["_fetch_manual_buyers"]() or []
+                except Exception as e:
+                    if log: log.warning(f"crm leads buyers: {e}")
+                    buyers = []
+                return crm_site_lead_records(forms, act, buyers, lambda d: G["_excl_epoch"](d))
+            swr = G.get("_swr")
+            return swr("crmleads", 60, _build_leads, max_stale=_CRM_STALE) if swr else _build_leads()
         if module == "invoices":
             def _build_inv():
                 try:

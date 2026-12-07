@@ -82,3 +82,25 @@ def test_form_email_shows_office():   # בחירת משרד בטפסי האתר 
     assert s == "פנייה מהאתר — צור קשר — דנה — פמילי מוצקין"
     assert t.startswith("משרד: פמילי מוצקין") and "פמילי מוצקין" in h
     assert form_email("contact", {"name": "דנה"}, "X")[0] == "פנייה מהאתר — צור קשר — דנה"
+
+
+def test_form_kept_for_crm():   # 07/12 — 'לידים מהאתר' ב-CRM: כל השדות נשמרים, החדש בסוף, עד התקרה
+    from site_api import site_form_append
+    cfg = {}
+    site_form_append(cfg, "contact", {"office": "פמילי ביאליק", "name": "דנה", "phone": "0521234567"}, 100.0, cap=2)
+    site_form_append(cfg, "value", {"name": "יוסי"}, 200.0, cap=2)
+    site_form_append(cfg, "career", {"name": "רון"}, 300.0, cap=2)
+    f = cfg["v2_site_forms"]
+    assert [x["fields"]["name"] for x in f] == ["יוסי", "רון"] and f[-1] == {"ts": 300.0, "kind": "career", "fields": {"name": "רון"}}
+
+
+def test_form_route_stores_lead(make_app, monkeypatch):
+    saved = {}
+    def mutate(fn):
+        fn(saved)
+    app = make_app(_config_mutate=mutate, send_push=lambda *a, **k: None,
+                   _report_send_email=lambda *a: True, _load_config=lambda: {})
+    monkeypatch.setenv("SITE_KEY", "k")
+    r = app.test_client().post("/site/api/form", json={"key": "k", "kind": "contact",
+                                                        "fields": {"office": "פמילי מוצקין", "name": "דנה", "phone": "0521234567"}})
+    assert r.get_json()["ok"] and saved["v2_site_forms"][0]["fields"]["office"] == "פמילי מוצקין"

@@ -68,6 +68,13 @@ def form_email(kind, fields, office_name):
     return subject, html, text
 
 
+def site_form_append(cfg, kind, fields, now, cap=1000):
+    """[07/12] כל פנייה מטופס באתר נשמרת (v2_site_forms) — מודול 'לידים מהאתר' ב-CRM. עד המייל היא הלכה רק למייל."""
+    lst = [x for x in (cfg.get("v2_site_forms") or []) if isinstance(x, dict)]
+    lst.append({"ts": float(now), "kind": str(kind), "fields": dict(fields)})
+    cfg["v2_site_forms"] = lst[-cap:]
+
+
 def prop_flags(rows):
     """שורות website_settings → (מוסתרים:set, מומלצים:list לפי סדר העדכון)."""
     hidden, featured = set(), []
@@ -831,6 +838,11 @@ def register_site(app, G, store=None):
             except Exception:
                 office = ""
             subject, html, text = form_email(kind, fields, office or "המשרד")
+            try:   # [07/12] לרשימת הלידים ב-CRM — כשל כאן לא עוצר את המייל והפוש
+                _now = time.time()
+                G["_config_mutate"](lambda c: site_form_append(c, kind, fields, _now))
+            except Exception as e:
+                if log: log.warning(f"site form store: {e}")
             # פוש מיידי לבעל המשרד (פרסום ממומן 20/10 — ליד שלא חוזרים אליו תוך שעה מת)
             pushed = False
             try:
