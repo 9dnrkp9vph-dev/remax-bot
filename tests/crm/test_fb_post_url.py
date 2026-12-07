@@ -57,4 +57,24 @@ ck(S.fb_posts_upsert([row]) == 1 and not ({"agent", "post_url"} & calls[-1]), ca
 # בלי post_url בכלל — לא נשלחת העמודה (אין ניסיון מיותר)
 calls.clear(); MISSING = {}
 ck(S.fb_posts_upsert([F.norm_row(BASE)]) == 1 and "post_url" not in calls[0] and len(calls) == 1, calls)
+# [M7] באצווה מעורבת — שורה בלי post_url לא שולחת את העמודה (לא דורסת קישור שמור בריק)
+SENT = []
+def rec_bulk(table, rows, **kw):
+    if any("post_url" in r for r in rows) and MISSING.get("post_url"):
+        raise RuntimeError("column post_url does not exist")
+    cols = set(rows[0].keys()) if rows else set()
+    ck(all(set(r.keys()) == cols for r in rows), "same columns within one PostgREST call")
+    SENT.extend(rows)
+    return len(rows)
+S._upsert_bulk = rec_bulk
+with_link = F.norm_row(dict(BASE, target="g1", post_url="https://www.facebook.com/groups/g1/posts/1"))
+no_link = F.norm_row(dict(BASE, target="g2"))
+MISSING = {}
+ck(S.fb_posts_upsert([with_link, no_link]) == 2, SENT)
+by = {r["source_key"]: r for r in SENT}
+ck(by[with_link["source_key"]]["post_url"] == "https://www.facebook.com/groups/g1/posts/1", by)
+ck("post_url" not in by[no_link["source_key"]], "no empty post_url sent: %r" % by[no_link["source_key"]])
+# לפני ה-SQL — שתיהן נשמרות בלי העמודה
+SENT.clear(); MISSING = {"post_url": True}
+ck(S.fb_posts_upsert([with_link, no_link]) == 2 and not any("post_url" in r for r in SENT), SENT)
 print("OK", n)

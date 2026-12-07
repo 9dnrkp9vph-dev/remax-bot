@@ -1720,11 +1720,25 @@ def fb_posts_upsert(rows):
                     "status": r.get("status") or "", "note": r.get("note") or "", "received_at": now})
     # עמודות שנוספו אחרי הטבלה: agent (20261130_fb_posts_agent.sql), post_url (20261207_fb_posts_post_url.sql).
     # לפני שה-SQL הורץ — נשמר בלי העמודה החדשה (קודם בלי post_url, אחר כך גם בלי agent). לא מפיל קליטה.
-    extras = [c for c in ("agent", "post_url") if any((r.get(c) or "") for r in rows or [])]
+    # [07/12] post_url נשלח רק בשורות שיש להן קישור: שורה בלי קישור (למשל עדכון סטטוס) לא דורסת קישור
+    # שכבר נשמר. PostgREST דורש אותן עמודות בכל קריאה — לכן שתי אצוות: עם קישור ובלי.
+    pairs = list(zip(out, rows or []))
+    with_url = [(o, r) for o, r in pairs if (r.get("post_url") or "")]
+    rest = [(o, r) for o, r in pairs if not (r.get("post_url") or "")]
+    n = 0
+    for part, can_url in ((with_url, True), (rest, False)):
+        if part:
+            n += _fb_posts_upsert_part(part, can_url)
+    return n
+
+
+def _fb_posts_upsert_part(pairs, has_url):
+    out = [o for o, _r in pairs]
+    extras = [c for c in ("agent",) if any((r.get(c) or "") for _o, r in pairs)] + (["post_url"] if has_url else [])
     for i in range(len(extras), 0, -1):
         cols = extras[:i]
         try:
-            return _upsert_bulk("fb_posts", [dict(o, **{c: (r.get(c) or "") for c in cols}) for o, r in zip(out, rows)])
+            return _upsert_bulk("fb_posts", [dict(o, **{c: (r.get(c) or "") for c in cols}) for o, r in pairs])
         except Exception:
             pass
     return _upsert_bulk("fb_posts", out)
