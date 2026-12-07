@@ -26,7 +26,7 @@ const PAGE = block('V2_GOALS_HTML', "'''");
 [...scripts(HOME), ...scripts(PAGE), kitJs].forEach((js, i) => { new vm.Script(js); ck(true, 'syntax ' + i); });
 ck(HOME.includes('<!--GOALS_KIT-->') && PAGE.includes('<!--GOALS_KIT-->'), 'kit placeholder in both pages');
 ck(/@app\.route\("\/v2\/goals", methods=\["GET"\]\)/.test(src), '/v2/goals route');
-ck(/V2_HOME_HTML\.replace\("<!--GOALS_KIT-->", V2_GOALS_KIT/.test(src), 'home kit injected');
+ck(/V2_HOME_HTML\.replace\([\s\S]{0,80}\.replace\("<!--GOALS_KIT-->", V2_GOALS_KIT|V2_HOME_HTML\.replace\("<!--GOALS_KIT-->", V2_GOALS_KIT/.test(src), 'home kit injected');
 ck(/href="\/v2\/goals"/.test(HOME), 'home side menu link');
 
 // הערכה בהקשר מבודד
@@ -138,13 +138,13 @@ ck(K.hotMineHtml({title: '<b>x'}).indexOf('<b>x') < 0, 'escaped');
 K.goalsCachePut('T1', agentJ);
 ck(K.goalsCacheGet('T1', '2026-10-28') && !K.goalsCacheGet('T2', '2026-10-28') && !K.goalsCacheGet('T1', '2026-10-29'), 'cache keyed by token+day');
 
-// הסטורי: יעדים + סיכום + נכסים חמים
+// [DC 08/12] הסטורי: האתגר היומי + [תחרות] + נכסים חמים (היעדים והסיכום השנתי ירדו)
 const tot = /function total\(\)\{[^\n]*\}/.exec(HOME)[0];
 const sx = {B: {hotProps: [1, 2, 3]}, CO: 0}; vm.createContext(sx); vm.runInContext(tot, sx);   // [CONTEST] CO=0 = בלי תחרות
-ck(sx.total() === 5, 'story total with 3 hot = 5');
-sx.B = {}; ck(sx.total() === 2, 'story total no hot = 2');
-ck(/goalsCardHtml\(GJ/.test(HOME), 'story renders goals card');
-ck(/\(B\.hotProps \|\| \[\]\)\[k - 2\]/.test(HOME) && /var k = i - CO;/.test(HOME), 'hot props shifted by 2 (+contest offset)');
+ck(sx.total() === 4, 'story total with 3 hot = 4');
+sx.B = {}; ck(sx.total() === 1, 'story total no hot = 1');
+ck(/dcHtml\(\)/.test(HOME) && !/goalsCardHtml\(GJ/.test(HOME), 'story renders challenge, not goals card');
+ck(/\(B\.hotProps \|\| \[\]\)\[i - 1 - CO\]/.test(HOME), 'hot props after challenge (+contest offset)');
 ck(/storyLog/.test(HOME) && /seen: STORY\.max \|\| 1, total: total\(\)/.test(HOME), 'story log unchanged');
 // goalsGo סוגר את הסטורי ומנווט
 let closed = 0; ctx.STORY = {open: true}; ctx.closeStory = () => { closed++; ctx.STORY.open = false; };
@@ -155,13 +155,12 @@ ck(/inputmode="numeric"/.test(PAGE) && /font-size:16px/.test(PAGE), 'numeric 16p
 const one = JSON.parse(JSON.stringify(agentJ)); one.me.week.counts = Object.assign({}, one.me.week.targets, {meetings: 3});
 ck(K.goalsCardHtml(one, {}).includes('רק עוד פגישה אחת'), 'singular push');
 // fix 2: רינדור מחדש רק אחרי מצב 'טוען'
-ck(/var wasLoading = \(GJ === undefined\);[\s\S]{0,300}if \(wasLoading && STORY\.open && STORY\.i === CO\) renderCard\(CO\);/.test(HOME), 'goalsLoad re-renders only from loading');
-ck((HOME.match(/STORY\.i === CO\) renderCard\(CO\)/g) || []).length === 2, 'no unconditional re-render');
+ck(/var wasLoading = \(GJ === undefined\);[\s\S]{0,300}dcRefresh\(\);/.test(HOME), 'goalsLoad refreshes the challenge marks');
+ck(!/renderCard\(CO\)/.test(HOME), 'no goals-card re-render');
 // fix final: צעדי loadData לא מציירים מחדש את כרטיס היעדים (כרטיס 0)
-ck(/if \(STORY\.open && STORY\.i > CO\) renderCard\(STORY\.i\);/.test(HOME), 'loadData step skips goals (and contest) card');
+ck(!/if \(STORY\.open && STORY\.i > CO\) renderCard\(STORY\.i\);/.test(HOME), 'loadData step does not re-render the story');
 ck(!/if \(STORY\.open\) renderCard\(STORY\.i\)/.test(HOME), 'no unconditional renderCard(STORY.i)');
 // fix 3: בלי פסיק כשאין שם
-ck(/greet: firstName\(M\.name\) \? greetWord\(\) \+ ', ' \+ firstName\(M\.name\) : greetWord\(\)/.test(HOME), 'story greet no trailing comma');
 const hg = K.goalsCardHtml(agentJ, {greet: ''});
 ck(!hg.includes('class="gr"'), 'empty greet omitted');
 // [GOALS2 29/10] גיוס נכסים ראשון ומודגש (שבועי), פניות לנכס נולד, קונים מהחתמה, יעד המשרד לפי פעילים

@@ -5793,6 +5793,19 @@ def api_auth_whoami():
         out["nbPlainDial"] = not (_ag and _ag.get("newbornPlainDial") is False)
     except Exception:
         out["nbPlainDial"] = True
+    # [HOME-BTNS 08/12] 'אתר הנכסים שלי' בבית: השם כפי שהאתר מכיר אותו (לפי הטלפון — גם מנהל שנכנס כ'מנהל'),
+    # ומנהל/מתאמת → 'אתר המשרד' (דף הבית של האתר)
+    try:
+        out["siteName"] = _display_name_for(s.get("name", ""), s.get("phone", "")) or ""
+    except Exception:
+        out["siteName"] = s.get("name", "") or ""
+    try:
+        _p9 = _last9(s.get("phone", ""))
+        out["siteOffice"] = bool(s.get("role") in ("admin", "coordinator")
+                                 or s.get("drole") in ("manager", "developer", "coordinator", "accountant", "secretary")
+                                 or (_p9 and _p9 in _coord_ids()[0]))
+    except Exception:
+        out["siteOffice"] = s.get("role") in ("admin", "coordinator")
     return jsonify(out)
 
 def gcal_create_event(email, summary, description="", start_iso=None, end_iso=None,

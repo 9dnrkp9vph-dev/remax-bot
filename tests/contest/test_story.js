@@ -26,7 +26,7 @@ const CKIT = scripts(cp.execFileSync('python3', ['-c', 'import sys; sys.path.ins
 // הזרקה
 ck(HOME.includes('<!--CONTEST_KIT-->'), 'home has CONTEST_KIT placeholder');
 ck(HOME.indexOf('<!--CONTEST_KIT-->') < HOME.indexOf('var TOK = null'), 'kit placeholder before home script');
-ck(/V2_HOME_HTML\.replace\("<!--GOALS_KIT-->", V2_GOALS_KIT, 1\)\.replace\("<!--CONTEST_KIT-->", _ck, 1\)/.test(src), 'home route injects contest kit');
+ck(/\.replace\("<!--GOALS_KIT-->", V2_GOALS_KIT, 1\)\.replace\("<!--CONTEST_KIT-->", _ck, 1\)/.test(src), 'home route injects contest kit');
 ck(/import contest as _contest[\s\S]{0,200}_ck = ''|_ck = ''[\s\S]{0,200}import contest as _contest/.test(src), 'guarded import with empty fallback');
 
 // הסטורי — מחלצים את הפונקציות האמיתיות ומריצים בהקשר מזויף
@@ -59,6 +59,8 @@ function world(CJ, hot) {
   vm.runInContext(GKIT + '\n' + CKIT, ctx);
   vm.runInContext([fn('openStory'), fn('total'), fn('durFor'), fn('nextCard'), fn('go'), fn('renderCard'), fn('closeStory'), fn('storyLog'), fn('contestLoad')].join('\n'), ctx);
   ctx.seenKey = () => 'x'; ctx.todayStr = () => 'd'; ctx.fetch = () => {}; ctx.goalsCardHtml = () => '<div class="gk">GOALS</div>';
+  // [DC 08/12] האתגר היומי — כרטיס 0; כאן רק בודקים את הסדר
+  ctx.dcLoad = () => {}; ctx.dcHtml = () => '<div class="dc">DC</div>'; ctx.dcUpd = () => {}; ctx.dcFit = () => {}; ctx.dcClose = () => {};
   return ctx;
 }
 const BOARD = {id: '2026-11', name: 'תחרות נובמבר', start: '2026-11-01', end: '2026-11-30', days_left: 26,
@@ -67,42 +69,41 @@ const BOARD = {id: '2026-11', name: 'תחרות נובמבר', start: '2026-11-0
            {name: "קבוצה ב'", total: 340, rows: [{label: 'רויטל גל', gius: 1, meetings: 3, pd: 2, points: 45, rank: 1}], coords: []}]};
 const LIVE = {ok: true, mode: 'live', board: BOARD, me: {group: 0, kind: 'row', label: 'נדב רייזר'}, can_edit: false};
 
-// בלי תחרות — בדיוק כמו היום
+// [DC 08/12] בלי תחרות: אתגר → נכסים חמים (היעדים והסיכום השנתי ירדו)
 let w = world(null, [{title: 'א'}, {title: 'ב'}]);
 w.openStory(true);
 ck(w.CO === 0, 'no contest → CO 0');
-ck(w.total() === 4, 'no contest total 4: ' + w.total());
-ck(w.el('storyBody').innerHTML.includes('GOALS'), 'no contest card 0 = goals');
-ck(w.el('storyTitle').textContent === 'היעדים שלי להיום', 'goals title');
-ck(w.durFor(0) === 20000 && w.durFor(1) === 9000, 'durations unchanged');
-w.go(1); ck(w.el('storyBody').innerHTML.includes('המשרד מתחילת השנה'), 'card 1 = summary');
-w.go(2); ck(w.el('storyBody').innerHTML.includes('>א<'), 'card 2 = hot #1');
+ck(w.total() === 3, 'no contest total 3: ' + w.total());
+ck(w.el('storyBody').innerHTML.includes('DC'), 'card 0 = challenge');
+ck(w.el('storyTitle').textContent === 'האתגר היומי', 'challenge title');
+ck(w.durFor(0) === 0 && w.durFor(1) === 9000, 'challenge does not auto-advance');
+w.go(1); ck(w.el('storyBody').innerHTML.includes('>א<'), 'card 1 = hot #1');
+ck(!/המשרד מתחילת השנה/.test(fn('renderCard')) && !/goalsCardHtml/.test(fn('renderCard')), 'no goals / year summary cards');
 // תחרות שאין לה מצב (mode null) — כמו בלי תחרות
 w = world({ok: true, mode: null, board: null}, []);
-w.openStory(false); ck(w.CO === 0 && w.total() === 2 && w.el('storyBody').innerHTML.includes('GOALS'), 'mode null → unchanged');
+w.openStory(false); ck(w.CO === 0 && w.total() === 1 && w.el('storyBody').innerHTML.includes('DC'), 'mode null → challenge only');
 
-// תחרות חיה
+// תחרות חיה: אתגר → תחרות → נכסים חמים
 w = world(LIVE, [{title: 'א'}, {title: 'ב'}]);
 w.openStory(true);
 ck(w.CO === 1, 'live → CO 1');
-ck(w.total() === 5, 'live total 5: ' + w.total());
+ck(w.total() === 4, 'live total 4: ' + w.total());
+ck(w.el('storyBody').innerHTML.includes('DC'), 'card 0 = challenge (before contest)');
+w.nextCard();
 let h0 = w.el('storyBody').innerHTML;
-ck(h0.includes('class="ck story"') && h0.includes('מובילה'), 'card 0 = contest card');
+ck(w.STORY.i === 1 && h0.includes('class="ck story"') && h0.includes('מובילה'), 'card 1 = contest card');
 ck(h0.includes('href="/v2/contest"') && h0.includes('לטבלה המלאה'), 'full table link');
-ck(/onclick="nextCard\(\)">המשך לסטורי</.test(h0), 'continue button');
+ck(/onclick="nextCard\(\)">המשך לנכסים החמים</.test(h0), 'continue button');
 ck(w.el('storyTitle').textContent === 'תחרות', 'contest title');
-ck(w.durFor(0) === 15000 && w.durFor(1) === 20000 && w.durFor(2) === 9000, 'durations shifted: ' + [w.durFor(0), w.durFor(1), w.durFor(2)]);
-w.nextCard(); ck(w.STORY.i === 1 && w.el('storyBody').innerHTML.includes('GOALS'), 'card 1 = goals');
-ck(w.el('storyTitle').textContent === 'היעדים שלי להיום', 'goals title at 1');
-w.go(2); ck(w.el('storyBody').innerHTML.includes('המשרד מתחילת השנה'), 'card 2 = summary');
-w.go(3); ck(w.el('storyBody').innerHTML.includes('>א<'), 'card 3 = hot #1');
-w.go(4); ck(w.el('storyBody').innerHTML.includes('>ב<') && w.el('storyBody').innerHTML.includes('בוא נתחיל את היום'), 'card 4 = last hot');
+ck(w.durFor(0) === 0 && w.durFor(1) === 15000 && w.durFor(2) === 9000, 'durations: ' + [w.durFor(0), w.durFor(1), w.durFor(2)]);
+w.go(2); ck(w.el('storyBody').innerHTML.includes('>א<'), 'card 2 = hot #1');
+w.go(3); ck(w.el('storyBody').innerHTML.includes('>ב<') && w.el('storyBody').innerHTML.includes('בוא נתחיל את היום'), 'card 3 = last hot');
 // נתונים שמגיעים אחרי הפתיחה לא מזיזים את הסטורי
 w = world(undefined, []); w.openStory(true); w.CJ = LIVE;
-ck(w.CO === 0 && w.total() === 2, 'late data: no jump while open');
+ck(w.CO === 0 && w.total() === 1, 'late data: no jump while open');
 // הקבוצה המנצחת
 w = world(Object.assign({}, LIVE, {mode: 'winner'}), []);
-w.openStory(true);
+w.openStory(true); w.go(1);
 h0 = w.el('storyBody').innerHTML;
 ck(h0.includes('ניצחה') && h0.includes('התחרות הסתיימה'), 'winner card');
 ck(w.el('storyTitle').textContent === 'הקבוצה המנצחת', 'winner title');
@@ -112,18 +113,16 @@ ck(/var CJ;/.test(H) && /CJ = \(typeof contestCacheGet === 'function' && contest
 ck(/function contestLoad\(tries\)\{[\s\S]{0,700}\/v2\/api\/contest[\s\S]{0,700}contestLoad\(\(tries \|\| 0\) \+ 1\)/.test(H), 'contestLoad with retries');
 ck(/\ncontestLoad\(0\);/.test(H), 'contestLoad started');
 // אינדקסים שהוזזו
-ck(/STORY\.i === CO\) renderCard\(CO\)/.test(H), 'goals re-render at CO');
-ck(/STORY\.i === CO \+ 1\) renderCard\(CO \+ 1\)/.test(H), 'brief re-render at CO+1');
-ck(/STORY\.i === CO \+ 3\) renderCard\(CO \+ 3\)/.test(H), 'nb re-render at CO+3');
-ck(/if \(STORY\.open && STORY\.i > CO\) renderCard\(STORY\.i\);/.test(H), 'loadData skips contest+goals cards');
+ck(/if \(STORY\.open && STORY\.i === 0\)\{ setBars\(0\); dcUpd\(\); \}/.test(H), 'brief load refreshes bars on the challenge');
+ck(!/renderCard\(CO \+/.test(H) && !/if \(STORY\.open && STORY\.i > CO\) renderCard/.test(H), 'no stale re-render indexes');
 // תחביר
 scripts(HOME).forEach((js, i) => { new vm.Script(js); ck(true, 'syntax ' + i); });
 
 // [FIX3] התמונה בפתיחה (CS) — CJ שמתעדכן אחרי הפתיחה לא משנה את הכרטיס שעל המסך
 w = world(LIVE, []); w.openStory(true);
 w.CJ = Object.assign({}, LIVE, {board: Object.assign({}, BOARD, {leader: 1})});
-w.renderCard(0);
-ck(w.el('storyBody').innerHTML.includes('קבוצה א&#39; מובילה'), 'card 0 rendered from snapshot CS');
+w.renderCard(1);
+ck(w.el('storyBody').innerHTML.includes('קבוצה א&#39; מובילה'), 'contest card rendered from snapshot CS');
 ck(/CS = CO \? CJ : null/.test(fn('openStory')), 'openStory snapshots CS');
 ck(!/contest(Card|Winner)Html\(CJ/.test(fn('renderCard')) && !/CJ\.mode/.test(fn('renderCard')), 'renderCard uses CS, not CJ');
 // [FIX3] סטורי שנפתח לפני שהתחרות נטענה (בוקר קר) — כשהיא מגיעה, עוברים לכרטיס התחרות
@@ -137,8 +136,8 @@ function lateWorld(i, ans) {
 const pending = [];
 let lw = lateWorld(0, LIVE);
 pending.push(Promise.resolve().then(() => new Promise(r => setImmediate(r))).then(() => {
-  ck(lw.CO === 1 && lw.STORY.i === 0 && lw.total() === 4, 'late upgrade: CO 1, total 4: ' + lw.CO + '/' + lw.total());
-  ck(lw.el('storyBody').innerHTML.includes('class="ck story"') && lw.el('storyTitle').textContent === 'תחרות', 'late upgrade renders contest card');
+  ck(lw.CO === 1 && lw.STORY.i === 0 && lw.total() === 3, 'late upgrade: CO 1, total 3: ' + lw.CO + '/' + lw.total());
+  ck(lw.el('storyBody').innerHTML.includes('DC') && lw.el('storyTitle').textContent === 'האתגר היומי', 'late upgrade stays on the challenge');
   ck(lw.CS && lw.CS.mode === 'live', 'late upgrade snapshots CS');
 }));
 let lw2 = lateWorld(1, LIVE);
@@ -147,6 +146,6 @@ pending.push(new Promise(r => setImmediate(r)).then(() => {
 }));
 let lw3 = lateWorld(0, {ok: true, mode: null, board: null});
 pending.push(new Promise(r => setImmediate(r)).then(() => {
-  ck(lw3.CO === 0 && lw3.el('storyBody').innerHTML.includes('GOALS'), 'no upgrade when no contest');
+  ck(lw3.CO === 0 && lw3.el('storyBody').innerHTML.includes('DC'), 'no upgrade when no contest');
 }));
 Promise.all(pending).then(() => console.log(n + ' passed')).catch(e => { console.error(e); process.exit(1); });

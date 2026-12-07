@@ -1241,6 +1241,11 @@ V2_GOALS_KIT = r"""<style>
   .gChips{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
   .gChip{font-size:12.5px;font-weight:600;border-radius:99px;padding:5px 10px;background:#F4F1EA;color:#14192B;white-space:nowrap}
   .gChip.ok{background:#E9EDF3;color:#1E3A5F}
+  /* [HOME-BTNS 08/12] יעדים בעיגולים (בית) — הושג = זהב */
+  .gRings{display:grid;grid-template-columns:repeat(4,1fr);gap:8px 6px;margin-top:8px}
+  .gRing{display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center;min-width:0}
+  .gRing svg{width:54px;height:54px}
+  .gRing .n{font-size:12px;font-weight:600;color:#3D4B5E;line-height:1.2}
   .gk-ag{background:#fff;border-radius:20px;box-shadow:0 6px 20px rgba(30,58,95,.06);padding:14px}
   .gk-ag.off{opacity:.62}
   .gk-ag .an{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:800;font-size:15px;color:#1E3A5F}
@@ -1553,6 +1558,28 @@ function goalsChipsHtml(j){
   h += '<span class="gChip' + (gNum(c.missed) === 0 ? ' ok' : '') + '">שיחות ' + gShow(c.missed) + '</span>';
   return '<div class="gChips">' + h + '</div>';
 }
+function goalsRingsHtml(j){   // [HOME-BTNS 08/12] אותם נתונים של הצ'יפים — עיגול לכל יעד
+  var d = goalsData(j), p = d.week || {counts: d.counts, targets: d.targets}, h = '';
+  var ring = function(label, v, t, done, txt){
+    var L = 2 * Math.PI * 21, pc = (t && v != null) ? Math.max(0, Math.min(1, v / t)) : (done ? 1 : 0);
+    var fs = txt.length > 5 ? 10.5 : 12.5;
+    return '<div class="gRing"><svg viewBox="0 0 54 54" aria-hidden="true"><circle cx="27" cy="27" r="21" fill="none" stroke="#EEE9DD" stroke-width="5"/>' +
+      (pc > 0 ? '<circle cx="27" cy="27" r="21" fill="none" stroke="' + (done ? '#C29435' : '#2C4C77') + '" stroke-width="5" stroke-linecap="round" stroke-dasharray="' +
+      (L * pc).toFixed(1) + ' ' + L.toFixed(1) + '" transform="rotate(-90 27 27)"/>' : '') +
+      '<text x="27" y="31" text-anchor="middle" font-family="Heebo,sans-serif" font-weight="800" font-size="' + fs + '" fill="#1E3A5F">' + txt + '</text></svg>' +
+      '<div class="n">' + label + '</div></div>';
+  };
+  GOALS_DEFS.forEach(function(g){
+    if (gHide(g.k, d.month || p)) return;
+    var c = gNum(p.counts[g.k]), tv = gNum(p.targets[g.k]) || 0;
+    h += ring(g.chip, c, tv, goalIsDone(p.counts[g.k], tv), gShow(p.counts[g.k]) + '/' + gShow(p.targets[g.k]));
+  });
+  var cc = d.counts, f = cc.followups, fu = f && gNum(f.due), fd = f && gNum(f.done);
+  h += ring('פולו-אפ היום', fd, fu, !!(fu && fd >= fu), f ? gShow(fd) + '/' + gShow(fu) : '—');
+  var ms = gNum(cc.missed);
+  h += ring('שיחות פתוחות', ms === 0 ? 1 : 0, 1, ms === 0, gShow(cc.missed));
+  return '<div class="gRings">' + h + '</div>';
+}
 /* הנכס החם שלי (בית). p=null → מצב ריק מעוצב */
 function hotMineHtml(p){
   if (!p) return '<div class="gk-empty"><div class="gk-eic">' + GOALS_IC.fire + '</div><b>עוד לא סימנת נכס חם</b>' +
@@ -1716,6 +1743,209 @@ function sheetSave(){
 </script></body></html>'''
 
 # ── מסך הבית (עיצוב 14a) + בריף הבוקר (עיצוב 13a — סטורי 4 כרטיסים) ─────────
+# ── [DAILY-CHALLENGE 08/12] האתגר היומי — כרטיס ראשון בסטורי של הבית. מוזרק ב-<!--DC_KIT--> ──
+V2_DC_KIT = r'''<style>
+/* [DAILY-CHALLENGE 08/12] האתגר היומי — כרטיס ראשון בסטורי. נוסח ועיצוב: docs/handoff/mockups/daily-challenge-mockup.html (remax-family) */
+.dc{width:100%;max-width:520px;margin:0 auto;color:#fff;transform-origin:top center}
+.dc button{font-family:inherit;border:0;background:none;color:inherit;cursor:pointer;text-align:inherit}
+.dc .hero{position:relative;background:linear-gradient(135deg,#B98A2C 0%,#E4C56B 55%,#F1DC97 100%);color:#231700;padding:12px 20px 42px;clip-path:polygon(0 0,100% 0,100% 80%,0 100%);overflow:hidden;border-radius:18px 18px 0 0}
+.dc .hero:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(115deg,rgba(255,255,255,.13) 0 2px,transparent 2px 26px)}
+.dc .hero:after{content:"5";position:absolute;left:-14px;bottom:-30px;font-size:170px;font-weight:900;line-height:1;color:rgba(35,23,0,.09)}
+.dc .hero>*{position:relative;z-index:1}
+.dc .brand{display:flex;align-items:center;gap:8px;font-weight:800;font-size:14px;min-height:24px}
+.dc .pill{margin-inline-start:auto;background:#231700;color:#E4C56B;border-radius:999px;padding:4px 12px;font-size:12px;font-weight:700}
+.dc h1{font-size:36px;font-weight:900;line-height:.95;letter-spacing:-1px;margin:6px 0 0}
+.dc .hero p{font-size:14.5px;font-weight:700;margin:4px 0 0}
+.dc .prog{display:flex;align-items:center;gap:12px;margin:-26px 12px 0;position:relative;z-index:2;background:#16294A;border:1px solid rgba(228,197,107,.35);border-radius:18px;padding:8px 14px;box-shadow:0 14px 30px rgba(0,0,0,.35)}
+.dc .ring{width:48px;height:48px;flex:none;position:relative}
+.dc .ring svg{width:48px;height:48px;transform:rotate(-90deg)}
+.dc .ring circle{fill:none;stroke-width:6}
+.dc .ring .bg{stroke:rgba(255,255,255,.14)}
+.dc .ring .fg{stroke:#E4C56B;stroke-linecap:round;stroke-dasharray:157;stroke-dashoffset:157;transition:stroke-dashoffset .5s cubic-bezier(.3,1.4,.5,1)}
+.dc .ring b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:900;color:#E4C56B}
+.dc .prog strong{display:block;font-size:17px;font-weight:800;line-height:1.15}
+.dc .prog span{font-size:12.5px;color:#9FB2CC}
+.dc .list{padding:8px 0 0}
+.dc .it{display:flex;align-items:center;gap:11px;padding:8px 12px;margin-bottom:6px;background:linear-gradient(135deg,rgba(255,255,255,.075),rgba(255,255,255,.03));border:1px solid rgba(255,255,255,.12);border-radius:18px;opacity:0;transform:translateY(14px);animation:dcIn .5s forwards}
+.dc .it:nth-child(2){animation-delay:.08s}.dc .it:nth-child(3){animation-delay:.16s}.dc .it:nth-child(4){animation-delay:.24s}.dc .it:nth-child(5){animation-delay:.32s}
+@keyframes dcIn{to{opacity:1;transform:none}}
+.dc .chk{width:44px;height:44px;border-radius:13px;border:3px solid #E4C56B;flex:none;display:flex;align-items:center;justify-content:center;transition:.2s}
+.dc .chk svg{width:26px;height:26px;stroke:#231700;stroke-width:3.4;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:30;stroke-dashoffset:30;transition:stroke-dashoffset .3s .05s}
+.dc .it.on .chk{background:#E4C56B;transform:scale(1.06)}
+.dc .it.on{background:linear-gradient(135deg,rgba(228,197,107,.2),rgba(228,197,107,.06));border-color:rgba(228,197,107,.5)}
+.dc .it.on .chk svg{stroke-dashoffset:0}
+.dc .tx{flex:1;min-width:0;padding:3px 0}
+.dc .tx h2{font-size:19px;font-weight:800;line-height:1.1;margin:0;text-decoration:underline dashed rgba(228,197,107,.6) 2px;text-underline-offset:6px}
+.dc .tx small{display:block;font-size:12.5px;color:#B5C5DA;margin-top:4px;line-height:1.35}
+.dc .it.on .tx h2{color:#E4C56B}
+.dc .pts{flex:none;max-width:82px;text-align:center;background:rgba(228,197,107,.14);border:1px solid rgba(228,197,107,.3);border-radius:12px;padding:6px 7px;color:#E4C56B;font-weight:800;font-size:12px;line-height:1.2}
+.dc .hint2{display:flex;align-items:center;gap:8px;justify-content:center;color:#9FB2CC;font-size:12.5px;margin:2px 0 0}
+.dc .hint2 i{width:8px;height:8px;border-radius:50%;background:#E4C56B;animation:dcPu 1.4s infinite}
+@keyframes dcPu{50%{opacity:.25;transform:scale(.6)}}
+.dc .bot{margin:8px 0 0;background:linear-gradient(135deg,#2E6BD6,#1E4FB0);border-radius:18px;padding:11px 14px;text-align:center;box-shadow:0 12px 28px rgba(46,107,214,.35)}
+.dc .bot b{display:block;font-size:18px;font-weight:800}
+.dc .bot span{font-size:13px;color:#DCE8FB}.dc .bot span:empty{display:none}
+.dc .bot.done{background:linear-gradient(135deg,#C29435,#E4C56B);color:#231700;box-shadow:0 12px 28px rgba(228,197,107,.3)}
+.dc .bot.done span{color:#4A3600}
+.dc .eod{margin-top:9px;padding-top:9px;border-top:1.5px dashed rgba(255,255,255,.4)}
+.dc .eod em{display:block;font-style:normal;font-size:12px;font-weight:700;opacity:.85;letter-spacing:.3px}
+.dc .eod strong{display:block;font-size:17px;font-weight:800;line-height:1.2;margin-top:2px}
+.dc .eod i{font-style:normal;font-size:13.5px;font-weight:700;opacity:.92}
+.dc .bot.done .eod{border-top-color:rgba(35,23,0,.35)}
+.dc .go{display:flex;gap:10px;align-items:center;justify-content:center;margin-top:10px}
+.dc .go .bMain{flex:1;max-width:260px;padding:12px 0}
+/* חלון הדוגמה */
+#dcOv{position:fixed;inset:0;background:rgba(5,10,20,.72);display:none;align-items:flex-end;justify-content:center;z-index:75;backdrop-filter:blur(3px)}
+#dcOv.show{display:flex}
+#dcOv .sh{background:#F2EFE7;color:#1E3A5F;width:100%;max-width:520px;border-radius:26px 26px 0 0;padding:14px 20px calc(env(safe-area-inset-bottom,0px) + 22px);max-height:88vh;overflow:auto;animation:dcUp .32s cubic-bezier(.2,.9,.3,1);font-family:Heebo,sans-serif}
+@keyframes dcUp{from{transform:translateY(100%)}}
+#dcOv button{font-family:inherit;border:0;cursor:pointer}
+#dcOv .grab{width:44px;height:5px;border-radius:9px;background:#CFCBBF;margin:0 auto 14px}
+#dcOv .hd{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+#dcOv .ex{background:#1E3A5F;color:#E4C56B;border-radius:999px;font-size:12px;font-weight:700;padding:3px 11px}
+#dcOv .x{margin-inline-start:auto;width:44px;height:44px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;color:#6B7280}
+#dcOv h3{font-size:24px;font-weight:900;line-height:1.1;margin:0}
+#dcOv .why{font-size:15px;color:#5B6472;margin:6px 0 14px;line-height:1.45}
+#dcOv .card{background:#fff;border-radius:20px;box-shadow:0 6px 20px rgba(30,58,95,.06);padding:16px;margin-bottom:12px}
+#dcOv .card .t{font-size:17px;font-weight:800}
+#dcOv .card .s{font-size:13px;color:#6B7280;margin-top:2px}
+#dcOv .row{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+#dcOv .b{border-radius:12px;padding:11px 14px;font-size:14.5px;font-weight:700;flex:1;text-align:center;min-height:44px;box-sizing:border-box}
+#dcOv .bg{background:#157A43;color:#fff}#dcOv .bb{background:#2E6BD6;color:#fff}#dcOv .by{background:#E4C56B;color:#231700}#dcOv .bw{background:#fff;border:1.5px solid #D9D5C9;color:#1E3A5F}
+#dcOv .chip{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12.5px;font-weight:700}
+#dcOv .cy{background:#FBF3DC;color:#7A5E1C}#dcOv .cb{background:#E7EFFC;color:#2E6BD6}
+#dcOv .msg{background:#E6F6EC;border-radius:14px 14px 4px 14px;padding:11px 13px;font-size:14.5px;line-height:1.45;color:#16402A;margin-top:12px}
+#dcOv table{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:8px}
+#dcOv td,#dcOv th{padding:8px 4px;border-bottom:1px solid #EFECE3;text-align:right}
+#dcOv th{color:#6B7280;font-weight:600;font-size:12px}
+#dcOv td:last-child{font-weight:800}
+#dcOv .two{display:flex;gap:10px;margin-top:12px}
+#dcOv .two div{flex:1;background:#F7F5EF;border-radius:14px;padding:12px;text-align:center;font-size:13px;color:#5B6472}
+#dcOv .two b{display:block;color:#1E3A5F;font-size:15px;margin-bottom:2px}
+#dcOv .steps{counter-reset:s;margin:4px 0 0;padding:0}
+#dcOv .steps li{list-style:none;counter-increment:s;display:flex;gap:10px;align-items:flex-start;font-size:15px;padding:7px 0;line-height:1.4}
+#dcOv .steps li:before{content:counter(s);flex:none;width:24px;height:24px;border-radius:50%;background:#1E3A5F;color:#E4C56B;font-weight:800;font-size:13px;display:flex;align-items:center;justify-content:center;margin-top:1px}
+#dcOv .del{width:44px;height:44px;border-radius:12px;background:#FBEDED;display:flex;align-items:center;justify-content:center;flex:none}
+#dcOv .note{font-size:12px;color:#8A8676;text-align:center;margin-top:6px}
+#dcOv .acts{display:flex;gap:8px}
+</style>
+<script>
+/* [DAILY-CHALLENGE 08/12] האתגר היומי. סימון = ידני (במכשיר, מתאפס כל יום) או אוטומטי:
+   יומן הפעילות של היום (/v2/api/challenge/today) + היעדים (GJ). מצויר מיד מהמצב השמור — הספירה מתעדכנת ברקע. */
+var DC_IT=[
+ {h:'פניתי לנכס נולד',s:'לפני שמתווך אחר מגיע לבעלים',p:'הגיוס הבא',go:'/v2/newborn',gol:'לנכס נולד',
+  why:'נכס חדש נכנס לאפי ברגע שהוא עולה. מי שפונה ראשון לבעלים הוא זה שקובע את הפגישה.',
+  ex:'<div class="card"><span class="chip cy">חדש היום</span><div class="t" style="margin-top:8px">הגפן 12, קרית ביאליק</div><div class="s">דירה · 4 חד׳ · 105 מ״ר · קומה 3 · 1,890,000 ₪</div><div class="row"><span class="b bg">וואטסאפ</span><span class="b bg">חייג</span><span class="b bw">פגישה</span></div><div class="msg">שלום דנה, ראיתי שפרסמת את הדירה בהגפן 12. יש לי קונים שמחפשים בדיוק באזור הזה. אפשר לקפוץ לראות אותה השבוע?</div></div>',
+  st:['פותחים את "נכס נולד" באפי','בוחרים נכס שירד מחיר או חדש מהיום','לוחצים וואטסאפ או חייג — ההודעה כבר מנוסחת']},
+ {h:'שלחתי CMA ללקוח',s:'לפני הפגישה · <b style="color:#E4C56B;font-weight:800">רושם ראשוני</b>',p:'אמון מהרגע הראשון',go:'/v2/kits',gol:'לתיקי הפרזנטציה',
+  why:'לקוח שראה עסקאות אמיתיות באזור מגיע לפגישה מוכן, ואתם נכנסים כמומחים.',
+  ex:'<div class="card"><div class="t">השוואת עסקאות · הגפן, קרית ביאליק</div><div class="s">עסקאות שנסגרו באזור</div><table><tr><th>כתובת</th><th>חדרים</th><th>תאריך</th><th>מחיר</th></tr><tr><td>הגפן 8</td><td>4</td><td>09/2026</td><td>1,820,000</td></tr><tr><td>הזית 3</td><td>4</td><td>07/2026</td><td>1,870,000</td></tr><tr><td>הרימון 15</td><td>4.5</td><td>06/2026</td><td>1,950,000</td></tr></table><div class="row"><a class="b by" style="text-decoration:none;display:block" target="_blank" rel="noopener" href="https://remax-bot.onrender.com/k/cPLpMeM96JESguQ35ZYnbQ?me=1">דוגמה לתיק נכס מקצועי</a></div></div>',
+  st:['מפיקים השוואת עסקאות לכתובת של הלקוח','שולחים לו בוואטסאפ יום לפני הפגישה','בפגישה מדברים על מספרים, לא על תחושות']},
+ {h:'סימנתי נכס חם',s:'מגדיל חשיפה באתר הנכסים וב-TV במשרד',p:'יותר חשיפה',go:'/v2/props?mine=1',gol:'לנכסים שלי',
+  why:'נכס חם מופיע בסטורי של כל המשרד, ב-TV במשרד ובאתר הנכסים, עם מעל 5,800 כניסות בחודש. לחיצה אחת ב"נכסים שלי".',
+  ex:'<div class="card"><span class="chip cb">הנכס שלי</span> <span class="chip cy">בלעדי</span><div class="t" style="margin-top:8px">הדקל 7, קרית מוצקין</div><div class="s">דירת גן · 5 חד׳ · 2,450,000 ₪</div><div class="row"><span class="b by">נכס חם · בבריף</span></div><div class="two"><div><b>אתר הנכסים</b>מעל 5,800 כניסות בחודש</div><div><b>TV במשרד</b>רץ בסבב כל היום</div></div></div>',
+  st:['פותחים "נכסים" ← "שלי"','לוחצים "סמן כנכס חם" על הנכס','הנכס עולה לסטורי, ל-TV ולאתר']},
+ {h:'3 קונים חדשים',s:'סימון קונה חם · מחיקת קונה · דף קונה',p:'טיפול נכון בקונים',go:'/v2/buyers',gol:'לקונים',
+  why:'רשימת קונים נקייה ומעודכנת היא מה שסוגר עסקאות: מוסיפים חדשים, מסמנים את החמים, מוחקים את מי שכבר לא רלוונטי ושולחים דף קונה.',
+  ex:'<div class="card"><div style="display:flex;gap:10px;align-items:center"><div style="flex:1"><div class="t">רועי לוי <span class="chip cy">חם</span></div><div class="s">4 חד׳ בקרית ביאליק · עד 2,000,000 ₪</div></div><div class="del"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#C24040" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></div></div><div class="row"><span class="b bb">התאמת נכסים</span><span class="b bg">שלח קישור ללקוח</span></div><div class="s" style="margin-top:10px">דף קונה · 6 נכסים · 2 מתאים · 1 ראיתי</div></div>',
+  st:['מוסיפים כל קונה חדש מהשיחות של היום','מסמנים "חם" למי שרציני ומוחקים את מי שסגר','שולחים את הקישור לדף הקונה ללקוח']},
+ {h:'פרסמתי 2 נכסים שלי',s:'רילס · סטורי · פוסט',p:'נוכחות ברשתות',go:'/v2/props?mine=1',gol:'לנכסים שלי',
+  why:'נכס שמתפרסם ברשתות מגיע לקונים שלא מחפשים ביד2, ובעל הנכס רואה שעובדים בשבילו. אפי מכין את הרילס, הסטורי והפוסט לבד.',
+  ex:'<div class="card"><span class="chip cb">הנכס שלי</span><div class="t" style="margin-top:8px">הדקל 7, קרית מוצקין</div><div class="s">דירת גן · 5 חד׳ · 2,450,000 ₪</div><div class="row"><span class="b by">רילס</span><span class="b by">סטורי</span><span class="b bb">פוסט</span></div><div class="s" style="margin-top:10px">פורסם היום · פייסבוק ואינסטגרם</div></div>',
+  st:['פותחים "נכסים" ← "שלי"','בוחרים נכס ולוחצים רילס, סטורי או פוסט','חוזרים על זה לנכס שני']}
+];
+var DC_CK='<svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg>';
+function dcDay(){ var d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+function dcWho(){ return (typeof ME !== 'undefined' && ME && ME.phone) ? ME.phone : 'x'; }
+function dcGet(k){ try{ return JSON.parse(localStorage.getItem(k + dcDay() + ':' + dcWho()) || '{}') || {}; }catch(e){ return {}; } }
+function dcPut(k, v){ try{ localStorage.setItem(k + dcDay() + ':' + dcWho(), JSON.stringify(v)); }catch(e){} }
+var DC_MAN = null, DC_A = null;
+function dcState(){ if (DC_MAN === null) DC_MAN = dcGet('v2dc:'); if (DC_A === null) DC_A = dcGet('v2dcA:'); }
+function dcAuto(){   // אילו משימות מתסמנות לבד — היום, לפי מה שנרשם
+  dcState();
+  var a = DC_A || {}, n = function(v){ return (typeof v === 'number' && isFinite(v)) ? v : 0; };
+  var me = (typeof GJ !== 'undefined' && GJ && GJ.view === 'agent' && GJ.me && GJ.me.counts) ? GJ.me.counts : {};
+  return [
+    Math.max(n(a.nb), n(me.nb_wa)) >= 1,
+    n(a.cma) >= 1,
+    n(a.hot) >= 1,
+    Math.max(n(a.buyers), n(me.buyers)) >= 3,
+    Math.max(n(a.pub), n(me.videos) + n(me.groups)) >= 2
+  ];
+}
+function dcOn(i){ dcState(); return !!(DC_MAN[i] || dcAuto()[i]); }
+function dcLoad(){
+  if (typeof TOK === 'undefined' || !TOK) return;
+  GET('/v2/api/challenge/today').then(function(j){
+    if (!j || !j.ok) return;
+    DC_A = j.done || {}; dcPut('v2dcA:', DC_A);
+    dcRefresh();
+  }).catch(function(){});
+}
+function dcHtml(){
+  var h = '<div class="dc" id="dcW"><div class="hero"><div class="brand"><span id="dcBrand">' + esc((typeof M !== 'undefined' && M.office) || '') +
+    '</span><span class="pill">כל יום מחדש</span></div><h1>האתגר היומי</h1><p>חמש משימות ביום. זה כל הסיפור.</p></div>' +
+    '<div class="prog"><div class="ring"><svg viewBox="0 0 58 58"><circle class="bg" cx="29" cy="29" r="25"/><circle class="fg" id="dcFg" cx="29" cy="29" r="25"/></svg><b id="dcCnt">0/5</b></div>' +
+    '<div><strong id="dcPt">מתחילים?</strong><span id="dcPs">סמנו כל משימה שעשיתם היום</span></div></div><div class="list">';
+  DC_IT.forEach(function(it, i){
+    h += '<div class="it' + (dcOn(i) ? ' on' : '') + '"><button class="chk" aria-label="סימון: ' + it.h + '" onclick="dcTog(' + i + ')">' + DC_CK + '</button>' +
+      '<button class="tx" onclick="dcEx(' + i + ')"><h2>' + it.h + '</h2><small>' + it.s + '</small></button><div class="pts">' + it.p + '</div></div>';
+  });
+  h += '</div><div class="hint2"><i></i>לחצו על כותרת כדי לראות דוגמה</div>' +
+    '<div class="bot" id="dcBot"><b id="dcBb"></b><span id="dcBs"></span><div class="eod"><em>לפני שסוגרים את היום</em><strong>מחקו וטפלו ב״דורש טיפול״</strong><i>זה יעשה לכם סדר!</i></div></div>' +
+    '<div class="go"><button class="bMain" onclick="' + (total() > 1 ? 'nextCard()' : 'closeStory()') + '">' + (total() > 1 ? 'המשך לסטורי' : 'בוא נתחיל את היום') + '</button>' +
+    '<button class="skip" onclick="closeStory()">דלג לדשבורד</button></div></div>';
+  return h;
+}
+function dcUpd(){
+  var w = el('dcW'); if (!w) return;
+  var on = DC_IT.map(function(_, i){ return dcOn(i); }), n = on.filter(Boolean).length, left = 5 - n;
+  var its = w.querySelectorAll('.it'); for (var i = 0; i < its.length; i++) its[i].classList.toggle('on', on[i]);
+  var br = el('dcBrand'); if (br && typeof M !== 'undefined' && M.office) br.textContent = M.office;
+  el('dcCnt').textContent = n + '/5';
+  el('dcFg').style.strokeDashoffset = 157 - 157 * n / 5;
+  var wd = ['', 'משימה אחת', 'שתי משימות', 'שלוש משימות', 'ארבע משימות', 'חמש משימות'];
+  el('dcPt').textContent = n === 0 ? 'מתחילים?' : n === 5 ? 'יום מושלם.' : 'יפה, ממשיכים';
+  el('dcPs').textContent = n === 5 ? 'עשית את כל החמש היום' : 'סמנו כל משימה שעשיתם היום';
+  el('dcBot').className = 'bot' + (n === 5 ? ' done' : '');
+  el('dcBb').textContent = n === 5 ? 'סגרת את האתגר היומי' : left === 1 ? 'נשארה לך משימה אחת. סוגרים אותה?' : 'נשארו לך ' + wd[left] + '. יוצאים לדרך?';
+  el('dcBs').textContent = n === 5 ? 'מחר מתחילים מחדש' : '';
+}
+function dcRefresh(){ if (typeof STORY !== 'undefined' && STORY.open && STORY.i === 0) dcUpd(); }
+function dcTog(i){
+  dcState();
+  if (!DC_MAN[i] && dcAuto()[i]){ toast('סומן לבד לפי מה שעשית היום'); return; }
+  DC_MAN[i] = !DC_MAN[i]; dcPut('v2dc:', DC_MAN); dcUpd();
+}
+function dcFit(){   // [דרישת אייל] בלי גלילה — מקטינים את הכרטיס כשהמסך נמוך
+  var w = el('dcW'), b = el('storyBody'); if (!w || !b) return;
+  w.style.zoom = 1;
+  for (var k = 0; k < 4; k++){
+    var hh = w.getBoundingClientRect().height, avail = b.clientHeight - 4;
+    if (hh <= avail || avail <= 0) break;
+    w.style.zoom = (parseFloat(w.style.zoom) || 1) * avail / hh * 0.99;
+  }
+}
+function dcEx(i){
+  var it = DC_IT[i], on = dcOn(i), ov = el('dcOv');
+  if (!ov){ ov = document.createElement('div'); ov.id = 'dcOv';
+    ov.addEventListener('click', function(e){ if (e.target === ov) dcClose(); }); document.body.appendChild(ov); }
+  if (typeof pauseStory === 'function') pauseStory();
+  ov.innerHTML = '<div class="sh"><div class="grab"></div><div class="hd"><span class="ex">דוגמה</span><button class="x" aria-label="סגירה" onclick="dcClose()">×</button></div>' +
+    '<h3>' + it.h + '</h3><div class="why">' + it.why + '</div>' + it.ex +
+    '<div class="card"><div class="t" style="font-size:16px">איך עושים את זה</div><ol class="steps">' + it.st.map(function(s){ return '<li>' + s + '</li>'; }).join('') + '</ol></div>' +
+    '<div class="acts"><button class="b bb" onclick="dcGo(' + i + ')">' + it.gol + '</button>' +
+    '<button class="b by" onclick="' + (on ? 'dcClose()' : 'dcTog(' + i + ');dcClose()') + '">' + (on ? 'סגירה' : 'עשיתי את זה היום') + '</button></div>' +
+    '<div class="note">הנתונים בדוגמה בדויים</div></div>';
+  ov.classList.add('show');
+}
+function dcClose(){ var ov = el('dcOv'); if (ov) ov.classList.remove('show'); if (typeof STORY !== 'undefined' && STORY.open && STORY.i === 0){ STORY.paused = false; el('storyHint').textContent = 'סמנו מה שעשיתם · לחצו על כותרת לדוגמה'; } }
+function dcGo(i){ dcClose(); try{ closeStory(); }catch(e){} location.href = DC_IT[i].go; }
+document.addEventListener('keydown', function(e){ if (e.key === 'Escape') dcClose(); });
+window.addEventListener('resize', function(){ if (typeof STORY !== 'undefined' && STORY.open && STORY.i === 0) dcFit(); });
+</script>
+'''
+
 V2_HOME_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>בית</title>
@@ -1754,8 +1984,8 @@ V2_HOME_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset=
   .briefBar .ic img{width:26px;height:26px;object-fit:contain;border-radius:6px;background:#fff;padding:2px}
   .briefBar .t{font-size:14.5px;font-weight:800;color:#fff}
   .briefBar .s{font-size:12px;color:rgba(255,255,255,.6)}
-  .briefBar .cta{background:#E4C56B;color:#1E3A5F;border-radius:11px;padding:9px 15px;font-size:12.5px;
-      font-weight:800;white-space:nowrap;border:0;cursor:pointer;font-family:inherit}
+  .briefBar .cta{background:#E4C56B;color:#1E3A5F;border-radius:12px;padding:12px 20px;font-size:14px;min-height:44px;
+      font-weight:800;white-space:nowrap;border:0;cursor:pointer;font-family:inherit}   /* [DC 08/12] 'האתגר היומי' — יותר מקום */
   .qa{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .qa .a{border-radius:18px;padding:14px 16px;display:flex;align-items:center;gap:11px;cursor:pointer;min-height:44px;min-width:0}
   .qa .a .ic{width:32px;height:32px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
@@ -1766,6 +1996,17 @@ V2_HOME_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset=
   .qa .gold .l{color:#231700}
   .qa .blue .ic,.qa .gold .ic{background:rgba(255,255,255,.18)}
   .qa .lite{background:#fff;border:1.5px solid #E9E4D8}
+  /* [HOME-BTNS 08/12] הנכסים שלי + CMA (נייבי), אתר הנכסים שלי (רוחב מלא) */
+  .qa .navy{background:#1E3A5F;box-shadow:0 6px 16px rgba(30,58,95,.22)}
+  .qa .navy .l{color:#fff}
+  .qa .navy .ic{background:rgba(255,255,255,.14)}
+  .qa .qs{font-size:12px;color:#6E7683;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .qa .navy .qs{color:#C9D3E2}
+  .qa .wide{grid-column:1 / -1}
+  .qa .siteB{display:flex;gap:8px;flex-shrink:0}
+  .qa .siteB button{min-height:44px;border-radius:12px;font:700 14px Heebo,sans-serif;cursor:pointer;padding:0 14px;
+      background:#fff;color:#1E3A5F;border:1.5px solid #D9D5C9}
+  .qa .siteB .show{background:#1E3A5F;color:#fff;border-color:#1E3A5F;padding:0 24px;font-size:15px}
   .qaBadge{display:none;position:absolute;top:-7px;left:-4px;background:#C29435;color:#231700;font-size:12px;
       font-weight:800;min-width:20px;height:20px;border-radius:999px;padding:0 6px;align-items:center;
       justify-content:center;box-shadow:0 2px 6px rgba(194,148,53,.35)}
@@ -2032,9 +2273,9 @@ V2_HOME_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset=
       <div class="ic"><img src="/assets/logo" alt="" onerror="this.style.display='none'"></div>
       <div style="flex:1;display:flex;flex-direction:column;gap:1px">
         <div class="t" id="briefTitle">סטורי נכסים חמים</div>
-        <div class="s" id="briefSum">הנכסים החמים של המשרד + הסיכום שלך</div>
+        <div class="s" id="briefSum">האתגר היומי + הנכסים החמים של המשרד</div>
       </div>
-      <button class="cta" id="briefCta">צפה</button>
+      <button class="cta" id="briefCta">האתגר היומי</button>
     </div>
 
     <div class="qa">
@@ -2045,6 +2286,14 @@ V2_HOME_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset=
       <div class="a gold" onclick="location.href='/v2/sigs'">
         <div class="ic"><svg width="15" height="15" viewBox="0 0 16 16"><path d="M10.5 2.5l3 3L6 13l-3.7.7L3 10z" fill="none" stroke="#231700" stroke-width="1.7" stroke-linejoin="round"/></svg></div>
         <div class="l">חתימות</div>
+      </div>
+      <div class="a navy" onclick="location.href='/v2/props?mine=1'">   <!-- [HOME-BTNS 08/12] -->
+        <div class="ic"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 2l1.8 3.8 4.1.5-3 2.8.8 4.1L8 11.2 4.3 13.2l.8-4.1-3-2.8 4.1-.5z" fill="none" stroke="#E4C56B" stroke-width="1.5" stroke-linejoin="round"/></svg></div>
+        <div style="flex:1;min-width:0"><div class="l">הנכסים שלי</div><div class="qs" id="mineSum"></div></div>
+      </div>
+      <div class="a navy" onclick="location.href='/v2/kits'">
+        <div class="ic"><svg width="16" height="16" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" rx="2.5" fill="none" stroke="#E4C56B" stroke-width="1.6"/><path d="M5 11V8M8 11V5.5M11 11V7" stroke="#E4C56B" stroke-width="1.7" stroke-linecap="round"/></svg></div>
+        <div style="flex:1;min-width:0"><div class="l">CMA / תיק פרזנטציה</div><div class="qs">ניתוח שוק ותיק</div></div>
       </div>
       <div class="a lite" onclick="location.href='/v2/meets'">   <!-- [HOME 21/10] במקום "חיפוש קונה AI" (נגיש ממסך הקונים) — אייל -->
         <div class="ic" style="background:#EAF0FA"><svg width="15" height="15" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2.2" fill="none" stroke="#2E6BD6" stroke-width="1.6"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="#2E6BD6" stroke-width="1.6" stroke-linecap="round"/></svg></div>
@@ -2059,12 +2308,17 @@ V2_HOME_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset=
         <div class="l">תהליכים</div>
         <div class="qaBadge" id="dealsBadge"></div>
       </div>
-      <div class="a lite" onclick="location.href = (M.role === 'admin') ? '/v2/props' : '/v2/props?mine=1'">
+      <div class="a lite" onclick="location.href='/v2/props?tab=office'">
         <div class="ic" style="background:#EAF0FA"><svg width="15" height="15" viewBox="0 0 16 16"><path d="M2 8L8 3l6 5v5a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H2.8A.8.8 0 0 1 2 13z" fill="none" stroke="#2E6BD6" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
         <div style="flex:1;min-width:0">
           <div class="l" id="propsT">נכסי המשרד</div>
           <div id="propsSum" style="font-size:12px;color:#6E7683;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
         </div>
+      </div>
+      <div class="a lite wide" id="siteTile" style="cursor:default">   <!-- [HOME-BTNS 08/12] הקישור לעמוד באתר -->
+        <div class="ic" style="background:#EAF0FA"><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="#2E6BD6" stroke-width="1.5"/><path d="M2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12" fill="none" stroke="#2E6BD6" stroke-width="1.3"/></svg></div>
+        <div style="flex:1;min-width:0"><div class="l" id="siteT">אתר הנכסים שלי</div><div class="qs">refamily.co.il</div></div>
+        <div class="siteB"><button onclick="siteCopy()">העתק</button><button class="show" onclick="siteShow()">הצג</button></div>
       </div>
     </div>
 
@@ -2126,6 +2380,7 @@ V2_HOME_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset=
   <div id="toast"></div>
 <!--GOALS_KIT-->
 <!--CONTEST_KIT-->
+<!--DC_KIT-->
 <script>
 var TOK = null;
 try{ TOK = localStorage.getItem('fbTok'); }catch(e){}
@@ -2495,7 +2750,6 @@ function loadData(){
       M.nbNew = ((nb && nb.results) || []).filter(function(r){ return r.ageDays === 0; })
         .map(function(r){ return {a: r.address || '', c: r.city || ''}; });
       _homeNbBadge();
-      if (STORY.open && STORY.i === CO + 3) renderCard(CO + 3);
     }],
     dialer: ['/v2/api/dialer/access', 0, function(a){ if (a && a.allowed) el('menuDialer').style.display = 'flex'; }]   // [DIALER 03/11]
   };
@@ -2510,7 +2764,6 @@ function loadData(){
   function paint(){
     renderDash();
     homeSnapSave();
-    if (STORY.open && STORY.i > CO) renderCard(STORY.i);   // רענון המספרים בכרטיס הנוכחי (לא כרטיס התחרות והיעדים — הם נטענים לבד)
   }
   function step(k){
     return GET(P[k][0]).then(function(j){ apply(k, j); paint(); })
@@ -2585,14 +2838,37 @@ function renderDash(){
   homeTiles();
   // הבאנר מציג "סטורי נכסים חמים" (#33b) — הכותרת מתעדכנת עם מספר הסוכנים כשה-brief נטען.
   // מנהל: נכסי כל המשרד; סוכן: שלו. "בבלעדיות" הישן היה למעשה גיוסי התקופה — עכשיו מפורש
-  if (M.role === 'admin') el('propsT').textContent = 'נכסי המשרד';
-  el('propsSum').textContent = ((M.role === 'admin' && M.listings) ? M.listings : M.props) + ' פעילים' +
-      (M.excl ? ' · ' + M.excl + ' גויסו בבלעדיות ' + (M.repLabel || 'השבוע') : '');
+  // [HOME-BTNS 08/12] 'הנכסים שלי' = הנכסים של המשתמש; 'נכסי המשרד' — מספר רק למנהל (לסוכן הדוח סופר רק את שלו)
+  el('mineSum').textContent = (M.props || M.ready) ? (M.props || 0) + ' פעילים' : '';
+  el('propsSum').textContent = (M.role === 'admin' && M.listings)
+      ? M.listings + ' פעילים' + (M.excl ? ' · ' + M.excl + ' גויסו בבלעדיות ' + (M.repLabel || 'השבוע') : '')
+      : '';
   careRender();
   // [CARE 02/12] המונה ליד התאריך = מה שב'דורש טיפול' (רק שלי) — היה כל הפגישות במשרד (448 למנהל)
   var open = CARE_LIST.length;
   el('dateTx').textContent = 'יום ' + HDAYS[new Date().getDay()] + ', ' + new Date().getDate() +
       ' ב' + HMON[new Date().getMonth()] + (open ? ' · ' + open + ' משימות פתוחות' : '');
+}
+/* [HOME-BTNS 08/12] אתר הנכסים שלי: סוכן/חבר צוות — העמוד שלו באתר (refamily.co.il/צוות/<שם>,
+   אותו slug כמו באתר); מנהל ומתאמת — 'אתר המשרד', דף הבית. השם מגיע מ-whoami (בלי בקשה נוספת). */
+var SITE_BASE = 'https://refamily.co.il';
+function siteSlug(n){ return String(n || '').replace(/[^\w\u0590-\u05FF]+/g, '-').replace(/-+/g, '-').replace(/^-+|-+$/g, ''); }
+function siteUrl(){
+  var sl = M.siteOffice ? '' : siteSlug(M.siteName);
+  return sl ? SITE_BASE + '/' + encodeURI('צוות/' + sl) : SITE_BASE + '/';
+}
+function siteInit(){
+  var t = el('siteT'); if (t) t.textContent = (M.siteOffice || !siteSlug(M.siteName)) ? 'אתר המשרד' : 'אתר הנכסים שלי';
+}
+function siteShow(){ window.open(siteUrl(), '_blank'); }
+function siteCopyOld(u){
+  try{ var ta = document.createElement('textarea'); ta.value = u; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select(); var ok = document.execCommand('copy'); ta.remove(); return ok; }catch(e){ return false; }
+}
+function siteCopy(){
+  var u = siteUrl(), done = function(){ toast('הקישור הועתק'); }, old = function(){ if (siteCopyOld(u)) done(); else window.prompt('הקישור לעמוד שלך:', u); };
+  try{ if (navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(u).then(done, old); return; } }catch(e){}
+  old();
 }
 /*CARE_KIT*/
 function goDraft(di){   // המשך טיוטא מ"דורש טיפול" — ישר לטופס ההחתמה
@@ -2620,7 +2896,7 @@ GET('/v2/api/brief').then(function(j){
   B = j; B._loaded = true;
   try{ localStorage.setItem('v2c:brief', JSON.stringify(j)); }catch(e){}
   briefTitleSync();
-  if (STORY.open && STORY.i === CO + 1) renderCard(CO + 1);
+  if (STORY.open && STORY.i === 0){ setBars(0); dcUpd(); }   // [DC 08/12] מספר הכרטיסים (נכסים חמים) התעדכן
   hotMineRender();
 }).catch(function(){});
 
@@ -2630,7 +2906,7 @@ GJ = goalsCacheGet(TOK) || undefined;   // מיד מהעותק השמור (או�
 function goalsMiniRender(){
   var j = (GJ === undefined) ? null : GJ;
   el('goalsMiniT').textContent = j ? goalsMiniTitle(j) : 'היעדים שלי להיום';
-  el('goalsMiniC').innerHTML = goalsChipsHtml(j);
+  el('goalsMiniC').innerHTML = j ? goalsRingsHtml(j) : goalsChipsHtml(j);   // [HOME-BTNS 08/12] עיגולים
   try{ homeTiles(); }catch(e){}
 }
 function goalsLoad(tries){
@@ -2639,10 +2915,10 @@ function goalsLoad(tries){
     var wasLoading = (GJ === undefined);   // מציירים מחדש רק את מצב 'טוען' — לא קופצים באמצע קריאה
     GJ = j; goalsCachePut(TOK, j);
     goalsMiniRender();
-    if (wasLoading && STORY.open && STORY.i === CO) renderCard(CO);
+    dcRefresh();   // [DC 08/12] האתגר נשען גם על ספירות היעדים
   }).catch(function(){
     if ((tries || 0) < 2){ setTimeout(function(){ goalsLoad((tries || 0) + 1); }, 4000); return; }
-    if (GJ === undefined){ GJ = null; goalsMiniRender(); if (STORY.open && STORY.i === CO) renderCard(CO); }
+    if (GJ === undefined){ GJ = null; goalsMiniRender(); }
   });
 }
 goalsMiniRender();
@@ -2659,7 +2935,7 @@ function contestLoad(tries){
     if (!j || !j.ok) throw new Error('contest');
     CJ = j; contestCachePut(TOK, j);
     // [FIX3] הסטורי הראשון של היום נפתח לפני שהתחרות נטענה — אם עדיין על הכרטיס הראשון, עוברים לכרטיס התחרות
-    if (STORY.open && CO === 0 && STORY.i === 0 && j.mode){ CO = 1; CS = j; renderCard(0); }
+    if (STORY.open && CO === 0 && STORY.i === 0 && j.mode){ CO = 1; CS = j; setBars(0); dcUpd(); }   // [DC 08/12] התחרות אחרי האתגר
   }).catch(function(){
     if ((tries || 0) < 2){ setTimeout(function(){ contestLoad((tries || 0) + 1); }, 4000); return; }
     if (CJ === undefined) CJ = null;
@@ -2691,7 +2967,8 @@ function hotMineLoad(){
 }
 function seenKey(){ return 'v2BriefSeen'; }
 function openStory(fromBar){
-  STORY.open = true; STORY.i = 0;   // [GOALS 28/10] כרטיס 0 = היעדים ([CONTEST] או התחרות, כשיש)
+  STORY.open = true; STORY.i = 0;   // [DC 08/12] כרטיס 0 = האתגר היומי, אחריו התחרות (כשיש) והנכסים החמים
+  dcLoad();
   CO = (CJ && CJ.mode) ? 1 : 0;
   CS = CO ? CJ : null;
   STORY.mode = fromBar ? 'tap' : 'auto'; STORY.max = 1;   /* [21/10] כמה לחצו לראות — לדשבורד ב-CRM */
@@ -2706,15 +2983,15 @@ function storyLog(){
 }
 window.addEventListener('pagehide', function(){ if (STORY.open) storyLog(); });
 function closeStory(){
+  try{ dcClose(); }catch(e){}   // [DC 08/12] חלון הדוגמה של האתגר יושב מחוץ לסטורי
   storyLog();
   STORY.open = false;
   clearTimeout(STORY.timer);
   el('story').style.display = 'none';
   try{ localStorage.setItem(seenKey(), todayStr()); }catch(e){}
-  el('briefCta').textContent = 'צפה שוב';
 }
-function total(){ return CO + 2 + ((B.hotProps && B.hotProps.length) || 0); }   // [תחרות] + יעדים + סיכום + נכסים חמים
-function durFor(i){ return (CO && i === 0) ? 15000 : (i - CO === 0) ? 20000 : STORY.DUR; }   // תחרות/יעדים — יותר זמן לקרוא
+function total(){ return 1 + CO + ((B.hotProps && B.hotProps.length) || 0); }   // [DC 08/12] אתגר + [תחרות] + נכסים חמים (היעדים והסיכום השנתי ירדו)
+function durFor(i){ return (i === 0) ? 0 : (CO && i === 1) ? 15000 : STORY.DUR; }   // האתגר לא מתקדם לבד; תחרות — יותר זמן לקרוא
 function nextCard(){ (STORY.i < total() - 1) ? go(STORY.i + 1) : closeStory(); }
 function prevCard(){ if (STORY.i > 0) go(STORY.i - 1); }
 function go(i){ STORY.i = i; renderCard(i); }
@@ -2730,6 +3007,7 @@ function setBars(i){
     bars[k].style.width = (k < i) ? '100%' : '0';
   }
   void bars[i].offsetWidth;
+  if (!durFor(i)){ bars[i].style.width = '100%'; return; }   // [DC 08/12] האתגר — בלי ספירה לאחור
   bars[i].style.transition = 'width ' + durFor(i) + 'ms linear';
   bars[i].style.width = '100%';
 }
@@ -2761,60 +3039,22 @@ function renderCard(i){
     '<div style="width:34px;height:34px;border-radius:10px;background:rgba(228,197,107,.16);display:flex;align-items:center;justify-content:center;flex-shrink:0">'+icon+'</div>'+
     '<div style="flex:1;display:flex;flex-direction:column;gap:1px"><div style="font-size:12px;color:rgba(255,255,255,.5)">'+label+'</div>'+
     '<div style="font-size:13.5px;font-weight:700;color:#fff">'+val+'</div></div></div>'; };
-  var k = i - CO;   // [CONTEST] אינדקס בתוך הסטורי הרגיל (כרטיס התחרות = i 0 כש-CO=1)
-  el('storyTitle').textContent = (CO && i === 0) ? (CS.mode === 'winner' ? 'הקבוצה המנצחת' : 'תחרות')
-    : (k === 0) ? (GJ && GJ.view && GJ.view !== 'agent' ? 'יעדי היום' : 'היעדים שלי להיום') : 'נכסים חמים';
-  b.classList.toggle('gScroll', k <= 0);
+  // [DC 08/12] 0 = האתגר היומי · 1 = התחרות (כשיש) · אחר כך הנכסים החמים
+  el('storyTitle').textContent = (i === 0) ? 'האתגר היומי' : (CO && i === 1) ? (CS.mode === 'winner' ? 'הקבוצה המנצחת' : 'תחרות') : 'נכסים חמים';
+  b.classList.toggle('gScroll', !!(CO && i === 1));
   b.scrollTop = 0;
-  if (CO && i === 0){
+  if (i === 0){
+    b.innerHTML = dcHtml();
+    dcUpd(); dcFit();
+    el('storyHint').textContent = 'סמנו מה שעשיתם · לחצו על כותרת לדוגמה';
+    return;   // האתגר לא מתקדם לבד
+  } else if (CO && i === 1){
     b.innerHTML = (CS.mode === 'winner' ? contestWinnerHtml(CS, {story: true}) : contestCardHtml(CS, {story: true})) +
       '<div class="btns" style="margin:14px auto 0;align-items:center">' +
-      '<button class="bMain" style="width:100%" onclick="nextCard()">המשך לסטורי</button>' +
+      '<button class="bMain" style="width:100%" onclick="' + (total() > 2 ? 'nextCard()' : 'closeStory()') + '">' + (total() > 2 ? 'המשך לנכסים החמים' : 'בוא נתחיל את היום') + '</button>' +
       '<button class="skip" onclick="closeStory()">דלג לדשבורד</button></div>';
-  } else if (k === 0){
-    b.innerHTML = (GJ === undefined)
-      ? '<div style="text-align:center;color:rgba(255,255,255,.7);font-size:14px">טוען את היעדים…</div>'
-      : goalsCardHtml(GJ, {story: true, greet: firstName(M.name) ? greetWord() + ', ' + firstName(M.name) : greetWord()});
-    b.innerHTML += '<div class="btns" style="margin:14px auto 0;align-items:center">' +
-      '<button class="bMain" style="width:100%" onclick="nextCard()">המשך לסטורי</button>' +
-      '<button class="skip" onclick="closeStory()">דלג לדשבורד</button></div>';
-  } else if (k === 1){
-    var hpArr = B.hotProps || [];
-    var byA = {}; hpArr.forEach(function(x){ if(x.agent) byA[x.agent]=(byA[x.agent]||0)+1; });
-    var tA='', tN=0; for (var a in byA) if (byA[a]>tN){ tN=byA[a]; tA=a; }
-    var sigsTot = (B.sigBAll||0) + (B.exclAll||0);
-    var pinSvg = '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M8 14s-5-4.2-5-8a5 5 0 0 1 10 0c0 3.8-5 8-5 8z" fill="none" stroke="#E4C56B" stroke-width="1.5"></path><circle cx="8" cy="6" r="1.6" fill="none" stroke="#E4C56B" stroke-width="1.5"></circle></svg>';
-    var usrSvg = '<svg width="15" height="15" viewBox="0 0 22 22"><circle cx="11" cy="7.5" r="3.5" fill="none" stroke="#E4C56B" stroke-width="1.7"></circle><path d="M4.5 19c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5" fill="none" stroke="#E4C56B" stroke-width="1.7" stroke-linecap="round"></path></svg>';
-    b.innerHTML =
-      '<div style="display:flex;flex-direction:column;gap:2px;margin-bottom:2px">'+
-        '<div style="font-size:12px;font-weight:700;color:#E4C56B;letter-spacing:.12em">'+greetWord()+', '+esc(firstName(M.name))+'</div>'+
-        '<div style="font-size:21px;font-weight:800;color:#fff">המשרד מתחילת השנה</div></div>'+
-      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:11px">'+
-        statCard(q(B.dealsYear), 'עסקאות', '#5FD08C')+
-        statCard(q(B.exclAll), 'בלעדיות', '#E4C56B')+
-        statCard(q(B.callsAll), 'שיחות נכנסו', '#fff')+
-        statCard(q(B.buyersTotal), 'קונים במערכת', '#E4C56B')+
-      '</div>'+
-      '<div style="display:flex;flex-direction:column;gap:9px;margin-top:14px">'+
-        (hpArr[0] ? hlRow(pinSvg, 'הנכס החם המוביל', esc(hpArr[0].title||'')) : '')+
-      '</div>'+
-      // באנר הישג — דירוג המשרד ברשת רימקס ישראל מתחילת השנה (טקסט קבוע)
-      '<div style="margin-top:12px;background:linear-gradient(135deg,rgba(228,197,107,.14),rgba(228,197,107,.05));border:1px solid rgba(228,197,107,.35);border-radius:16px;padding:14px 15px">'+
-        '<div style="font-size:12px;font-weight:700;color:#E4C56B;letter-spacing:.06em;margin-bottom:10px">רימקס פמילי קריות · רשת רימקס ישראל</div>'+
-        '<div style="display:flex;align-items:center;gap:11px;margin-bottom:9px">'+
-          '<svg width="17" height="17" viewBox="0 0 16 16"><path d="M4.5 2h7v3a3.5 3.5 0 0 1-7 0V2z" fill="none" stroke="#E4C56B" stroke-width="1.2"/><path d="M4.5 3H2.8v1.2A2 2 0 0 0 4.8 6.2M11.5 3h1.7v1.2a2 2 0 0 1-2 2M6.5 9.7h3M5.7 13.2h4.6M8 9.7v3.5" fill="none" stroke="#E4C56B" stroke-width="1.2" stroke-linecap="round"/></svg>'+
-          '<div style="font-size:13.5px;color:#fff;line-height:1.35"><b style="color:#E4C56B">מקום 2</b> בעסקאות מתחילת השנה</div>'+
-        '</div>'+
-        '<div style="display:flex;align-items:center;gap:11px">'+
-          '<svg width="17" height="17" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="#E4C56B" stroke-width="1.2"/><path d="M8 4.4v7.2M6.2 6.2c0-1 .8-1.5 1.8-1.5s1.8.6 1.8 1.4c0 1.9-3.6 1-3.6 2.9 0 .9.8 1.5 1.8 1.5s1.8-.6 1.8-1.6" fill="none" stroke="#E4C56B" stroke-width="1.2" stroke-linecap="round"/></svg>'+
-          '<div style="font-size:13.5px;color:#fff;line-height:1.35"><b style="color:#E4C56B">מקום 4</b> בעמלות משרדים מתחילת השנה</div>'+
-        '</div>'+
-      '</div>'+
-      '<div class="btns" style="margin-top:auto;align-items:center">'+
-        '<button class="bMain" style="width:100%" onclick="'+(total()>CO+2?'nextCard()':'closeStory()')+'">'+(total()>CO+2?'המשך לנכסים החמים ←':'בוא נתחיל את היום')+'</button>'+
-        '<button class="skip" onclick="closeStory()">דלג לדשבורד</button></div>';
   } else {
-    var hp = (B.hotProps || [])[k - 2] || {};
+    var hp = (B.hotProps || [])[i - 1 - CO] || {};
     var isLast = (i >= total() - 1);
     var prF = parseFloat(String(hp.price || '').replace(/[^0-9.]/g, ''));
     var prTxt = (prF && isFinite(prF)) ? '₪' + Math.round(prF).toLocaleString() : esc(hp.price || '');
@@ -2856,6 +3096,7 @@ function pauseStory(){
 }
 function resumeStory(){
   STORY.paused = false;
+  if (!durFor(STORY.i)){ el('storyHint').textContent = 'סמנו מה שעשיתם · לחצו על כותרת לדוגמה'; return; }   // [DC 08/12]
   var b = el('story').querySelectorAll('.bars i b')[STORY.i];
   var remain = durFor(STORY.i);
   if (b){
@@ -2871,7 +3112,7 @@ function resumeStory(){
 }
 el('story').addEventListener('click', function(e){
   if (e.target.closest('button')) return;
-  if (e.target.closest('.gk') || e.target.closest('.ck')) return;   // [GOALS] כרטיס היעדים/התחרות נגלל — הקשה בתוכו לא מדפדפת
+  if (e.target.closest('.gk') || e.target.closest('.ck') || e.target.closest('.dc')) return;   // [DC 08/12] האתגר — הקשה בתוכו לא מדפדפת   // [GOALS] כרטיס היעדים/התחרות נגלל — הקשה בתוכו לא מדפדפת
   var x = e.clientX, w = window.innerWidth;
   if (x > w * 0.33 && x < w * 0.66){   // אמצע המסך — השהיה/המשך
     STORY.paused ? resumeStory() : pauseStory();
@@ -2897,6 +3138,7 @@ el('story').addEventListener('touchmove', function(e){
     if (!j.ok){ location.replace('/v2'); return; }
     M.name = j.name || '';
     M.role = j.role || '';
+    M.siteName = j.siteName || ''; M.siteOffice = !!j.siteOffice; siteInit();   // [HOME-BTNS 08/12]
     ME = {phone: j.phone || '', name: j.name || '',
           role: j.dev ? 'בעל המשרד' : (j.role === 'admin') ? 'מנהל' : (j.role === 'coordinator') ? 'מתאמת' : 'סוכן'};
     setHeaderAvatar();
@@ -2924,7 +3166,8 @@ el('story').addEventListener('touchmove', function(e){
     if (!seenSess){   // כל כניסה לאפליקציה (סשן חדש) — לא בכל רענון או חזרה לבית
       try{ sessionStorage.setItem('v2BriefSess', '1'); localStorage.setItem(seenKey(), todayStr()); }catch(e){}
       openStory();   // הסטורי הוא מסך הפתיחה
-    } else el('briefCta').textContent = 'צפה שוב';
+    }
+    dcLoad();   // [DC 08/12] ספירת האתגר היומי ברקע
     loadData();   // [HOME-BUNDLE 06/11] כולל עסקאות פתוחות, נכס נולד והחייגן
   }).catch(function(){ location.replace('/v2'); });
   fetch('/v2/api/office').then(function(r){ return r.json(); }).then(function(o){
@@ -19406,6 +19649,42 @@ def avatar_crop_box(w, h):
     top = int(round((h - side) * 0.08)) if h > w else (h - side) // 2
     return left, top, side
 
+# ── [DAILY-CHALLENGE 08/12] האתגר היומי: מה מתסמן לבד לפי יומן הפעילות של המשתמש היום ──
+import datetime as _dt
+import time as _time
+from zoneinfo import ZoneInfo as _ZI
+_DC_TZ = _ZI("Asia/Jerusalem")
+DC_NB = "📲 וואטסאפ — נכס נולד"
+DC_CMA = "תיק פרזנטציה — נשלח"
+DC_HOT = "סימון נכס חם"
+DC_BUYER = ("הוספת קונה", "מחיקת קונה", "עדכון סטטוס קונה", "דף קונה — ")
+DC_PUB = ("פרסום ברשתות — פורסם", "סרטון לרשתות — נוצר")
+DC_ACT_PREFIXES = (DC_NB, DC_CMA, DC_HOT) + DC_BUYER + DC_PUB
+
+
+def dc_auto_from_activity(rows, phone9, last9):
+    """רשומות activity_log של היום → {nb, cma, hot, buyers, pub} (מספרים). רק של המשתמש (לפי טלפון).
+    פנייה לאותה מודעה פעמיים = אחת; קונים — פעולות שונות (פעולה+יעד); פרסום — נכסים שונים."""
+    nb, buyers, pub = set(), set(), set()
+    cma = hot = 0
+    for a in rows or []:
+        if last9(a.get("phone") or "") != phone9:
+            continue
+        act = str(a.get("action") or "")
+        det = str(a.get("detail") or "").strip()
+        if act.startswith(DC_NB):
+            nb.add(det)
+        elif act.startswith(DC_CMA):
+            cma += 1
+        elif act.startswith(DC_HOT):
+            hot += 1
+        elif act.startswith(DC_BUYER):
+            buyers.add((act, det))
+        elif act.startswith(DC_PUB):
+            pub.add(det.split(" ")[0] if det else act)
+    return {"nb": len(nb), "cma": cma, "hot": hot, "buyers": len(buyers), "pub": len(pub)}
+
+
 def register(app, G):
     """רישום מסלולי /v2 על אפליקציית Flask הקיימת. G = globals() של app.py —
     גישה לעזרי האימות/קונפיג בלי לשכפל לוגיקה ובלי לגעת בקוד הקיים."""
@@ -19532,7 +19811,7 @@ def register(app, G):
             _ck = _contest.V2_CONTEST_KIT
         except Exception as e:
             if log: log.warning(f"contest kit unavailable: {e}")
-        return _page(V2_HOME_HTML.replace("<!--GOALS_KIT-->", V2_GOALS_KIT, 1).replace("<!--CONTEST_KIT-->", _ck, 1)
+        return _page(V2_HOME_HTML.replace("<!--DC_KIT-->", V2_DC_KIT, 1).replace("<!--GOALS_KIT-->", V2_GOALS_KIT, 1).replace("<!--CONTEST_KIT-->", _ck, 1)
                      .replace("/*CARE_KIT*/", V2_CARE_KIT, 1))
 
     @app.route("/v2/onboard", methods=["GET"])
@@ -19835,6 +20114,35 @@ def register(app, G):
             return jsonify({"ok": False, "reason": "delete_failed"})
 
     # ── נכסים חמים (hot_stories) — נכס חם אחד לסוכן, רץ בבריף הבוקר הכלל-משרדי ──
+    # ── [DAILY-CHALLENGE 08/12] האתגר היומי — מה כבר נעשה היום לפי יומן הפעילות (קריאה בלבד) ──
+    _DC_CACHE = {}
+
+    @app.route("/v2/api/challenge/today", methods=["GET"])
+    def v2_api_challenge_today():
+        s = _web_auth()
+        if not s:
+            return jsonify({"ok": False, "auth": False}), 401
+        p9 = _last9(s.get("phone", ""))
+        day = _dt.datetime.now(_DC_TZ).date()
+        ck = (p9, day.isoformat())
+        hit = _DC_CACHE.get(ck)
+        if hit and _time.time() - hit[0] < 45:
+            return jsonify(hit[1])
+        _sb = _sb_mod()
+        if not _sb or not p9:
+            return jsonify({"ok": True, "day": day.isoformat(), "done": {}})
+        try:
+            t0 = _dt.datetime.combine(day, _dt.time(0, 0), _DC_TZ).timestamp()
+            rows = _sb.fetch_activity_actions(t0, DC_ACT_PREFIXES)
+        except Exception as e:
+            if log: log.warning(f"challenge today: {e}")
+            return jsonify({"ok": False, "error": "fetch_failed"})
+        out = {"ok": True, "day": day.isoformat(), "done": dc_auto_from_activity(rows, p9, _last9)}
+        _DC_CACHE[ck] = (_time.time(), out)
+        if len(_DC_CACHE) > 500:
+            _DC_CACHE.clear()
+        return jsonify(out)
+
     @app.route("/v2/api/hot", methods=["GET"])
     def v2_api_hot_get():
         s = _web_auth()
