@@ -31,6 +31,14 @@ ck("`CODE_WAIT_TTL` = 720 שניות (12 דקות)" in doc and "1800" not in doc
 ck("ניסיון חוזר בלי אישור חדש" in doc and "נסה שוב" in doc, "retry documented")
 ck("`agent_phone` ריק" in doc, "empty agent_phone documented")
 ck("5–15" not in doc, "no 5–15 minutes polling")
+# [07/12] post_url ב-fb-ingest + נתיב done + שעות שקט
+ck('"property_key"' in doc and "פעם אחת לכל `property_key`" in doc, "property_key documented")
+ck('"temporary"' in doc and "503" in doc, "temporary documented")
+ck("### POST /v2/api/fbbot/done" in doc and '"post_url"' in doc and '"marketplace_url"' in doc and '"repost"' in doc, "done + post_url documented")
+for t in ("unknown_post", "no_agent", "no_device", "quiet_hours", '"dup": true', "nothing_posted", "22:00–08:00", "פעם אחת לכל נכס"):
+    ck(t in doc, ("doc missing", t))
+cl0 = open(os.path.join(ROOT, "CLAUDE.md"), encoding="utf-8").read()
+ck(any(l.startswith("- 07/12:") and "fbbot/done" in l and "post_url" in l for l in cl0.splitlines()), "CLAUDE.md decision line")
 sp = open(os.path.join(ROOT, "docs", "superpowers", "specs", "2026-12-06-fb-agent-accounts-design.md"), encoding="utf-8").read()
 ck("עדכון 06/12 אחרי תשובת הבוט" in sp, "spec update section")
 for t in ("X-Bot-Key", "X-Wake-Key", "FB_CRED_KEY", "FB_BOT_KEY", "FB_BOT_WAKE_URL", "FB_BOT_WAKE_KEY",

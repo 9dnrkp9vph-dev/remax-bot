@@ -46,7 +46,8 @@ ck(c.post("/v2/api/marketing/fb-ingest", json={"rows": [{"x": 1}]}, headers=H).s
 rows = [dict(timestamp=t0, account="eyal", platform="group", listing_url="https://www.facebook.com/remaxfamily1/posts/pfbidAAA",
              target="g1", status="pending", note="נץ 5, קרית אתא"),
         dict(timestamp=t0, account="eyal", platform="marketplace", listing_url="https://www.facebook.com/remaxfamily1/posts/pfbidAAA",
-             target="marketplace", status="live", note="נץ 5, קרית אתא"),
+             target="marketplace", status="live", note="נץ 5, קרית אתא",
+             post_url="https://www.facebook.com/marketplace/item/555\"x"),
         dict(timestamp=t0, account="eli", platform="group", listing_url="", target="g7", status="live", note="יוספטל, קרית ים")]
 r = c.post("/v2/api/marketing/fb-ingest", json={"rows": rows}, headers=H)
 ck(r.status_code == 200 and r.get_json()["saved"] == 3, r.get_json())
@@ -92,6 +93,8 @@ h = out["h"]
 ck("פוסטים בקבוצות פייסבוק" in h and "ממתין לאישור 1" in h and "מודעות מרקטפלייס" in h, h)
 ck("לפי חשבון" in h and "<td>אלי</td>" in h and "נכסים שהופצו" in h and "נכסים בקבוצות" in h, h)
 ck('href="https://www.facebook.com/remaxfamily1/posts/pfbidAAA"' in h, "listing link")
+# [07/12] מודעת המרקטפלייס לחיצה (escaped)
+ck('<a href="https://www.facebook.com/marketplace/item/555&quot;x" target="_blank" rel="noopener">כן</a>' in h, h)
 ck("אין פרסומים בתקופה הזו" in out["nofb"], out["nofb"])
 ck('id="ag"' in E._CRM_MKT_HTML and "&agent='+encodeURIComponent(AG)" in E._CRM_MKT_HTML, "agent picker on page")
 print("fb_ingest_route OK", n)

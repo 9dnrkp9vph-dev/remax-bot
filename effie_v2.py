@@ -8368,6 +8368,29 @@ function socPublish(k, ch){
     setTimeout(function(){ delete SOC.busy[k]; delete SOC.asked[k]; socLoad([{id: k}]); }, 8000);
   }).catch(function(){ delete SOC.busy[k]; render(); toast('שגיאה — לא נשלח'); });
 }
+/* [07/12 אייל] מה שהבוט הפיץ בפייסבוק: "פורסם ב-N קבוצות השבוע" + קישור למודעת המרקטפלייס */
+var FBR = {items: {}, asked: {}};
+function fbrLoad(list){
+  if (MODE !== 'mine' && MODE !== 'office') return;
+  var keys = (list || []).slice(0, 40).map(function(p){ return String((p && p.id) || ''); })
+    .filter(function(k){ return k && !FBR.asked[k]; });
+  if (!keys.length) return;
+  keys.forEach(function(k){ FBR.asked[k] = 1; });
+  GET('/v2/api/props/fbreach?keys=' + encodeURIComponent(keys.join(','))).then(function(j){
+    if (!j || !j.ok) return;
+    var got = Object.keys(j.items || {});
+    got.forEach(function(k){ FBR.items[k] = j.items[k]; });
+    if (got.length) render();
+  }).catch(function(){});
+}
+function fbrRow(p, o){
+  if (o && o.shtaf) return '';
+  var it = FBR.items[String((p && p.id) || '')];
+  if (!it || !(it.groups > 0 || it.mp)) return '';
+  var g = it.groups > 0 ? (it.groups === 1 ? 'פורסם בקבוצה אחת השבוע' : 'פורסם ב-' + it.groups + ' קבוצות השבוע') : '';
+  var m = it.mp ? '<a href="' + esc(it.mp) + '" target="_blank" rel="noopener" style="color:#157A43;font-weight:800">במרקטפלייס</a>' : '';
+  return '<div style="font-size:12px;color:#5B6472;font-weight:700;margin-top:2px">' + [esc(g), m].filter(Boolean).join(' · ') + '</div>';
+}
 /* [SOCIAL-VIDEO 02/11] סרטון סטורי + ריל לנכס — למפתח בלבד (social_video.py) */
 var VID = {items: {}, busy: {}, asked: {}};
 var VID_ST = {rendering: 'בהכנה', preview: 'מוכן (מצב בדיקה)', pending: 'ממתין לאישור בוואטסאפ', approved: 'אושר — עולה',
@@ -8761,6 +8784,7 @@ function render(){
   socLoad(src);   // [SOCIAL 31/10] מצב הפרסום ברשתות — קריאה אחת לרשימה המוצגת
   vidLoad(src);   // [SOCIAL-VIDEO 02/11] מצב הסרטון לכל נכס
   soldLoad(src);  // [SOLD] סטורי SOLD — "שלי" ו"המשרד"
+  fbrLoad(src);   // [07/12] קבוצות פייסבוק + מרקטפלייס מהבוט
 }
 function propDate(p){
   // תאריך כניסת הנכס — משרד: "תאריך יצירה"; שת"פ: received_at (ISO). תצוגה: DD/MM/YYYY + זמן יחסי.
@@ -8916,6 +8940,7 @@ function mineCard(p, i, o){
     '<div class="dt"' + (o.shtaf ? ' style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden"' : '') + '>' + [o.shtaf ? o.who : '', esc(o.dt), o.shtaf ? '' : o.who].filter(Boolean).join(' · ') + '</div>' +
     '<div style="margin-top:3px">' + price + '</div>' +
     (propDate(p) ? '<div style="font-size:12px;color:#6B7280;font-weight:600">' + esc(propDate(p)) + '</div>' : '') +
+    fbrRow(p, o) +
     (p.score != null ? '<div style="font-size:12px;font-weight:700;color:' + (p.score >= 90 ? '#157A43' : '#7A5E1C') + '">' + p.score + '% התאמה</div>' : '') +
     '</div></div>' +
     '<div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center">' + o.chip + featChips(p).replace('margin-top:5px', 'margin-top:0') + '</div>' +
@@ -16099,7 +16124,7 @@ function mkHtml(j){var T=j.totals||{},h='';
  if(F&&F.listings&&F.listings.length){
   h+='<h2 class="sec">נכסים שהופצו</h2><div class="card"><table><tr><th>נכס</th><th>סוכן</th><th>חשבון</th><th>קבוצות</th><th>מרקטפלייס</th></tr>'+
    F.listings.map(function(x){var nm=esc(x.note||'—');if(x.url)nm='<a href="'+esc(x.url)+'" target="_blank" rel="noopener">'+nm+'</a>';
-    return '<tr><td>'+nm+'</td><td>'+(x.agent?esc(x.agent):'<span class="z">—</span>')+'</td><td>'+esc(x.account)+'</td><td>'+c(x.groups)+'</td><td>'+(x.marketplace?'כן':'<span class="z">—</span>')+'</td></tr>';}).join('')+'</table></div>';}
+    return '<tr><td>'+nm+'</td><td>'+(x.agent?esc(x.agent):'<span class="z">—</span>')+'</td><td>'+esc(x.account)+'</td><td>'+c(x.groups)+'</td><td>'+(x.marketplace?(x.mp_url?'<a href="'+esc(x.mp_url)+'" target="_blank" rel="noopener">כן</a>':'כן'):'<span class="z">—</span>')+'</td></tr>';}).join('')+'</table></div>';}
  return h;}
 function segs(){[].forEach.call(document.querySelectorAll('#seg button'),function(b){b.classList.toggle('on',b.getAttribute('data-p')===P);});}
 function load(){var t='';try{t=localStorage.getItem('crmTok')||localStorage.getItem('fbTok')||'';}catch(e){}
@@ -24110,6 +24135,56 @@ def register(app, G):
             t = t.replace(tzinfo=_dtm.timezone.utc)
         return t.timestamp()
 
+    def _fb_office_index(label, errors=None):
+        """{מפתח נכס: שורת הגיליון} של נכסי המשרד (הראשונה לכל מפתח). כשל → {} (נרשם ללוג, ול-errors אם ניתן)."""
+        out = {}
+        try:
+            import social_publish as _sp
+            for row in _sp.soc_office_rows(G):
+                k = _sp._key(row.get("מספר מודעה"))
+                if k and k not in out:
+                    out[k] = row
+        except Exception as e:
+            if log: log.warning(f"{label}: office rows: {type(e).__name__}")
+            if errors is not None:
+                errors.append("office_rows")
+        return out
+
+    def _fb_row_agents(row):
+        names = [" ".join(str((row or {}).get(f) or "").split()) for f in ("סוכן 1", "סוכן 2")]
+        return [x for x in names if x]
+
+    def _fb_row_address(row):
+        """רחוב + מספר בית, עיר — כמו בפוש 'המודעה שלך נקלטה'."""
+        row = row or {}
+        a = " ".join(x for x in (str(row.get("כתובת") or "").strip(), str(row.get("מספר בית") or "").strip()) if x)
+        return ", ".join(x for x in (a, str(row.get("עיר / ישוב") or "").strip()) if x)
+
+    def _fb_url_keys(days, label, errors=None):
+        """{קישור מנוקה לפוסט/לריל בדף המשרד: מפתח הנכס} מ-days הימים האחרונים (רק מה שעלה בהצלחה).
+        מקור שנפל — נרשם ב-errors (אם ניתן), כדי שהמתקשר יבדיל בין 'לא מוכר' לבין 'לא הצלחנו לבדוק'."""
+        import fb_posts as _fp
+        import social_publish as _sp
+        sb = G.get("_sbdb")
+        out = {}
+        for fn, stf, urlf in (("social_recent", "fb_status", "fb_permalink"),
+                              ("video_recent", "fb_reel_status", "fb_reel_permalink")):
+            try:
+                rows = list(getattr(sb, fn)(days) or [])
+            except Exception as e:
+                if log: log.warning(f"{label}: {fn}: {type(e).__name__}")
+                if errors is not None:
+                    errors.append(fn)
+                continue
+            for rec in rows:
+                if not isinstance(rec, dict) or rec.get(stf) != "ok":
+                    continue
+                u = _fp.clean_url(rec.get(urlf))
+                k = _sp._key(rec.get("property_key"))
+                if u and k and u not in out:
+                    out[u] = k
+        return out
+
     @app.route("/v2/api/fbbot/posts", methods=["GET"])
     def v2_api_fbbot_posts():
         """פוסטים ורילס שאפי העלתה לדף המשרד מאז since, ולכל אחד החשבון לשכפול (decide_account)."""
@@ -24130,16 +24205,8 @@ def register(app, G):
                 return []
         posts = _get("posts", lambda: sb.social_recent(days))
         videos = _get("videos", lambda: sb.video_recent(days))
-        amap = {}
-        try:
-            import social_publish as _sp
-            for row in _sp.soc_office_rows(G):
-                k = _sp._key(row.get("מספר מודעה"))
-                if k and k not in amap:
-                    names = [" ".join(str(row.get(f) or "").split()) for f in ("סוכן 1", "סוכן 2")]
-                    amap[k] = [x for x in names if x]
-        except Exception as e:
-            if log: log.warning(f"fbbot posts: office rows: {type(e).__name__}")
+        import social_publish as _sp
+        amap = {k: _fb_row_agents(row) for k, row in _fb_office_index("fbbot posts").items()}
 
         def _canon(n):
             try:
@@ -24183,12 +24250,167 @@ def register(app, G):
                 # [06/12 בקשת הבוט] זמן, טקסט ותמונות — כדי שהבוט לא יצטרך לקרוא את הדף.
                 # לרילס הטקסט לא נשמר אצלנו (נבנה ברגע ההעלאה) → ריק, ותמונות רק לפוסט.
                 imgs = rec.get("images") if kind == "post" else None
-                out.append({"fb_url": url, "kind": kind, "agents": agents, "agent": agent,
+                out.append({"fb_url": url, "kind": kind, "property_key": pk, "agents": agents, "agent": agent,
                             "agent_phone": _fb_phone(r) if r else "", "account": account,
                             "created_at": str(rec.get("created_at") or ""),
                             "text": str(rec.get("body") or "") if kind == "post" else "",
                             "images": [str(u) for u in imgs if u] if isinstance(imgs, list) else []})
         return jsonify({"ok": True, "posts": out})
+
+    # ── [07/12 אייל] הבוט סיים נכס בסבב → פוש אחד לסוכן של הנכס בלבד (לא למנהלים), גם בסבב השבועי ──
+    _fb_done_state = {"store": None}
+
+    def _fb_done_store():
+        with _fb_store_lock:
+            if _fb_done_state["store"] is None:
+                base = os.environ.get("MAP_CACHE_DIR", "") or os.path.dirname(os.path.abspath(__file__))
+                _fb_done_state["store"] = _fba.Store(os.path.join(base, "fb_done.json"))
+            return _fb_done_state["store"]
+    G["_fb_done_store"] = _fb_done_store
+
+    _FB_RESOLVE_DAYS = 90   # הסבב השבועי חוזר גם על פוסטים ישנים בדף
+
+    @app.route("/v2/api/fbbot/done", methods=["POST"])
+    def v2_api_fbbot_done():
+        """גוף: {fb_url, account, groups, marketplace_url?, repost?}. תשובה: {ok, pushed, agent, reason?, dup?}."""
+        if not _fb_bot_ok():
+            return _fb_bot_deny()
+        G["_fb_tick"]()
+        import fb_posts as _fp
+        b = request.get_json(silent=True) or {}
+        fb_url = _fp.clean_url(b.get("fb_url"))[:500]
+        if not fb_url:
+            return jsonify({"ok": False, "reason": "bad_request"}), 400
+        acc = str(b.get("account") or "").strip()[:100].lower()
+        try:
+            groups = max(0, min(1000, int(b.get("groups") or 0)))
+        except (TypeError, ValueError):
+            groups = 0
+        mp_url = _fp.web_url(b.get("marketplace_url"))
+        repost = b.get("repost") is True or str(b.get("repost") or "").lower() in ("1", "true")
+        errs = []
+        pk = _fb_url_keys(_FB_RESOLVE_DAYS, "fbbot done", errs).get(fb_url)
+        if not pk:
+            if errs:   # לא הצלחנו לבדוק — הבוט ינסה שוב (unknown_post = לא לנסות שוב)
+                return jsonify({"ok": False, "reason": "temporary"}), 503
+            return jsonify({"ok": False, "pushed": False, "reason": "unknown_post"})
+        now = time.time()
+        if mp_url:   # קישור המרקטפלייס לכרטיס "הנכסים שלי" — נשמר גם כשאין פוש
+            def _mp(d):
+                d.setdefault("mp", {})[pk] = {"url": mp_url, "ts": now}
+            G["_fb_done_store"]().mutate(_mp)
+        errs = []
+        row = _fb_office_index("fbbot done", errs).get(pk)
+        if errs:   # גיליון הנכסים לא נקרא — לא מדווחים no_agent בטעות; הבוט ינסה שוב
+            return jsonify({"ok": False, "reason": "temporary"}), 503
+        txt = _fp.done_text(_fb_row_address(row), groups, bool(mp_url), repost)
+        if not txt:
+            return jsonify({"ok": True, "pushed": False, "reason": "nothing_posted"})
+        agents = _fb_row_agents(row)
+        if not agents:
+            return jsonify({"ok": True, "pushed": False, "reason": "no_agent"})
+
+        def _canon(x):
+            try:
+                return G["_canon_key"](x)
+            except Exception:
+                return " ".join(str(x or "").split())
+        agent = agents[0]
+        _k, rec = _fb_find(G["_fb_store"]().all(), acc)
+        if rec and rec.get("agent"):
+            for a in agents:
+                if _canon(a) and _canon(a) == _canon(rec["agent"]):
+                    agent = a
+                    break
+        dkey = _fp.done_key(pk, repost, _fp.il_day(now))
+
+        def _reserve(d):
+            _fp.done_prune(d, now)
+            sent = d.setdefault("sent", {})
+            if dkey in sent:
+                return False
+            sent[dkey] = now
+            return True
+
+        def _release(d):
+            (d.get("sent") or {}).pop(dkey, None)
+        st = G["_fb_done_store"]()
+        if not st.mutate(_reserve):
+            return jsonify({"ok": True, "pushed": False, "dup": True, "reason": "dup", "agent": agent})
+        reason = ""
+        try:
+            quiet = bool(G["_quiet_hours"]())
+        except Exception:
+            quiet = False
+        ids = []
+        if quiet:
+            reason = "quiet_hours"
+        else:
+            try:
+                for ph in (G["_phones_for_name"](agent) or []):
+                    l9 = _last9(ph)
+                    if l9 and l9 not in ids:
+                        ids.append(l9)
+            except Exception:
+                ids = []
+            if not ids:
+                reason = "no_device"
+        if not reason:
+            try:
+                if not G["send_push"](txt[0], txt[1], ids, "/v2/props?mine=1"):
+                    reason = "push_failed"
+            except Exception as e:
+                if log: log.warning(f"fbbot done push: {type(e).__name__}")
+                reason = "push_failed"
+        if reason:
+            st.mutate(_release)   # לא נשלח — קריאה מאוחרת יותר (למשל אחרי שעות השקט) תנסה שוב
+            return jsonify({"ok": True, "pushed": False, "reason": reason, "agent": agent})
+        return jsonify({"ok": True, "pushed": True, "agent": agent})
+
+    # [07/12] "הנכסים שלי": כמה קבוצות השבוע + קישור המרקטפלייס, לכל נכס. מטמון 2 דקות לכל המשרד.
+    _fb_reach_cache = {"t": 0, "v": None}
+
+    def _fb_reach_all():
+        import fb_posts as _fp
+        now = time.time()
+        if _fb_reach_cache["v"] is not None and now - _fb_reach_cache["t"] < 120:
+            return _fb_reach_cache["v"]
+        try:
+            rows = list(G["_sbdb"].fb_posts_recent(_fp.MP_KEEP_DAYS) or [])
+        except Exception as e:
+            if log: log.warning(f"props fbreach: fb_posts: {type(e).__name__}")
+            rows = []
+        urls = _fb_url_keys(_FB_RESOLVE_DAYS, "props fbreach") if rows else {}
+        R = _fp.reach(rows, urls.get, now - 7 * 86400, now)
+        try:
+            mp = dict(G["_fb_done_store"]().all().get("mp") or {})
+        except Exception:
+            mp = {}
+        for k, v in mp.items():
+            if not isinstance(v, dict) or not v.get("url") or now - float(v.get("ts") or 0) > _fp.MP_KEEP_DAYS * 86400:
+                continue
+            o = R.setdefault(k, {"groups": 0, "mp": "", "mp_ts": 0})
+            if float(v.get("ts") or 0) >= o["mp_ts"]:
+                o["mp"], o["mp_ts"] = v["url"], float(v.get("ts") or 0)
+        out = {k: {"groups": v["groups"], "mp": v["mp"]} for k, v in R.items() if v["groups"] or v["mp"]}
+        _fb_reach_cache.update(t=now, v=out)
+        return out
+
+    @app.route("/v2/api/props/fbreach", methods=["GET"])
+    def v2_api_props_fbreach():
+        s = G["_web_auth"]()
+        if not s:
+            return jsonify({"ok": False, "auth": False}), 401
+        import social_publish as _sp
+        keys = [_sp._key(k) for k in str(request.args.get("keys") or "").split(",") if _sp._key(k)][:200]
+        R = _fb_reach_all()
+        keys = [k for k in keys if k in R]
+        if not keys:
+            return jsonify({"ok": True, "items": {}})
+        dev = _sp.soc_is_dev(s)
+        rows = {} if dev else _fb_office_index("props fbreach")
+        items = {k: R[k] for k in keys if dev or _sp.soc_user_owns(G, s, rows.get(k))}   # כמו /v2/api/social/status
+        return jsonify({"ok": True, "items": items})
 
     # ── נתיבי הניהול /v2/api/admin/fb* — אייל בלבד (_is_dev). מנהלים אחרים: 403 ──
     # תשובות רק דרך public_view — בלי code.

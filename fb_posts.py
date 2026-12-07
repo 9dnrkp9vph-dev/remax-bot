@@ -51,6 +51,12 @@ def clean_url(u):
     return u.replace("://m.facebook.com", "://www.facebook.com").replace("://facebook.com", "://www.facebook.com")
 
 
+def web_url(u):
+    """[07/12] קישור שמוצג כ-href — רק http(s), מנוקה כמו listing_url; אחרת ריק."""
+    u = clean_url(u)[:500]
+    return u if re.match(r"https?://", u, re.I) else ""
+
+
 def norm_row(raw):
     """שורת יומן → dict לטבלה, או None כשחסר זמן/חשבון/פלטפורמה."""
     if not isinstance(raw, dict):
@@ -65,10 +71,13 @@ def norm_row(raw):
     status = _s(raw.get("status")).lower() or "live"
     note = _s(raw.get("note"))[:300]
     agent = _s(raw.get("agent") or raw.get("agent_name"))[:80]
+    # [07/12 אייל] הקישור לפוסט שנוצר בקבוצה / למודעת המרקטפלייס. לא נכנס למפתח — שורה שנשלחה
+    # קודם בלי קישור ואחר כך איתו מתעדכנת במקום.
+    post_url = web_url(raw.get("post_url"))
     ident = "|".join([str(int(ts)), acc, plat, target, url or note])
     return {"source_key": hashlib.sha1(ident.encode("utf-8")).hexdigest(), "ts": ts, "account": acc,
             "platform": plat, "listing_url": url, "target": target, "status": status, "note": note,
-            "agent": agent}
+            "agent": agent, "post_url": post_url}
 
 
 def parse_payload(body):
@@ -178,8 +187,12 @@ def count(rows, start, end, agent_of_url=None, addr_idx=None, only=None, canon=N
             note = _s(note[9:])
         lk = r.get("listing_url") or ("note:" + note)
         L = lst.setdefault(lk, {"note": note, "url": r.get("listing_url") or "", "account": "",
-                                "groups": 0, "marketplace": False, "last": 0, "_rows": [], "_ag": ""})
+                                "groups": 0, "marketplace": False, "mp_url": "", "last": 0, "_rows": [], "_ag": "",
+                                "_mpt": 0})
         L["_rows"].append(r)
+        if r.get("platform") == "marketplace" and _s(r.get("post_url")) and ts >= L["_mpt"]:
+            L["_mpt"] = ts
+            L["mp_url"] = _s(r.get("post_url"))
         if ts >= L["last"]:
             L["last"] = ts
             L["account"] = ACCOUNT_LABELS.get(r.get("account") or "", r.get("account") or "")
@@ -189,6 +202,7 @@ def count(rows, start, end, agent_of_url=None, addr_idx=None, only=None, canon=N
     tot = {"groups": {"n": 0, "live": 0, "pending": 0}, "marketplace": 0, "listings": 0}
     accs, agents, listings = {}, {}, []
     for L in lst.values():
+        L.pop("_mpt", None)
         ag = L.pop("_ag")                      # הבוט שלח את שם הסוכן — גובר על כל ניחוש
         if not ag and L["url"] and agent_of_url:
             try:
@@ -258,4 +272,91 @@ def listing_credits(rows, agent_of_url=None, addr_idx=None):
         if not ag:
             ag = agent_from_note(L["note"], addr_idx)
         out.extend({"key": lk, "agent": ag, "ts": t} for t in L["ts"])
+    return out
+
+
+# ── [07/12 אייל] הבוט סיים נכס (POST /v2/api/fbbot/done) → פוש לסוכן של הנכס, ושורה בכרטיס "הנכסים שלי" ──
+DONE_TITLE = "הנכס פורסם בפייסבוק"
+DONE_KEEP_DAYS = 14      # מפתחות "כבר נשלח פוש" — מספיק להגנה על אותו יום
+MP_KEEP_DAYS = 30        # קישורי מרקטפלייס שהבוט דיווח
+
+
+def _groups_txt(g):
+    return "בקבוצה אחת" if g == 1 else "ב-%d קבוצות" % g
+
+
+def done_text(address, groups, marketplace, repost):
+    """→ (כותרת, גוף) לפוש, או None כשלא פורסם כלום (0 קבוצות ובלי מרקטפלייס)."""
+    try:
+        g = max(0, int(groups or 0))
+    except (TypeError, ValueError):
+        g = 0
+    if g <= 0 and not marketplace:
+        return None
+    addr = _s(address) or "הנכס"
+    again = "שוב " if repost else ""
+    if g <= 0:
+        what = "במרקטפלייס"
+    elif repost:
+        what = _groups_txt(g)
+    else:
+        what = _groups_txt(g) + (" ובמרקטפלייס" if marketplace else "")
+    return DONE_TITLE, "%s: פורסם %s%s" % (addr, again, what)
+
+
+def done_key(property_key, repost, day):
+    """מפתח האידמפוטנטיות: אותו נכס + סבב (ראשון/שבועי) באותו יום בישראל = פוש אחד —
+    גם כשהבוט מדווח גם על הפוסט וגם על הריל של הנכס, או מכמה חשבונות."""
+    return "|".join([_s(property_key), "1" if repost else "0", str(day)])
+
+
+def il_day(ts=None):
+    return _dt.datetime.fromtimestamp(ts if ts is not None else _dt.datetime.now().timestamp(), _IL).date().isoformat()
+
+
+def done_prune(d, now):
+    """ניקוי מצב ישן — נקרא בתוך mutate."""
+    sent = d.get("sent")
+    if isinstance(sent, dict):
+        for k in [k for k, t in sent.items() if not isinstance(t, (int, float)) or now - t > DONE_KEEP_DAYS * 86400]:
+            sent.pop(k, None)
+    mp = d.get("mp")
+    if isinstance(mp, dict):
+        for k in [k for k, v in mp.items()
+                  if not isinstance(v, dict) or not isinstance(v.get("ts"), (int, float)) or now - v["ts"] > MP_KEEP_DAYS * 86400]:
+            mp.pop(k, None)
+
+
+def reach(rows, key_of_url, start, end):
+    """→ {מפתח נכס: {'groups': קבוצות שונות בין start ל-end, 'mp': קישור המרקטפלייס האחרון, 'mp_ts'}}.
+    נספרים רק live/pending; הנכס לפי הפוסט המקורי בדף (listing_url → key_of_url) — הפוסט והריל של אותו נכס
+    מתאחדים, ואותה קבוצה (target) נספרת פעם אחת. מרקטפלייס — מכל השורות שניתנו."""
+    out, seen = {}, {}
+    for r in rows or []:
+        if not isinstance(r, dict) or r.get("status") not in COUNTED:
+            continue
+        ts = r.get("ts")
+        try:
+            ts = float(ts)
+        except (TypeError, ValueError):
+            ts = _ts(ts)
+        if ts is None:
+            continue
+        url = clean_url(r.get("listing_url"))
+        k = key_of_url(url) if url else None
+        if not k:
+            continue
+        if r.get("platform") == "marketplace":
+            u = web_url(r.get("post_url"))
+            if u:
+                o = out.setdefault(k, {"groups": 0, "mp": "", "mp_ts": 0})
+                if ts >= o["mp_ts"]:
+                    o["mp"], o["mp_ts"] = u, ts
+        elif start <= ts <= end:
+            o = out.setdefault(k, {"groups": 0, "mp": "", "mp_ts": 0})
+            g = _s(r.get("target")) or ("#" + _s(r.get("source_key") or id(r)))   # בלי קבוצה — שורה = קבוצה
+            gs = seen.setdefault(k, set())
+            if g not in gs:
+                gs.add(g)
+                o["groups"] += 1
     return out
