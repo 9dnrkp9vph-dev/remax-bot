@@ -1734,17 +1734,34 @@ def fb_posts_upsert(rows):
     return n
 
 
+_FB_OPT_COLS = ("agent", "post_url", "group_name")
+
+
+def _fb_missing_cols(exc, cols):
+    """[07/12] העמודות האופציונליות שהשגיאה אומרת שלא קיימות (PGRST204 / 42703 / "does not exist").
+    שגיאה אחרת (timeout, 5xx, שורה פגומה) → רשימה ריקה — לא מורידים עמודות בשקט."""
+    txt = str(exc)
+    try:
+        txt += " " + str(getattr(getattr(exc, "response", None), "text", "") or "")
+    except Exception:
+        pass
+    if not re.search(r"PGRST204|42703|does not exist|could not find the", txt, re.I):
+        return []
+    return [c for c in cols if re.search(r"(?<![A-Za-z0-9_])" + c + r"(?![A-Za-z0-9_])", txt)]
+
+
 def _fb_posts_upsert_part(pairs, has_url, has_name=False):
-    out = [o for o, _r in pairs]
-    extras = ([c for c in ("agent",) if any((r.get(c) or "") for _o, r in pairs)] + (["post_url"] if has_url else [])
-              + (["group_name"] if has_name else []))
-    for i in range(len(extras), 0, -1):
-        cols = extras[:i]
+    cols = ([c for c in ("agent",) if any((r.get(c) or "") for _o, r in pairs)] + (["post_url"] if has_url else [])
+            + (["group_name"] if has_name else []))
+    # נופלים רק על "העמודה לא קיימת", ומורידים בדיוק את העמודה שנקראה בשם; כל שגיאה אחרת עולה כמו קודם.
+    while True:
         try:
             return _upsert_bulk("fb_posts", [dict(o, **{c: (r.get(c) or "") for c in cols}) for o, r in pairs])
-        except Exception:
-            pass
-    return _upsert_bulk("fb_posts", out)
+        except Exception as e:
+            drop = _fb_missing_cols(e, cols)
+            if not drop:
+                raise
+            cols = [c for c in cols if c not in drop]
 
 
 def fb_posts_recent(days):

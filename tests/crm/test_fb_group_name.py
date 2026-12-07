@@ -57,4 +57,53 @@ ck(not any("group_name" in x for x in SENT) and by[both["source_key"]].get("post
 SENT.clear(); MISSING = {"group_name": True, "post_url": True, "agent": True}
 ck(S.fb_posts_upsert([dict(named, agent="דנה"), both]) == 2, SENT)
 ck(not any({"group_name", "post_url", "agent"} & set(x) for x in SENT), SENT)
+# --- [I1] group_name קיימת, post_url חסרה → נופלת רק post_url, group_name נשמר ---
+SENT.clear(); MISSING = {"post_url": True}
+ck(S.fb_posts_upsert([both]) == 1, SENT)
+ck(SENT[-1].get("group_name") == "קבוצה ג" and "post_url" not in SENT[-1], SENT)
+# הודעת PostgREST אמיתית (PGRST204 בגוף התשובה) — מזוהה לפי שם העמודה
+class _Resp:
+    def __init__(self, t): self.text = t
+class _HTTPErr(Exception):
+    def __init__(self, t): super().__init__("400 Client Error: Bad Request"); self.response = _Resp(t)
+TRIES = []
+def pgrst_bulk(table, rows, **kw):
+    cols = set(rows[0].keys())
+    TRIES.append(cols)
+    if "group_name" in cols:
+        raise _HTTPErr('{"code":"PGRST204","message":"Could not find the \'group_name\' column of \'fb_posts\' in the schema cache"}')
+    return len(rows)
+S._upsert_bulk = pgrst_bulk
+ck(S.fb_posts_upsert([dict(both, agent="דנה")]) == 1, TRIES)
+ck(len(TRIES) == 2 and {"post_url", "agent"} <= TRIES[-1] and "group_name" not in TRIES[-1], TRIES)
+# --- [M3] שגיאה זמנית (timeout / 5xx) — לא מורידים עמודות בשקט; השגיאה עולה כמו קודם ---
+TRIES.clear()
+def boom_bulk(table, rows, **kw):
+    TRIES.append(set(rows[0].keys()))
+    raise _HTTPErr('{"message":"upstream timeout"}')
+S._upsert_bulk = boom_bulk
+try:
+    S.fb_posts_upsert([dict(both, agent="דנה")]); ck(False, "should raise")
+except Exception:
+    ck(True)
+ck(len(TRIES) == 1 and {"post_url", "group_name", "agent"} <= TRIES[0], TRIES)
+TRIES.clear()
+def to_bulk(table, rows, **kw):
+    TRIES.append(1); raise TimeoutError("read timed out")
+S._upsert_bulk = to_bulk
+try:
+    S.fb_posts_upsert([both]); ck(False, "should raise")
+except TimeoutError:
+    ck(True)
+ck(len(TRIES) == 1, TRIES)
+# "does not exist" על עמודה שאינה אופציונלית — לא מורידים כלום
+TRIES.clear()
+def other_bulk(table, rows, **kw):
+    TRIES.append(1); raise RuntimeError('column "received_at" does not exist')
+S._upsert_bulk = other_bulk
+try:
+    S.fb_posts_upsert([both]); ck(False, "should raise")
+except RuntimeError:
+    ck(True)
+ck(len(TRIES) == 1, TRIES)
 print("OK", n)
