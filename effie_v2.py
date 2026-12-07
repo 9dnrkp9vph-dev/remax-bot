@@ -8368,6 +8368,29 @@ function socPublish(k, ch){
     setTimeout(function(){ delete SOC.busy[k]; delete SOC.asked[k]; socLoad([{id: k}]); }, 8000);
   }).catch(function(){ delete SOC.busy[k]; render(); toast('שגיאה — לא נשלח'); });
 }
+/* [07/12 אייל] מה שהבוט הפיץ בפייסבוק: "פורסם ב-N קבוצות השבוע" + קישור למודעת המרקטפלייס */
+var FBR = {items: {}, asked: {}};
+function fbrLoad(list){
+  if (MODE !== 'mine' && MODE !== 'office') return;
+  var keys = (list || []).slice(0, 40).map(function(p){ return String((p && p.id) || ''); })
+    .filter(function(k){ return k && !FBR.asked[k]; });
+  if (!keys.length) return;
+  keys.forEach(function(k){ FBR.asked[k] = 1; });
+  GET('/v2/api/props/fbreach?keys=' + encodeURIComponent(keys.join(','))).then(function(j){
+    if (!j || !j.ok) return;
+    var got = Object.keys(j.items || {});
+    got.forEach(function(k){ FBR.items[k] = j.items[k]; });
+    if (got.length) render();
+  }).catch(function(){});
+}
+function fbrRow(p, o){
+  if (o && o.shtaf) return '';
+  var it = FBR.items[String((p && p.id) || '')];
+  if (!it || !(it.groups > 0 || it.mp)) return '';
+  var g = it.groups > 0 ? (it.groups === 1 ? 'פורסם בקבוצה אחת השבוע' : 'פורסם ב-' + it.groups + ' קבוצות השבוע') : '';
+  var m = it.mp ? '<a href="' + esc(it.mp) + '" target="_blank" rel="noopener" style="color:#157A43;font-weight:800">במרקטפלייס</a>' : '';
+  return '<div style="font-size:12px;color:#5B6472;font-weight:700;margin-top:2px">' + [esc(g), m].filter(Boolean).join(' · ') + '</div>';
+}
 /* [SOCIAL-VIDEO 02/11] סרטון סטורי + ריל לנכס — למפתח בלבד (social_video.py) */
 var VID = {items: {}, busy: {}, asked: {}};
 var VID_ST = {rendering: 'בהכנה', preview: 'מוכן (מצב בדיקה)', pending: 'ממתין לאישור בוואטסאפ', approved: 'אושר — עולה',
@@ -8761,6 +8784,7 @@ function render(){
   socLoad(src);   // [SOCIAL 31/10] מצב הפרסום ברשתות — קריאה אחת לרשימה המוצגת
   vidLoad(src);   // [SOCIAL-VIDEO 02/11] מצב הסרטון לכל נכס
   soldLoad(src);  // [SOLD] סטורי SOLD — "שלי" ו"המשרד"
+  fbrLoad(src);   // [07/12] קבוצות פייסבוק + מרקטפלייס מהבוט
 }
 function propDate(p){
   // תאריך כניסת הנכס — משרד: "תאריך יצירה"; שת"פ: received_at (ISO). תצוגה: DD/MM/YYYY + זמן יחסי.
@@ -8916,6 +8940,7 @@ function mineCard(p, i, o){
     '<div class="dt"' + (o.shtaf ? ' style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden"' : '') + '>' + [o.shtaf ? o.who : '', esc(o.dt), o.shtaf ? '' : o.who].filter(Boolean).join(' · ') + '</div>' +
     '<div style="margin-top:3px">' + price + '</div>' +
     (propDate(p) ? '<div style="font-size:12px;color:#6B7280;font-weight:600">' + esc(propDate(p)) + '</div>' : '') +
+    fbrRow(p, o) +
     (p.score != null ? '<div style="font-size:12px;font-weight:700;color:' + (p.score >= 90 ? '#157A43' : '#7A5E1C') + '">' + p.score + '% התאמה</div>' : '') +
     '</div></div>' +
     '<div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center">' + o.chip + featChips(p).replace('margin-top:5px', 'margin-top:0') + '</div>' +

@@ -163,4 +163,24 @@ A._web_auth = lambda: {"phone": "0500000000", "name": "אייל", "role": "admin
 j = c.get("/v2/api/props/fbreach?keys=K1,K2,K3").json
 ck(set(j["items"]) == {"K1", "K2"} and j["items"]["K2"] == {"groups": 1, "mp": ""}, j)   # K3 — אין כלום
 
+# --- הלקוח: שורת הכרטיס (escaped, ירוק למרקטפלייס, בלי אימוג'י) ---
+import effie_v2 as E
+html = E.V2_PROPS_HTML
+fn = re.search(r"function fbrRow\(p, o\)\{.*?\n\}\n", html, re.S).group(0)
+esc = re.search(r"function esc\(s\)\{.*?\n\}\n", html, re.S).group(0)
+prog = esc + fn + ("var FBR={items:{K1:{groups:2,mp:'https://www.facebook.com/marketplace/item/7\"x'},K2:{groups:1,mp:''},"
+                   "K3:{groups:0,mp:''}}};console.log(JSON.stringify([fbrRow({id:'K1'},{}),fbrRow({id:'K2'},{}),"
+                   "fbrRow({id:'K3'},{}),fbrRow({id:'K9'},{}),fbrRow({id:'K1'},{shtaf:true})]));")
+out = json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout)
+ck("פורסם ב-2 קבוצות השבוע" in out[0] and 'href="https://www.facebook.com/marketplace/item/7&quot;x"' in out[0], out[0])
+ck('target="_blank" rel="noopener"' in out[0] and "#157A43" in out[0] and "במרקטפלייס" in out[0], out[0])
+ck("פורסם בקבוצה אחת השבוע" in out[1] and "מרקטפלייס" not in out[1], out[1])
+ck(out[2] == "" and out[3] == "" and out[4] == "", out)
+ck("fbrLoad(src)" in html and "/v2/api/props/fbreach?keys=" in html and "fbrRow(p, o)" in html, "wired")
+scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
+for i, sc in enumerate(scripts):
+    p = os.path.join(TMP, "s%d.js" % i)
+    open(p, "w", encoding="utf-8").write(sc)
+    rr = subprocess.run(["node", "--check", p], capture_output=True, text=True)
+    ck(rr.returncode == 0, rr.stderr[:500])
 print("OK", n)
