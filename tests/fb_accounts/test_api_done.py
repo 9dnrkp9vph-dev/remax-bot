@@ -28,14 +28,16 @@ ck(FP.done_text("נץ 5", 0, True, False)[1] == "נץ 5: פורסם במרקטפ
 ck(FP.done_text("נץ 5", 0, False, False) is None and FP.done_text("נץ 5", 0, False, True) is None, "nothing")
 # --- ספירת השבוע לפי נכס (טהור) ---
 NOW = time.time()
-rows = [{"ts": NOW - 3600, "platform": "group", "status": "live", "listing_url": "https://www.facebook.com/p/A"},
-        {"ts": NOW - 7200, "platform": "group", "status": "pending", "listing_url": "https://www.facebook.com/p/A/"},
+rows = [{"ts": NOW - 3600, "platform": "group", "status": "live", "listing_url": "https://www.facebook.com/p/A", "target": "g1"},
+        {"ts": NOW - 7200, "platform": "group", "status": "pending", "listing_url": "https://www.facebook.com/p/A/", "target": "g2"},
+        # [M8] אותה קבוצה שוב (הריל של אותו נכס) — קבוצות שונות נספרות, לא שורות
+        {"ts": NOW - 1800, "platform": "group", "status": "live", "listing_url": "https://www.facebook.com/reel/A", "target": "g1"},
         {"ts": NOW - 7200, "platform": "group", "status": "failed", "listing_url": "https://www.facebook.com/p/A"},
         {"ts": NOW - 8 * 86400, "platform": "group", "status": "live", "listing_url": "https://www.facebook.com/p/A"},
         {"ts": NOW - 9 * 86400, "platform": "marketplace", "status": "live", "listing_url": "https://www.facebook.com/p/A",
          "post_url": "https://www.facebook.com/marketplace/item/1"},
         {"ts": NOW - 60, "platform": "group", "status": "live", "listing_url": "https://www.facebook.com/p/UNKNOWN"}]
-R = FP.reach(rows, {"https://www.facebook.com/p/A": "K1"}.get, NOW - 7 * 86400, NOW)
+R = FP.reach(rows, {"https://www.facebook.com/p/A": "K1", "https://www.facebook.com/reel/A": "K1"}.get, NOW - 7 * 86400, NOW)
 ck(R == {"K1": {"groups": 2, "mp": "https://www.facebook.com/marketplace/item/1", "mp_ts": NOW - 9 * 86400}}, R)
 
 import app as A
@@ -185,9 +187,10 @@ r = c.post("/v2/api/fbbot/done", json={"fb_url": K4, "account": "eli", "groups":
 ck(r.get("pushed") is True, r)   # המפתח לא נתפס בכשל — הניסיון החוזר עובר
 
 # --- GET /v2/api/props/fbreach — קבוצות השבוע + מרקטפלייס, בהיקף של "שלי" ---
-FBROWS[:] = [{"ts": NOW - 3600, "platform": "group", "status": "live", "listing_url": URL1, "account": "eli"},
-             {"ts": NOW - 3000, "platform": "group", "status": "pending", "listing_url": "https://www.facebook.com/reel/111", "account": "eli"},
-             {"ts": NOW - 3600, "platform": "group", "status": "live", "listing_url": "https://www.facebook.com/remaxfamily1/posts/pfbidK2", "account": "eli"}]
+FBROWS[:] = [{"ts": NOW - 3600, "platform": "group", "status": "live", "listing_url": URL1, "account": "eli", "target": "g1"},
+             {"ts": NOW - 3000, "platform": "group", "status": "pending", "listing_url": "https://www.facebook.com/reel/111", "account": "eli", "target": "g2"},
+             {"ts": NOW - 2000, "platform": "group", "status": "live", "listing_url": "https://www.facebook.com/reel/111", "account": "nadav", "target": "g1"},
+             {"ts": NOW - 3600, "platform": "group", "status": "live", "listing_url": "https://www.facebook.com/remaxfamily1/posts/pfbidK2", "account": "eli", "target": "g7"}]
 A._web_auth = lambda: None
 ck(c.get("/v2/api/props/fbreach?keys=K1").status_code == 401, "auth")
 A._web_auth = lambda: {"phone": "0542222222", "name": "דנה", "role": "agent"}

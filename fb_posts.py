@@ -328,9 +328,10 @@ def done_prune(d, now):
 
 
 def reach(rows, key_of_url, start, end):
-    """→ {מפתח נכס: {'groups': פוסטים בקבוצות בין start ל-end, 'mp': קישור המרקטפלייס האחרון, 'mp_ts'}}.
-    נספרים רק live/pending; הנכס לפי הפוסט המקורי בדף (listing_url → key_of_url). מרקטפלייס — מכל השורות שניתנו."""
-    out = {}
+    """→ {מפתח נכס: {'groups': קבוצות שונות בין start ל-end, 'mp': קישור המרקטפלייס האחרון, 'mp_ts'}}.
+    נספרים רק live/pending; הנכס לפי הפוסט המקורי בדף (listing_url → key_of_url) — הפוסט והריל של אותו נכס
+    מתאחדים, ואותה קבוצה (target) נספרת פעם אחת. מרקטפלייס — מכל השורות שניתנו."""
+    out, seen = {}, {}
     for r in rows or []:
         if not isinstance(r, dict) or r.get("status") not in COUNTED:
             continue
@@ -353,5 +354,9 @@ def reach(rows, key_of_url, start, end):
                     o["mp"], o["mp_ts"] = u, ts
         elif start <= ts <= end:
             o = out.setdefault(k, {"groups": 0, "mp": "", "mp_ts": 0})
-            o["groups"] += 1
+            g = _s(r.get("target")) or ("#" + _s(r.get("source_key") or id(r)))   # בלי קבוצה — שורה = קבוצה
+            gs = seen.setdefault(k, set())
+            if g not in gs:
+                gs.add(g)
+                o["groups"] += 1
     return out
