@@ -34,7 +34,8 @@
       - checkpoint, אימות פנים או כל חסימה אחרת שהבוט לא פותר: `error` עם `message` בעברית קצרה (מוצג לסוכן).
 3. לכל חשבון עם `"action": "disconnect"`: מוחקים את פרופיל ה-Chrome של החשבון ומדווחים `removed`.
 4. לפני שכפול: `GET posts?since=...`. כל פוסט משוכפל לפי השדה `account` שלו בלבד (ראו "שיוך פוסט לחשבון"). פוסט עם `account: null` לא משכפלים.
-5. `fb-ingest`: מדווחים פרסומים כמו קודם.
+5. `fb-ingest`: מדווחים פרסומים כמו קודם, ועם `post_url` כשיש (הקישור לפוסט שנוצר בקבוצה / למודעת המרקטפלייס).
+6. `POST done`: **פעם אחת לכל נכס**, בסוף הטיפול שלו בסבב — גם בסבב הראשון וגם בפרסום החוזר השבועי (`"repost": true`). אפי שולחת פוש לסוכן של הנכס.
 
 ## הנתיבים
 
@@ -109,12 +110,37 @@
 - סוכן כבוי (`active: false`) לא משתתף בכלל: לא החשבון שלו, לא הגיבוי שלו, והוא לא חוסם סוכן אחר באותו נכס.
 
 ### POST /v2/api/marketing/fb-ingest
-בלי שינוי. כותרת `X-Ingest-Key: <FB_INGEST_KEY>`, גוף `{"rows": [...]}` (או CSV), כל שורה עם `timestamp`, `account`, `platform` (`group` / `marketplace`), `target`, `listing_url`, `status`, `note`, `agent`.
+כותרת `X-Ingest-Key: <FB_INGEST_KEY>`, גוף `{"rows": [...]}` (או CSV), כל שורה עם `timestamp`, `account`, `platform` (`group` / `marketplace`), `target`, `listing_url`, `status`, `note`, `agent`, ו-`post_url` (לא חובה).
 ```json
 {"rows": [{"timestamp": "2026-12-06T10:05:00+02:00", "account": "chai", "platform": "group",
            "target": "https://www.facebook.com/groups/123", "listing_url": "https://www.facebook.com/example/posts/1",
-           "status": "live", "agent": "חי"}]}
+           "status": "live", "agent": "חי",
+           "post_url": "https://www.facebook.com/groups/123/posts/456"},
+          {"timestamp": "2026-12-06T10:09:00+02:00", "account": "chai", "platform": "marketplace",
+           "target": "marketplace", "listing_url": "https://www.facebook.com/example/posts/1",
+           "status": "live", "agent": "חי",
+           "post_url": "https://www.facebook.com/marketplace/item/987654321"}]}
 ```
+- `listing_url`: הפוסט **המקורי** בדף המשרד (ה-`fb_url` מ-`posts`). כך אפי יודעת לאיזה נכס הפרסום שייך.
+- `post_url` (חדש 07/12, לא חובה): הקישור לפוסט **שנוצר** בקבוצה, או למודעת המרקטפלייס. רק `http(s)`. אפשר לשלוח שוב את אותה שורה עם הקישור כשהוא נודע — היא מתעדכנת במקום (הקישור לא חלק מהמפתח). קישור המרקטפלייס מוצג לסוכן בכרטיס הנכס ב"הנכסים שלי" ובמסך השיווק.
+
+### POST /v2/api/fbbot/done
+הבוט סיים לטפל בנכס בסבב הזה. קוראים **פעם אחת לכל נכס**, בסוף הטיפול שלו — גם בסבב הראשון וגם בפרסום החוזר השבועי. כותרת `X-Bot-Key` כמו בשאר הנתיבים.
+```json
+{"fb_url": "https://www.facebook.com/example/posts/1", "account": "eli", "groups": 8,
+ "marketplace_url": "https://www.facebook.com/marketplace/item/987654321", "repost": false}
+```
+- `fb_url`: בדיוק כמו שהגיע ב-`GET posts` (פוסט או ריל).
+- `groups`: בכמה קבוצות **פורסם בפועל בסבב הזה**. `marketplace_url` לא חובה — רק כשפורסם במרקטפלייס. `repost`: `true` בפרסום החוזר השבועי.
+- אפי שולחת פוש אחד **לסוכן של הנכס בלבד** (לא למנהלים): אם הסוכן של `account` הוא אחד מסוכני הנכס — אליו, אחרת לסוכן הראשון בנכס. "הנכס פורסם בפייסבוק" — "נץ 5, קרית אתא: פורסם ב-8 קבוצות ובמרקטפלייס"; בסבב השבועי: "פורסם שוב ב-3 קבוצות".
+- הפוש מכבד את שעות השקט (22:00–08:00): בשעות האלה הוא לא נשלח (`quiet_hours`).
+- אותו `fb_url` + `account` + `repost` באותו יום → `{"ok": true, "pushed": false, "dup": true, "reason": "dup"}` בלי פוש שני. בטוח לשלוח שוב.
+
+תשובה:
+```json
+{"ok": true, "pushed": true, "agent": "ישראל ישראלי"}
+```
+כשלא נשלח פוש: `"pushed": false` ו-`reason`: `nothing_posted` (0 קבוצות ובלי מרקטפלייס), `no_agent` (לנכס אין סוכן), `no_device` (לסוכן אין טלפון רשום), `quiet_hours`, `push_failed`, `dup`. פוסט שאפי לא מכירה: `200 {"ok": false, "pushed": false, "reason": "unknown_post"}` — לא לנסות שוב. בלי `fb_url`: `400 bad_request`.
 `account` יכול להיות כל מפתח, גם החדשים (`yarin`, `chai`, `binyamin`, `revital`) וגם מפתח סוכן `a<9 ספרות>`. הוא נשמר באותיות קטנות. במסך השיווק יש תוויות בעברית למפתחות הקבועים.
 
 ### נתיב שהוסר: credentials
