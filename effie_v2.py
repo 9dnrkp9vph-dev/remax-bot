@@ -4950,6 +4950,7 @@ function callCard(c, i, hidden){
       '<button class="main blue" onclick="addBuyer(' + i + ')">' +
       '<svg width="12" height="12" viewBox="0 0 16 16"><path d="M8 2.5v11M2.5 8h11" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>הוסף כקונה</button>' +
       '<button class="sq" style="background:#E7F7EE" onclick="openWa(' + i + ')">' + WA_SVG('#1FAF5E') + '</button>' +
+      '<button class="sq" style="background:#EAF0FA" aria-label="השמעת השיחה" onclick="playRec(' + i + ', this)">' + PLAY_SVG + '</button>' +   // [REC-APP 08/12]
       (c.summary ? '<button class="sq" style="background:#F5F3EC" onclick="showSummary(' + i + ')">' +
       '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M12 3L8 7M12 3v4M12 3H8M4 13l4-4M4 13v-4M4 13h4" stroke="#5B6472" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' : '') +
       '<button class="sq" style="background:#F5F3EC" onclick="hide(\'' + esc(c.id) + '\')">' + EYE_SVG + '</button></div>';
@@ -4970,6 +4971,24 @@ function callCard(c, i, hidden){
     chip + '</div>' + ai + acts + '</div>';
 }
 
+/* [REC-APP 08/12 אייל: 'השמעת השיחה כמו שיש ב-CRM שיהיה באפי'] נגן מתחת לכרטיס — ההקלטה מהשרת (מסקיו) */
+var PLAY_SVG = '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M5 3.2v9.6L12.6 8z" fill="#2E6BD6"/></svg>';
+function playRec(i, btn){
+  var card = btn && btn.closest ? btn.closest('.call') : null; if (!card) return;
+  var box = card.querySelector('.recBox');
+  if (box){ var a0 = box.querySelector('audio'); if (a0) a0.pause(); box.remove(); return; }
+  var c = (el('list')._src || [])[i]; if (!c || !c.id) return;
+  var src = '/v2/api/calls/audio?id=' + encodeURIComponent(c.id) + '&token=' + encodeURIComponent(TOK || '');
+  box = document.createElement('div'); box.className = 'recBox';
+  box.style.cssText = 'margin-top:10px;background:#F5F3EC;border-radius:14px;padding:10px 12px';
+  box.innerHTML = '<div style="font-size:12px;font-weight:700;color:#5B6472;margin-bottom:6px">הקלטת השיחה</div>' +
+    '<audio controls autoplay preload="none" style="width:100%"></audio>';
+  card.appendChild(box);
+  var au = box.querySelector('audio');
+  au.onerror = function(){ box.innerHTML = '<div style="font-size:13px;color:#5B6472">ההקלטה לא נמצאה. הקלטות נשמרות רק לשיחות בקווי המשרד מ-19/10.</div>'; };
+  au.src = src;
+  try{ var p = au.play(); if (p && p.catch) p.catch(function(){}); }catch(e){}
+}
 function setFilter(node){
   FILTER = node.getAttribute('data-f');
   var sgs = node.parentNode.children;
@@ -23213,6 +23232,10 @@ def register(app, G):
                 G["_log_activity"](s.get("name", ""), s.get("role", ""), s.get("phone", ""), "CRM — האזנה להקלטה", key)
             except Exception:
                 pass
+        return _serve_audio(data, ct)
+
+    def _serve_audio(data, ct):
+        """[REC-APP 08/12] הגשת קובץ ההקלטה עם Range (נגן הדפדפן/האייפון מבקש חלקים) — משותף ל-CRM ולאפי."""
         from flask import Response as _Resp
         n = len(data)
         rng = _re.match(r"bytes=(\d*)-(\d*)", request.headers.get("Range", ""))
@@ -23229,6 +23252,45 @@ def register(app, G):
         resp.headers["Accept-Ranges"] = "bytes"
         resp.headers["Cache-Control"] = "private, max-age=3600"
         return resp
+
+    @app.route("/v2/api/calls/audio", methods=["GET"])
+    def v2_api_call_audio_app():
+        """[REC-APP 08/12 אייל: 'השמעת השיחה כמו שיש ב-CRM שיהיה באפי'] הקלטת שיחה למסך השיחות באפי.
+        id = המזהה שהמסך כבר מקבל (_call_uid); רק שיחה שהמשתמש רשאי לראות (אותו כלל של /api/history)."""
+        s = _web_auth()
+        if not s:
+            return jsonify({"ok": False, "auth": False}), 401
+        cid = (request.args.get("id") or "").strip()
+        uid = G.get("_call_uid")
+        if not cid or not uid:
+            return jsonify({"ok": False, "reason": "not_found"}), 404
+        try:
+            rows = G["_calls_for_session"](s, G["web_fetch_raw"]("שיחות") or [])
+            row = next((r for r in rows if str(uid(r) or "") == cid), None)
+        except Exception as e:
+            if log: log.warning(f"app call audio lookup: {e}")
+            row = None
+        if not row:
+            return jsonify({"ok": False, "reason": "not_found"}), 404
+        rec = crm_calls_records([row], {}, set(), uid=uid)[0]
+        try:
+            t = _crm_transcript(rec) or {}
+        except Exception:
+            t = {}
+        if t.get("recording_url"):
+            from flask import redirect as _redir
+            return _redir(t["recording_url"], 302)
+        sk = _crm_call_sk(rec) if _maskyoo_rec_accounts() else None
+        got = _maskyoo_record(sk[3:]) if sk else None
+        if not got:
+            return jsonify({"ok": False, "reason": "no_recording"}), 404
+        if time.time() - _REC_LOG.get("app:" + cid, 0) > 600:
+            _REC_LOG["app:" + cid] = time.time()
+            try:
+                G["_log_activity"](s.get("name", ""), s.get("role", ""), s.get("phone", ""), "האזנה להקלטת שיחה", cid)
+            except Exception:
+                pass
+        return _serve_audio(*got)
 
     @app.route("/v2/api/crm/<module>/record", methods=["GET", "POST"])
     def v2_api_crm_record(module):

@@ -8334,6 +8334,21 @@ def _etag_wrap(payload):
     payload["etag"] = _tag
     return jsonify(payload)
 
+def _calls_for_session(s, calls):
+    """[REC-APP 08/12] אילו שיחות המשתמש רשאי לראות — אותו כלל של /api/history (בלי 'צפה כסוכן'):
+    מנהל — הכל; מתאמת — הסוכנים שלה; סוכן — שלו או של הצוות שלו."""
+    if s.get("role") == "admin":
+        return list(calls or [])
+    if s.get("role") == "coordinator":
+        agset = set(s.get("agents") or [])
+        return [c for c in calls or [] if _last9(c.get("agent_phone", "")) in agset]
+    own = set(s.get("phones") or ([s["phone"]] if s.get("phone") else []))
+    _team = _team_for(s.get("name", ""))
+    if _team:
+        own = own | _team[0]
+    return [c for c in calls or [] if _last9(c.get("agent_phone", "")) in own]
+
+
 @app.route("/api/history", methods=["GET"])
 def api_history():
     s = _web_auth()
