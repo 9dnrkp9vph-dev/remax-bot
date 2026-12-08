@@ -45,6 +45,12 @@ SP.soc_office_rows = lambda G: [
     {"מספר מודעה": "K1", "סוכן 1": "נדב", "כתובת": "נץ", "מספר בית": "5", "עיר / ישוב": "קרית אתא"},
     {"מספר מודעה": "K2", "סוכן 1": "נדב", "כתובת": "הזית", "מספר בית": "3", "עיר / ישוב": "חיפה"}]
 
+# [08/12 אייל] לקבוצות רק עם 2+ תמונות אמיתיות — כאן לכל שורה שתי תמונות "אמיתיות" (הכלל נבדק ב-test_images_rule)
+_IMGS2 = "https://img.test/1,https://img.test/2"
+_rows_noimg = SP.soc_office_rows
+SP.soc_office_rows = lambda G: [r if "תמונות" in r else dict(r, **{"תמונות": _IMGS2}) for r in _rows_noimg(G)]
+SP.soc_real_images = lambda http, images: (list(images), 0)
+
 c = A.app.test_client()
 U1 = "https://www.facebook.com/remaxfamily1/posts/pfbidK1"
 U2 = "https://www.facebook.com/remaxfamily1/posts/pfbidK2"

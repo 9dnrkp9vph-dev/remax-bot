@@ -518,6 +518,34 @@ def soc_real_images(http, images):
     return real, ph
 
 
+def soc_images_problem(real, ph):
+    """[08/12 שיתוף] הכלל של פוסט בדף (01/11 + 18/11): רק 'תמונות בקרוב' → PLACEHOLDER_REASON; תמונה אמיתית אחת →
+    MIN_IMG_REASON; אחרת ''. (כשכל ההורדות נכשלו — '' כמו קודם: ההחלטה אצל המתקשר.)"""
+    if ph and not real:
+        return PLACEHOLDER_REASON
+    if 0 < len(real) < MIN_IMAGES:
+        return MIN_IMG_REASON
+    return ""
+
+
+def soc_groups_images(row, http):
+    """[08/12 אייל] נכס עולה לקבוצות (ראשון וחוזר) רק עם MIN_IMAGES תמונות אמיתיות לפחות.
+    → (True, '') · (False, סיבה) · (None, '') כשלא הצלחנו להוריד אף תמונה (לא ידוע — לא לשלוח עכשיו).
+    פחות מ-MIN_IMAGES כתובות — בלי הורדה בכלל."""
+    imgs = soc_images(row or {})
+    if not imgs:
+        return False, "אין תמונות"
+    if len(imgs) < MIN_IMAGES:
+        return False, MIN_IMG_REASON
+    real, ph = soc_real_images(http, imgs)
+    why = soc_images_problem(real, ph)
+    if why:
+        return False, why
+    if len(real) >= MIN_IMAGES:
+        return True, ""
+    return None, ""
+
+
 def soc_big_url(src_url):
     """[01/11] תמונת יד2 בגודל המלא: הכתובת הרגילה מחזירה ~384–720px, ו-?c=6 מחזירה את המקור (1100–2000px)."""
     u = str(src_url or "")
@@ -1005,8 +1033,9 @@ def _soc_run_one(G, key, trigger, by_phone, channels, http, now, env):
     if http is None:
         import requests as http
     real, ph = soc_real_images(http, post["images"])   # [01/11] בלי תמונות 'תמונות בקרוב'
-    if (ph and not real) or 0 < len(real) < MIN_IMAGES:   # [18/11] גם תמונה אמיתית אחת לא מספיקה; בסבב האוטומטי חוזר להמתנה
-        res.update(placeholder=True, reason=MIN_IMG_REASON if real else PLACEHOLDER_REASON)
+    why = soc_images_problem(real, ph)   # [18/11] גם תמונה אמיתית אחת לא מספיקה; בסבב האוטומטי חוזר להמתנה
+    if why:
+        res.update(placeholder=True, reason=why)
         return res
     post["images"] = real
     rec = {"property_key": key, "addr_key": soc_addr_key(row) + "#" + soc_floor(row), "trigger": trigger,
@@ -1264,8 +1293,9 @@ def register(app, G):
         can = can_map(row, hist(), _t.time(), soc_hidden(G))
         real, ph = soc_real_images(_HTTP, post["images"])   # [01/11] גם בתצוגה המקדימה — בלי 'תמונות בקרוב'
         post["images"] = real
-        if (ph and not real) or 0 < len(real) < MIN_IMAGES:
-            can = {c: {"ok": False, "reason": MIN_IMG_REASON if real else PLACEHOLDER_REASON} for c in ("fb", "ig")}
+        why = soc_images_problem(real, ph)
+        if why:
+            can = {c: {"ok": False, "reason": why} for c in ("fb", "ig")}
         return jsonify(dict(post, ok=True, key=key, can=can))
 
     @app.route("/v2/api/social/status")

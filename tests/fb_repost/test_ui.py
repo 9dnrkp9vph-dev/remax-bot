@@ -34,7 +34,7 @@ ck(not re.search("[\U0001F300-\U0001FAFF☀-➿]", page), "emoji in page")
 for col in set(x.upper() for x in re.findall(r"#[0-9A-Fa-f]{6}\b", page)):
     ck(col in {"#F2EFE7", "#1E3A5F", "#2E6BD6", "#C29435", "#E4C56B", "#1FAF5E", "#C24040", "#F6EEDB", "#EAF0FA",
                "#E7F7EE", "#FBEDED", "#F0EDE3", "#8B8F99", "#5B6472", "#E9E4D8", "#DCD6C8", "#FFFFFF", "#6E7683",
-               "#7A5E1C", "#6B7280", "#EBE8DD", "#D8AC4E", "#EED9A0", "#F7F5EE", "#E2DDD0"}, col)
+               "#7A5E1C", "#6B7280", "#157A43", "#EBE8DD", "#D8AC4E", "#EED9A0", "#F7F5EE", "#E2DDD0"}, col)
 
 # --- התנהגות: הרינדור הטהור בין הסמנים ---
 m = re.search(r"/\* \[FBR\] \*/(.*?)/\* \[/FBR\] \*/", page, re.S)
@@ -82,6 +82,9 @@ out.week = fbrListHtml(J({}), '', 'week', '');
 out.req = fbrListHtml(J({}), '', 'req', '');
 out.ag = fbrListHtml(J({}), '', 'all', 'גל');
 out.agOpts = fbrAgOpts(J({}));
+out.few = fbrRowHtml(Object.assign({}, items[0], {few_images:true, can_now:false, can_queue:false}), J({}));
+out.fewReq = fbrRowHtml(Object.assign({}, items[1], {few_images:true, can_now:false, can_queue:false}), J({}));
+out.fewWhy = fbrWhy('few_images');
 out.noAcc = fbrRowHtml(items[0], J({accounts:[]}));
 out.notMine = fbrRowHtml(items[6], J({can_now:false, own_accounts:[]}));
 out.agOptsNone = fbrAgOpts(J({agents:[]}));
@@ -154,6 +157,10 @@ ck(keys(o["search"]) == ["K2"] and keys(o["searchAgent"]) == ["K2"], (keys(o["se
 # [ביקורת I2] הודעה כשאין חשבון בבחירה: אין חשבונות מחוברים בכלל / אין חשבון שלך או של הנכס
 ck("אין עדיין חשבון פייסבוק מחובר לבוט" in o["noAcc"] and "disabled" in o["noAcc"], o["noAcc"])
 ck("אין חשבון פייסבוק מחובר שלך או של הנכס" in o["notMine"] and "אין עדיין" not in o["notMine"], o["notMine"])
+# [08/12 אייל] פחות מ-2 תמונות: שורה אפורה, בלי כפתורים; בקשה פתוחה — עדיין עם ביטול
+ck('<div class="st c">פחות מ-2 תמונות</div>' in o["few"] and "להכניס לתור" not in o["few"] and "<select" not in o["few"], o["few"])
+ck("פחות מ-2 תמונות" in o["fewReq"] and 'data-act="cancel"' in o["fewReq"], o["fewReq"])
+ck("תמונות" in o["fewWhy"] and o["fewWhy"] != "שגיאה — נסה שוב", o["fewWhy"])
 ck('<option value="">כל הסוכנים</option>' in o["agOpts"] and o["agOptsNone"] == "", o["agOpts"])
 # ~500 שורות: מציגים 60 בכל פעם + "הצג עוד"
 ck(len(keys(o["big"])) == 60 and 'data-act="more">הצג עוד 90<' in o["big"], o["big"][-200:])
