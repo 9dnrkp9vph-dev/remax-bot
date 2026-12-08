@@ -40,3 +40,21 @@ ids = sorted(x.get("id") for x in (j.get("calls") or []))
 want = sorted(m._call_uid(x) for x in calls[:3])
 assert ids == want, (ids, want)
 print("ok coord")
+
+# [08/12] סוכן רואה את השיחות היוצאות של המתאמת שלו — מסומנות coord (בלי השמעה), לא את הנכנסות שלה
+calls2 = [{"agent_phone": "0544342829", "agent": "יאיר", "event_id": "mine", "status": "ANSWER", "received_at": "2026-12-07T12:00:00Z"},
+          {"agent_phone": "0526188660", "agent": "רוני", "event_id": "co_out", "status": "CALL2CALL", "received_at": "2026-12-07T11:00:00Z"},
+          {"agent_phone": "0526188660", "agent": "רוני", "event_id": "co_in", "status": "ANSWER", "received_at": "2026-12-07T10:00:00Z"},
+          {"agent_phone": "0507777777", "agent": "מתאמת אחרת", "event_id": "x_out", "status": "CALL2CALL", "received_at": "2026-12-07T09:00:00Z"}]
+m._web_auth = lambda: {"role": "agent", "name": "יאיר", "phone": "544342829"}
+m.web_fetch_raw = lambda tab: calls2 if tab == "שיחות" else []
+m._team_for = lambda n: None
+m._coordinators_all = lambda: {"526188660": {"name": "רוני", "agents": {"544342829"}, "names": set()},
+                               "507777777": {"name": "אחרת", "agents": {"501111111"}, "names": set()}}
+j = c.get("/api/history").get_json()
+got = {x["id"]: x["coord"] for x in j["calls"]}
+assert got == {m._call_uid(calls2[0]): False, m._call_uid(calls2[1]): True}, got
+assert m._calls_for_session({"role": "agent", "phone": "544342829"}, calls2) == [calls2[0]]   # ולא שומע אותן
+src2 = open("effie_v2.py", encoding="utf-8").read()
+assert "REC_OK && !c.coord" in src2
+print("ok coord-agent")

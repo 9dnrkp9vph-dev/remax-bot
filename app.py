@@ -8357,6 +8357,8 @@ def api_history():
             if phones:
                 eff = {"role": "agent", "name": as_name, "phones": phones}
     calls = web_fetch_raw("שיחות"); sigs = get_signings()
+    all_calls = calls
+    coord_ids = set()   # [08/12] שיחות יוצאות של המתאמת שמוצגות לסוכן — בלי הקלטה
     if eff["role"] == "coordinator":
         agset = set(eff.get("agents") or [])
         names = set(_canon_key(n) for n in (eff.get("agent_names") or []))
@@ -8389,6 +8391,18 @@ def api_history():
                 ph = eff["phone"]
                 calls = [c for c in calls if _last9(c.get("agent_phone", "")) == ph]
             sigs  = [g for g in sigs if _canon_key(g.get("agent", "")) == nm]
+        # [08/12 אייל: 'שהסוכנים של המתאמת יראו את השיחות היוצאות של המתאמת (אבל לא יוכלו לשמוע הקלטות)']
+        try:
+            mine = {_last9(p) for p in (eff.get("phones") or [eff.get("phone", "")])} - {""}
+            cphones = {cp for cp, v in _coordinators_all().items() if set(v.get("agents") or ()) & mine} - mine
+            if cphones:
+                have = {_call_uid(c) for c in calls}
+                extra = [c for c in all_calls if _last9(c.get("agent_phone", "")) in cphones
+                         and str(c.get("status", "")).upper() in ("CALL2CALL", "C2C_MISS") and _call_uid(c) not in have]
+                coord_ids = {_call_uid(c) for c in extra}
+                calls = list(calls) + extra
+        except Exception as _ce:
+            log.warning(f"history coord calls: {_ce}")
     _hidden = _fetch_hidden_calls()
     if request.args.get("hidden") == "1":
         calls = [c for c in calls if _call_uid(c) in _hidden]
@@ -8431,6 +8445,7 @@ def api_history():
             "callback": callback,
             "id": _call_uid(c),
             "ts": _epoch_from_iso(c.get("received_at", "")),
+            "coord": _call_uid(c) in coord_ids,   # שיחה של המתאמת — מוצגת, בלי השמעה
         })
     sig_out = [{
         "time": (_fmt_il_dt(g.get("received_at", "")) or str(g.get("received_at", "") or "").strip()),

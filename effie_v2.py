@@ -4990,7 +4990,7 @@ function callCard(c, i, hidden){
       '<button class="main blue" onclick="addBuyer(' + i + ')">' +
       '<svg width="12" height="12" viewBox="0 0 16 16"><path d="M8 2.5v11M2.5 8h11" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>הוסף כקונה</button>' +
       '<button class="sq" style="background:#E7F7EE" onclick="openWa(' + i + ')">' + WA_SVG('#1FAF5E') + '</button>' +
-      (REC_OK ? '<button class="sq" style="background:#EAF0FA" aria-label="השמעת השיחה" onclick="playRec(' + i + ', this)">' + PLAY_SVG + '</button>' : '') +   // [REC-APP 08/12] לא למתאמות
+      (REC_OK && !c.coord ? '<button class="sq" style="background:#EAF0FA" aria-label="השמעת השיחה" onclick="playRec(' + i + ', this)">' + PLAY_SVG + '</button>' : '') +   // [REC-APP 08/12] לא למתאמות
       (c.summary ? '<button class="sq" style="background:#F5F3EC" onclick="showSummary(' + i + ')">' +
       '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M12 3L8 7M12 3v4M12 3H8M4 13l4-4M4 13v-4M4 13h4" stroke="#5B6472" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' : '') +
       '<button class="sq" style="background:#F5F3EC" onclick="hide(\'' + esc(c.id) + '\')">' + EYE_SVG + '</button></div>';
