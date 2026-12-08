@@ -24781,6 +24781,156 @@ def register(app, G):
                for r in G["_fb_repost_store"]().open_requests()]
         return jsonify({"ok": True, "approved": out})
 
+    # ── מסך /v2/fbrepost: מנהל/מפתח — כל המשרד; מתאמת — הסוכנים שלה; סוכן — רק שלו, ובלי "לפרסם עכשיו" ──
+    _FBR_STALE = 2 * 86400
+
+    def _fbr_ctx(s):
+        """→ (הכל, מותר 'עכשיו', owns(pk, agent)). בעלות כמו "הנכסים שלי" (_scope_keys_phones/_row_owned):
+        שורת הגיליון של הנכס אם יש, אחרת שם הסוכן שהבוט שלח."""
+        import social_publish as _sp
+        role = str(s.get("role") or "")
+        if _sp.soc_is_dev(s) or role == "admin":
+            return True, True, lambda pk, agent: True
+        name = s.get("name", "")
+        try:
+            phones = set(G["_phones_for_name"](name) or [])
+        except Exception:
+            phones = set()
+        if s.get("phone"):
+            phones.add(_last9(s["phone"]))
+        try:
+            keys, ph, _m = G["_scope_keys_phones"](role, name, phones, s.get("agents"), s.get("agent_names"))
+        except Exception as e:
+            if log: log.warning(f"fbrepost scope: {type(e).__name__}")
+            keys, ph = set(), set()
+        rows = _fb_office_index("fbrepost")
+
+        def owns(pk, agent):
+            row = rows.get(pk) or {"סוכן 1": agent or ""}
+            try:
+                return bool(G["_row_owned"](row, keys, ph))
+            except Exception:
+                return False
+        return False, role == "coordinator", owns
+
+    def _fbr_accounts():
+        """חשבונות לבחירה: רק מחוברים ופעילים במתג "פעיל בבוט" → [{account, label}]."""
+        out, seen = [], set()
+        for _k, r in G["_fb_store"]().all().items():
+            if not isinstance(r, dict) or r.get("status") != "connected" or not _fba.is_active(r):
+                continue
+            acc = str(r.get("account") or "").strip().lower()
+            if not acc or acc in seen:
+                continue
+            seen.add(acc)
+            label = " ".join(str(r.get("agent") or r.get("profile_name") or acc).split())[:60]
+            out.append({"account": acc, "label": label})
+        return out
+
+    def _fbr_req_view(r, labels, me9):
+        return {"mode": r.get("mode") or "", "account": r.get("account") or "",
+                "account_label": labels.get(r.get("account") or "") or r.get("account") or "",
+                "approved_by": r.get("approved_by") or "", "approved_at": r.get("approved_at") or "",
+                "mine": bool(me9) and _last9(r.get("approved_by_phone") or "") == me9}
+
+    def _fbr_log(s, what, pk):
+        try:
+            G["_log_activity"](s.get("name", ""), s.get("role", ""), s.get("phone", ""), "פרסום חוזר — " + what, pk)
+        except Exception:
+            pass
+
+    @app.route("/v2/api/fbrepost/list", methods=["GET"])
+    def v2_api_fbrepost_list():
+        s = G["_web_auth"]()
+        if not s:
+            return jsonify({"ok": False, "auth": False}), 401
+        G["_fb_tick"]()
+        allv, can_now, owns = _fbr_ctx(s)
+        st = G["_fb_repost_store"]()
+        q = st.queue()
+        reqs = {r["property_key"]: r for r in st.open_requests()}
+        accounts = _fbr_accounts()
+        labels = {a["account"]: a["label"] for a in accounts}
+        me9 = _last9(s.get("phone") or "")
+        items, seen = [], set()
+        for it in q["items"]:
+            pk = it.get("property_key")
+            seen.add(pk)
+            if not owns(pk, it.get("agent")):
+                continue
+            r = reqs.get(pk)
+            items.append(dict(it, request=_fbr_req_view(r, labels, me9) if r else None))
+        for pk, r in reqs.items():   # בקשה פתוחה לנכס שכבר לא ברשימה של הבוט — מוצגת, ניתנת לביטול
+            if pk in seen or not owns(pk, r.get("agent")):
+                continue
+            items.append({"property_key": pk, "fb_url": r.get("fb_url") or "", "suggested_account": "",
+                          "street": r.get("street") or "", "city": r.get("city") or "", "agent": r.get("agent") or "",
+                          "last_round_at": "", "last_round_groups": 0, "blocked_reason": "", "gone": True,
+                          "request": _fbr_req_view(r, labels, me9)})
+        ts = q.get("ts")
+        return jsonify({"ok": True, "can_now": can_now, "all": allv, "accounts": accounts, "items": items,
+                        "queue_ts": ts, "stale": bool(ts) and time.time() - float(ts) > _FBR_STALE})
+
+    @app.route("/v2/api/fbrepost/request", methods=["POST"])
+    def v2_api_fbrepost_request():
+        s = G["_web_auth"]()
+        if not s:
+            return jsonify({"ok": False, "auth": False}), 401
+        G["_fb_tick"]()
+        b = request.get_json(silent=True) or {}
+        pk = _fbr.key(b.get("property_key"))
+        mode = str(b.get("mode") or "")
+        if not pk or mode not in _fbr.MODES:
+            return jsonify({"ok": False, "reason": "bad_request"}), 400
+        allv, can_now, owns = _fbr_ctx(s)
+        if mode == "now" and not can_now:   # סוכן — רק "להכניס לתור"
+            return jsonify({"ok": False, "reason": "forbidden"}), 403
+        st = G["_fb_repost_store"]()
+        item = next((i for i in st.queue()["items"] if i.get("property_key") == pk), None)
+        if item is None:
+            return jsonify({"ok": False, "reason": "not_found"}), 404
+        if not owns(pk, item.get("agent")):
+            return jsonify({"ok": False, "reason": "forbidden"}), 403
+        if item.get("blocked_reason"):
+            return jsonify({"ok": False, "reason": "blocked"}), 400
+        accounts = _fbr_accounts()
+        acc = str(b.get("account") or "").strip().lower()
+        if acc not in {a["account"] for a in accounts}:
+            return jsonify({"ok": False, "reason": "bad_account"}), 400
+        try:   # בקשה פתוחה אחת לנכס: מנהל/מתאמת מחליפים חשבון/מצב; סוכן — 409
+            rec = st.request(pk, acc, mode, s.get("name", ""), s.get("phone", ""), time.time(), replace=can_now)
+        except _fbr.NotFound:
+            return jsonify({"ok": False, "reason": "not_found"}), 404
+        except _fbr.Blocked:
+            return jsonify({"ok": False, "reason": "blocked"}), 400
+        except _fbr.Exists:
+            return jsonify({"ok": False, "reason": "exists"}), 409
+        if mode == "now":
+            G["_fb_wake"]("repost", acc)
+        _fbr_log(s, "עכשיו" if mode == "now" else "לתור", pk)
+        labels = {a["account"]: a["label"] for a in accounts}
+        return jsonify({"ok": True, "request": _fbr_req_view(rec, labels, _last9(s.get("phone") or ""))})
+
+    @app.route("/v2/api/fbrepost/cancel", methods=["POST"])
+    def v2_api_fbrepost_cancel():
+        s = G["_web_auth"]()
+        if not s:
+            return jsonify({"ok": False, "auth": False}), 401
+        pk = _fbr.key((request.get_json(silent=True) or {}).get("property_key"))
+        if not pk:
+            return jsonify({"ok": False, "reason": "bad_request"}), 400
+        st = G["_fb_repost_store"]()
+        r = st.get(pk)
+        if r is None:
+            return jsonify({"ok": False, "reason": "not_found"}), 404
+        item = next((i for i in st.queue()["items"] if i.get("property_key") == pk), None)
+        _a, _n, owns = _fbr_ctx(s)
+        if not owns(pk, (item or r).get("agent")):
+            return jsonify({"ok": False, "reason": "forbidden"}), 403
+        st.cancel(pk, s.get("name", ""), time.time())
+        _fbr_log(s, "ביטול", pk)
+        return jsonify({"ok": True})
+
     @app.route("/v2/api/fbbot/done", methods=["POST"])
     def v2_api_fbbot_done():
         """גוף: {fb_url, account, groups, marketplace_url?, repost?}. תשובה: {ok, pushed, agent, reason?, dup?}."""
