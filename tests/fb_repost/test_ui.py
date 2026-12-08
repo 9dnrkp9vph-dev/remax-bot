@@ -34,7 +34,7 @@ ck(not re.search("[\U0001F300-\U0001FAFF☀-➿]", page), "emoji in page")
 for col in set(x.upper() for x in re.findall(r"#[0-9A-Fa-f]{6}\b", page)):
     ck(col in {"#F2EFE7", "#1E3A5F", "#2E6BD6", "#C29435", "#E4C56B", "#1FAF5E", "#C24040", "#F6EEDB", "#EAF0FA",
                "#E7F7EE", "#FBEDED", "#F0EDE3", "#8B8F99", "#5B6472", "#E9E4D8", "#DCD6C8", "#FFFFFF", "#6E7683",
-               "#7A5E1C", "#6B7280", "#EBE8DD", "#D8AC4E", "#EED9A0", "#F7F5EE", "#E2DDD0"}, col)
+               "#7A5E1C", "#6B7280", "#157A43", "#EBE8DD", "#D8AC4E", "#EED9A0", "#F7F5EE", "#E2DDD0"}, col)
 
 # --- התנהגות: הרינדור הטהור בין הסמנים ---
 m = re.search(r"/\* \[FBR\] \*/(.*?)/\* \[/FBR\] \*/", page, re.S)

@@ -13842,6 +13842,7 @@ function fbrStaleNote(j){
   }
   var e = (j && j.errors) || [];
   if (e.indexOf('office_rows') >= 0) h += '<div class="note">רשימת נכסי המשרד לא נטענה — מוצגים רק נכסים שהבוט כבר פרסם. נסה לרענן.</div>';
+  if (e.indexOf('fb_posts') >= 0) h += '<div class="note">לא הצלחנו לטעון היכן כל נכס פורסם בפייסבוק. נסה לרענן בעוד רגע.</div>';
   if (e.indexOf('social_recent') >= 0 || e.indexOf('video_recent') >= 0)
     h += '<div class="note">לא הצלחנו לבדוק אילו נכסים יש להם פוסט בדף העסקי. נסה לרענן בעוד רגע.</div>';
   return h;
@@ -13879,12 +13880,46 @@ function fbrChip(r){
   if (r.held === 'future') return '<span class="chip q">בתור · לא לפני ' + esc(fbrDay(r.not_before)) + '</span>';
   return r.mode === 'now' ? '<span class="chip n">עכשיו' + till + '</span>' : '<span class="chip q">בתור' + till + '</span>';
 }
+/* [08/12 אייל] מה פורסם בפועל (30 יום): שורה מקופלת; הפירוט מרונדר רק בפתיחה (fbrPubHtml) */
+var FBR_OPEN = {};
+function fbrPubLine(it, j, open){
+  var p = it && it.pub;
+  if (!p || !(p.groups > 0 || p.mp_seen)) return '';
+  var t = 'קבוצות: ' + Number(p.groups || 0) + (p.mp_seen ? ' · מרקטפלייס \u2713' : '');
+  return '<button type="button" class="lnk pub" data-act="pub" data-k="' + esc(it.property_key) + '" aria-expanded="' + (open ? 'true' : 'false') +
+    '" style="min-height:44px;font-size:12px;font-weight:700;color:#5B6472;text-align:right">' + esc(t) +
+    ' <span style="font-weight:600;color:#8B8F99">ב-' + esc(String((j && j.pub_days) || 30)) + ' הימים האחרונים</span>' +
+    ' <span class="chev" style="display:inline-block;margin-inline-start:4px;transition:transform .15s' + (open ? ';transform:rotate(90deg)' : '') + '">›</span></button>';
+}
+function fbrPubHtml(it){
+  var p = it && it.pub;
+  if (!p) return '';
+  var h = (p.groups_list || []).map(function(g){
+    var t = String((g && g.target) || ''), u = String((g && g.url) || '');
+    var name = String((g && g.name) || '') || ('קבוצה' + (t ? ' ' + t.slice(-6) : ''));
+    var meta = [g && g.ts ? fbrDM(new Date(Number(g.ts) * 1000)) : '', String((g && g.account_label) || '')].filter(Boolean).join(' · ');
+    var lnk = /^https?:\/\//i.test(u) ? '<a href="' + esc(u) + '" target="_blank" rel="noopener" style="color:#2E6BD6;font-weight:800;' +
+      'display:inline-flex;align-items:center;min-height:44px;padding:0 4px;flex:none">' + (g.kind === 'group' ? 'לקבוצה' : 'לפוסט') + '</a>' : '';
+    return '<div style="display:flex;align-items:center;gap:8px;min-height:44px;border-top:1px solid #E9E4D8;font-size:12px">' +
+      '<span style="flex:1;min-width:0;color:#1E3A5F;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(name) + '</span>' +
+      '<span style="color:#5B6472;font-weight:600;flex:none">' + esc(meta) + '</span>' + lnk + '</div>';
+  }).join('');
+  var mu = String(p.mp || '');
+  if (/^https?:\/\//i.test(mu))
+    h += '<div style="border-top:1px solid #E9E4D8;font-size:12px"><a href="' + esc(mu) + '" target="_blank" rel="noopener" style="color:#157A43;' +
+      'font-weight:800;display:inline-flex;align-items:center;min-height:44px">במרקטפלייס</a></div>';
+  else if (p.mp_seen)
+    h += '<div style="border-top:1px solid #E9E4D8;font-size:12px;font-weight:700;color:#5B6472;min-height:44px;display:flex;align-items:center">פורסם במרקטפלייס</div>';
+  return h;
+}
 function fbrRowHtml(it, j){
   var k = esc(it.property_key), bl = String(it.blocked_reason || ''), r = it.request, acc = j.accounts || [];
   var h = '<div class="card fbr" data-k="' + k + '"><div class="info">' +
     '<div class="tt">' + esc(fbrAddr(it) || it.property_key) + '</div>' +
     '<div class="sb">' + esc([it.city, it.agent].filter(Boolean).join(' · ')) + '</div>' + fbrStatus(it) +
     (it.few_images ? '<div class="st c">פחות מ-2 תמונות</div>' : '') +
+    (function(){ var op = !!FBR_OPEN[it.property_key], ln = fbrPubLine(it, j, op);
+      return ln ? '<div>' + ln + '</div><div class="pubd">' + (op ? fbrPubHtml(it) : '') + '</div>' : ''; })() +
     (bl ? '<div style="margin-top:6px"><span class="chip g">' + esc(bl) + '</span></div>' : '') + '</div>';
   if (r){
     h += '<div class="rq">' + fbrChip(r) +
@@ -13998,6 +14033,14 @@ function fbrProps(btn){   /* מסך הנכסים עם חיפוש ממולא (א�
     q: btn.getAttribute('data-q') || '', y: 0})); }catch(e){}
   location.href = '/v2/props';
 }
+function fbrPubTog(b){   /* הפירוט נבנה רק בפתיחה — ולא נשמר ב-DOM כשסגור */
+  var k = b.getAttribute('data-k'), op = !FBR_OPEN[k], card = b.closest('.fbr'), box = card && card.querySelector('.pubd');
+  if (op) FBR_OPEN[k] = true; else delete FBR_OPEN[k];
+  var it = DATA && (DATA.items || []).filter(function(x){ return x.property_key === k; })[0];
+  if (box) box.innerHTML = op && it ? fbrPubHtml(it) : '';
+  var c = b.querySelector('.chev'); if (c) c.style.transform = op ? 'rotate(90deg)' : '';
+  b.setAttribute('aria-expanded', op ? 'true' : 'false');
+}
 /* האזנה אחת לכל הרשימה (לא לכל שורה) */
 el('list').addEventListener('click', function(ev){
   var b = ev.target.closest('[data-act]'); if (!b || b.disabled) return;
@@ -14006,6 +14049,7 @@ el('list').addEventListener('click', function(ev){
   else if (a === 'cancel') fbrCancel(b);
   else if (a === 'props') fbrProps(b);
   else if (a === 'more'){ LIM += FBR_PAGE; render(); }
+  else if (a === 'pub') fbrPubTog(b);
 });
 el('fl').addEventListener('click', function(ev){
   var b = ev.target.closest('[data-f]'); if (!b) return;
@@ -25378,6 +25422,64 @@ def register(app, G):
                 out.append(a)
         return out
 
+    # [08/12 אייל] שורות fb_posts של 30 הימים האחרונים — קריאה אחת משותפת למסך הפרסום החוזר ול"שיווק" בכרטיס
+    # הנכס (_fb_reach_all), מטמון 2 דקות. כשל לא נשמר במטמון (הבקשה הבאה מנסה שוב) → None.
+    _FBR_PUB_DAYS = 30
+    _fb_posts_cache = G.setdefault("_fb_posts_cache", {"t": 0, "rows": None})
+
+    def _fb_posts_rows(label):
+        import fb_posts as _fp
+        now = time.time()
+        if _fb_posts_cache["rows"] is not None and now - _fb_posts_cache["t"] < 120:
+            return _fb_posts_cache["rows"]
+        try:
+            rows = list(G["_sbdb"].fb_posts_recent(max(_fp.MP_KEEP_DAYS, _FBR_PUB_DAYS)) or [])
+        except Exception as e:
+            if log: log.warning(f"{label}: fb_posts: {type(e).__name__}")
+            return None
+        _fb_posts_cache.update(t=now, rows=rows)
+        return rows
+
+    # [08/12 אייל] מה פורסם בפועל ב-30 הימים האחרונים, לכל נכס: הקבוצות (group_list, כמו "שיווק" בכרטיס הנכס)
+    # ומרקטפלייס — קישור (מהבוט / מ-done) או "פורסם" בלי קישור. נבנה פעם אחת לבקשה מהשורות שבמטמון.
+    _PUB0 = {"groups": 0, "groups_list": [], "mp": "", "mp_seen": False}
+
+    def _fbr_pub_all(errors):
+        import fb_posts as _fp
+        now = time.time()
+        rows = _fb_posts_rows("fbrepost pub")
+        if rows is None:
+            errors.append("fb_posts")
+            return {}
+        start = now - _FBR_PUB_DAYS * 86400
+        urls = _fb_url_map("fbrepost pub") if rows else {}
+        GL = _fp.group_list(rows, urls.get, start, now)
+        R = _fp.reach(rows, urls.get, start, now)
+        seen = _fp.mp_seen(rows, urls.get, start, now)
+        out = {}
+        for k in set(GL) | set(R) | seen:
+            gl = GL.get(k) or []
+            mp = _fp.web_url((R.get(k) or {}).get("mp") or "")
+            out[k] = {"groups": len(gl), "groups_list": gl, "mp": mp, "mp_ts": float((R.get(k) or {}).get("mp_ts") or 0),
+                      "mp_seen": bool(mp) or k in seen}
+        try:
+            mpd = dict(G["_fb_done_store"]().all().get("mp") or {})
+        except Exception:
+            mpd = {}
+        for k, v in mpd.items():
+            if not isinstance(v, dict):
+                continue
+            u, t = _fp.web_url(v.get("url") or ""), float(v.get("ts") or 0)
+            if not u or now - t > _FBR_PUB_DAYS * 86400:
+                continue
+            o = out.setdefault(k, {"groups": 0, "groups_list": [], "mp": "", "mp_ts": 0, "mp_seen": False})
+            if not o["mp"] or t >= o["mp_ts"]:
+                o["mp"], o["mp_ts"] = u, t
+            o["mp_seen"] = True
+        for o in out.values():
+            o.pop("mp_ts", None)
+        return out
+
     @app.route("/v2/api/fbrepost/list", methods=["GET"])
     def v2_api_fbrepost_list():
         """[08/12 אייל] כל הנכסים הפעילים בהיקף (מנהל — המשרד, מתאמת — הסוכנים שלה, סוכן — שלו), ממוזגים עם
@@ -25403,6 +25505,7 @@ def register(app, G):
         me9 = _last9(s.get("phone") or "")
         week = now - 7 * 86400
         suggest = _fbr_suggester()
+        pub = _fbr_pub_all(errors)   # [08/12] מה פורסם — פעם אחת לבקשה
 
         def row_out(pk, row, it, r, gone):
             row = row or {}
@@ -25426,6 +25529,7 @@ def register(app, G):
                     "recent": bool(lr_ts and lr_ts >= week), "blocked_reason": bl,
                     "suggested_account": it.get("suggested_account") or (suggest(row) if row and status == "b" else ""),
                     "gone": bool(gone), "few_images": few,
+                    "pub": dict(pub.get(pk) or _PUB0),
                     "request": _fbr_req_view(r, labels, me9, q, now, active) if r else None,
                     "can_now": bool(can_now and ok and not bl), "can_queue": bool(ok),
                     "link_props": ({"m": "office" if allv else "mine", "q": " ".join(x for x in (street, number) if x)}
@@ -25464,7 +25568,7 @@ def register(app, G):
         return jsonify({"ok": True, "can_now": can_now, "all": allv, "accounts": accounts, "items": items,
                         "own_accounts": _fbr_own_accounts(s), "agents": ag, "today": _fbr.il_date(now),
                         "max_date": _fbr.il_date(now + _fbr.NOT_BEFORE_MAX_DAYS * 86400),
-                        "errors": sorted(set(errors)),
+                        "errors": sorted(set(errors)), "pub_days": _FBR_PUB_DAYS,
                         "queue_ts": ts, "stale": bool(ts) and time.time() - float(ts) > _FBR_STALE})
 
     @app.route("/v2/api/fbrepost/request", methods=["POST"])
@@ -25687,11 +25791,10 @@ def register(app, G):
         now = time.time()
         if _fb_reach_cache["v"] is not None and now - _fb_reach_cache["t"] < 120:
             return _fb_reach_cache["v"]
-        try:
-            rows = list(G["_sbdb"].fb_posts_recent(_fp.MP_KEEP_DAYS) or [])
-        except Exception as e:
-            if log: log.warning(f"props fbreach: fb_posts: {type(e).__name__}")
-            rows = []
+        rows = _fb_posts_rows("props fbreach")   # [08/12] קריאה משותפת עם מסך הפרסום החוזר
+        # המטמון כאן פג יחד עם השורות (לא 2 דקות נוספות על גביהן); כשל — 2 דקות כמו קודם
+        t0 = _fb_posts_cache["t"] if rows is not None else now
+        rows = rows or []
         urls = _fb_url_map("props fbreach") if rows else {}
         R = _fp.reach(rows, urls.get, now - 7 * 86400, now)
         GL = _fp.group_list(rows, urls.get, now - 7 * 86400, now)   # [07/12] רשימת הקבוצות לכרטיס ("שיווק")
@@ -25707,7 +25810,7 @@ def register(app, G):
                 o["mp"], o["mp_ts"] = v["url"], float(v.get("ts") or 0)
         out = {k: {"groups": v["groups"], "mp": v["mp"], "groups_list": GL.get(k) or []}
                for k, v in R.items() if v["groups"] or v["mp"]}
-        _fb_reach_cache.update(t=now, v=out)
+        _fb_reach_cache.update(t=t0, v=out)
         return out
 
     @app.route("/v2/api/props/fbreach", methods=["GET"])

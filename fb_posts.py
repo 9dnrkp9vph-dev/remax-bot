@@ -410,3 +410,24 @@ def group_list(rows, key_of_url, start, end, cap=GROUPS_LIST_CAP):
                         "account_label": ACCOUNT_LABELS.get(e["account"], e["account"]), "url": url, "kind": kind})
         out[k] = lst
     return out
+
+
+def mp_seen(rows, key_of_url, start, end):
+    """[08/12 אייל] → {מפתחות נכס} שיש להם שורת מרקטפלייס (live/pending) בין start ל-end — גם בלי קישור למודעה.
+    למסך הפרסום החוזר: "פורסם במרקטפלייס" כשהבוט דיווח בלי post_url (reach סופר מרקטפלייס רק עם קישור)."""
+    out = set()
+    for r in rows or []:
+        if not isinstance(r, dict) or r.get("status") not in COUNTED or r.get("platform") != "marketplace":
+            continue
+        ts = r.get("ts")
+        try:
+            ts = float(ts)
+        except (TypeError, ValueError):
+            ts = _ts(ts)
+        if ts is None or not (start <= ts <= end):
+            continue
+        url = clean_url(r.get("listing_url"))
+        k = key_of_url(url) if url else None
+        if k:
+            out.add(k)
+    return out
