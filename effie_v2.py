@@ -2244,6 +2244,10 @@ V2_HOME_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset=
        text-decoration:none;color:#1E3A5F;font-size:14px;font-weight:700;min-height:44px">
       <svg width="18" height="18" viewBox="0 0 22 22"><path d="M6 2.5h7.5L17.5 6.5v13H6z" fill="none" stroke="#1E3A5F" stroke-width="1.7" stroke-linejoin="round"/><path d="M9 11h5.5M9 14.5h5.5" stroke="#1E3A5F" stroke-width="1.7" stroke-linecap="round"/></svg>
       תיקי פרזנטציה</a>
+    <a id="menuFbRepost" href="/v2/fbrepost" style="display:flex;align-items:center;gap:11px;padding:12px 4px;
+       text-decoration:none;color:#1E3A5F;font-size:14px;font-weight:700;min-height:44px">
+      <svg width="18" height="18" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" fill="none" stroke="#1E3A5F" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      פרסום חוזר בקבוצות</a>
     <a id="menuReviews" href="/v2/reviews" style="display:flex;align-items:center;gap:11px;padding:12px 4px;
        text-decoration:none;color:#1E3A5F;font-size:14px;font-weight:700;min-height:44px">
       <svg width="18" height="18" viewBox="0 0 22 22"><path d="M5 10c0-3 2-5 5-5v2c-2 0-3 1-3 3h3v6H5zM13 10c0-3 2-5 5-5v2c-2 0-3 1-3 3h3v6h-5z" fill="none" stroke="#1E3A5F" stroke-width="1.6" stroke-linejoin="round"/></svg>
@@ -2393,6 +2397,7 @@ V2_HOME_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset=
     <div class="it dk" onclick="location.href='/v2/meets'"><svg width="21" height="21" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="#6E7683" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round"/></svg>יומן ופולו-אפ</div>
     <div class="it dk" onclick="location.href='/v2/props?tab=office'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M2 8L8 3l6 5v5a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H2.8A.8.8 0 0 1 2 13z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסי המשרד</div>
     <div class="it dk" onclick="location.href='/v2/props?mine=1'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M8 1.800l1.900 3.900 4.300.600-3.100 3 .700 4.300L8 11.600l-3.800 2 .700-4.300-3.100-3 4.300-.600z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסים שלי</div>
+    <div class="it dk" onclick="location.href='/v2/fbrepost'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>פרסום חוזר</div>
   </nav>
 
   <!-- ── בריף הבוקר — סטורי ── -->
@@ -3627,6 +3632,7 @@ V2_ADMIN_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset
     <div class="it dk" onclick="location.href='/v2/meets'"><svg width="21" height="21" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="#6E7683" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round"/></svg>יומן ופולו-אפ</div>
     <div class="it dk" onclick="location.href='/v2/props?tab=office'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M2 8L8 3l6 5v5a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H2.8A.8.8 0 0 1 2 13z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסי המשרד</div>
     <div class="it dk" onclick="location.href='/v2/props?mine=1'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M8 1.800l1.900 3.900 4.300.600-3.100 3 .700 4.300L8 11.600l-3.800 2 .700-4.300-3.100-3 4.300-.600z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסים שלי</div>
+    <div class="it dk" onclick="location.href='/v2/fbrepost'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>פרסום חוזר</div>
   </nav>
 
   <div id="ovl" onclick="closeSheet()"></div>
@@ -4815,6 +4821,7 @@ V2_CALLS_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset
     <div class="it dk" onclick="location.href='/v2/meets'"><svg width="21" height="21" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="#6E7683" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round"/></svg>יומן ופולו-אפ</div>
     <div class="it dk" onclick="location.href='/v2/props?tab=office'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M2 8L8 3l6 5v5a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H2.8A.8.8 0 0 1 2 13z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסי המשרד</div>
     <div class="it dk" onclick="location.href='/v2/props?mine=1'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M8 1.800l1.900 3.900 4.300.600-3.100 3 .700 4.300L8 11.600l-3.800 2 .700-4.300-3.100-3 4.300-.600z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסים שלי</div>
+    <div class="it dk" onclick="location.href='/v2/fbrepost'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>פרסום חוזר</div>
   </nav>
 
   <div id="ovl" onclick="closeSheet()"></div>
@@ -5426,6 +5433,7 @@ V2_BUYERS_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charse
     <div class="it dk" onclick="location.href='/v2/meets'"><svg width="21" height="21" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="#6E7683" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round"/></svg>יומן ופולו-אפ</div>
     <div class="it dk" onclick="location.href='/v2/props?tab=office'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M2 8L8 3l6 5v5a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H2.8A.8.8 0 0 1 2 13z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסי המשרד</div>
     <div class="it dk" onclick="location.href='/v2/props?mine=1'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M8 1.800l1.900 3.900 4.300.600-3.100 3 .700 4.300L8 11.600l-3.800 2 .700-4.300-3.100-3 4.300-.600z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסים שלי</div>
+    <div class="it dk" onclick="location.href='/v2/fbrepost'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>פרסום חוזר</div>
   </nav>
 
   <div id="ovl" onclick="closeSheet()"></div>
@@ -6754,6 +6762,7 @@ V2_SIGS_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset=
     <div class="it dk" onclick="location.href='/v2/meets'"><svg width="21" height="21" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="#6E7683" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round"/></svg>יומן ופולו-אפ</div>
     <div class="it dk" onclick="location.href='/v2/props?tab=office'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M2 8L8 3l6 5v5a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H2.8A.8.8 0 0 1 2 13z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסי המשרד</div>
     <div class="it dk" onclick="location.href='/v2/props?mine=1'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M8 1.800l1.900 3.900 4.300.600-3.100 3 .700 4.300L8 11.600l-3.800 2 .700-4.300-3.100-3 4.300-.600z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסים שלי</div>
+    <div class="it dk" onclick="location.href='/v2/fbrepost'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>פרסום חוזר</div>
   </nav>
 
   <div id="ovl" onclick="closeSheet()"></div>
@@ -7847,6 +7856,7 @@ V2_NB_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset="u
     <div class="it dk" onclick="location.href='/v2/meets'"><svg width="21" height="21" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="#6E7683" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round"/></svg>יומן ופולו-אפ</div>
     <div class="it dk" onclick="location.href='/v2/props?tab=office'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M2 8L8 3l6 5v5a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H2.8A.8.8 0 0 1 2 13z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסי המשרד</div>
     <div class="it dk" onclick="location.href='/v2/props?mine=1'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M8 1.800l1.900 3.900 4.300.600-3.100 3 .700 4.300L8 11.600l-3.800 2 .700-4.300-3.100-3 4.300-.600z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסים שלי</div>
+    <div class="it dk" onclick="location.href='/v2/fbrepost'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>פרסום חוזר</div>
   </nav>
 
   <div id="ovl" onclick="closeSheet()"></div>
@@ -8504,6 +8514,7 @@ V2_PROPS_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset
     <div class="it dk" onclick="location.href='/v2/meets'"><svg width="21" height="21" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="#6E7683" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round"/></svg>יומן ופולו-אפ</div>
     <div class="it dk" onclick="location.href='/v2/props?tab=office'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M2 8L8 3l6 5v5a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H2.8A.8.8 0 0 1 2 13z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסי המשרד</div>
     <div class="it dk" onclick="location.href='/v2/props?mine=1'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M8 1.800l1.900 3.900 4.300.600-3.100 3 .700 4.300L8 11.600l-3.800 2 .700-4.300-3.100-3 4.300-.600z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסים שלי</div>
+    <div class="it dk" onclick="location.href='/v2/fbrepost'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>פרסום חוזר</div>
   </nav>
 
   <div id="ovl" onclick="closeSheet()"></div>
@@ -8737,7 +8748,9 @@ function fbrRow(p, o){
     '<button type="button" data-k="' + esc(k) + '" onclick="fbrTog(this)" aria-expanded="' + op + '" style="flex:1;min-height:44px;' +
     'text-align:right;background:none;border:none;padding:0;font-family:inherit;font-size:12px;font-weight:700;color:#5B6472;cursor:pointer">' +
     'קבוצות פייסבוק: ' + esc(String(it.groups)) + ' השבוע <span style="display:inline-block;transition:transform .15s' + (op ? ';transform:rotate(90deg)' : '') + '">›</span></button>' +
-    m + '</div><div style="display:' + (op ? 'block' : 'none') + '">' + fbrList(it.groups_list) + '</div></div>';
+    m + '</div><div style="display:' + (op ? 'block' : 'none') + '">' + fbrList(it.groups_list) + '</div>' +
+    '<a href="/v2/fbrepost" style="display:inline-flex;align-items:center;min-height:44px;font-size:12px;font-weight:700;' +
+    'color:#2E6BD6;text-decoration:none">פרסום חוזר בקבוצות ›</a></div>';
 }
 function fbrTog(b){
   var k = b.getAttribute('data-k'); FBR.open[k] = !FBR.open[k];
@@ -10017,6 +10030,7 @@ V2_DEALS_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset
     <div class="it dk" onclick="location.href='/v2/meets'"><svg width="21" height="21" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="#6E7683" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round"/></svg>יומן ופולו-אפ</div>
     <div class="it dk" onclick="location.href='/v2/props?tab=office'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M2 8L8 3l6 5v5a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H2.8A.8.8 0 0 1 2 13z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסי המשרד</div>
     <div class="it dk" onclick="location.href='/v2/props?mine=1'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M8 1.800l1.900 3.900 4.300.600-3.100 3 .700 4.300L8 11.600l-3.800 2 .700-4.300-3.100-3 4.300-.600z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסים שלי</div>
+    <div class="it dk" onclick="location.href='/v2/fbrepost'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>פרסום חוזר</div>
   </nav>
 
   <div id="ovl" onclick="closeSheet()"></div>
@@ -10696,6 +10710,7 @@ V2_REPORTS_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta chars
     <div class="it dk" onclick="location.href='/v2/meets'"><svg width="21" height="21" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="#6E7683" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round"/></svg>יומן ופולו-אפ</div>
     <div class="it dk" onclick="location.href='/v2/props?tab=office'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M2 8L8 3l6 5v5a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H2.8A.8.8 0 0 1 2 13z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסי המשרד</div>
     <div class="it dk" onclick="location.href='/v2/props?mine=1'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M8 1.800l1.900 3.900 4.300.600-3.100 3 .700 4.300L8 11.600l-3.800 2 .700-4.300-3.100-3 4.300-.600z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסים שלי</div>
+    <div class="it dk" onclick="location.href='/v2/fbrepost'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>פרסום חוזר</div>
   </nav>
   <div id="toast"></div>
 
@@ -12586,6 +12601,7 @@ V2_CARE_HTML = r"""<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset=
     <div class="it dk" onclick="location.href='/v2/meets'"><svg width="21" height="21" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="#6E7683" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round"/></svg>יומן ופולו-אפ</div>
     <div class="it dk" onclick="location.href='/v2/props?tab=office'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M2 8L8 3l6 5v5a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H2.8A.8.8 0 0 1 2 13z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסי המשרד</div>
     <div class="it dk" onclick="location.href='/v2/props?mine=1'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M8 1.800l1.900 3.900 4.300.600-3.100 3 .700 4.300L8 11.600l-3.800 2 .700-4.300-3.100-3 4.300-.600z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסים שלי</div>
+    <div class="it dk" onclick="location.href='/v2/fbrepost'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>פרסום חוזר</div>
   </nav>
 
   <div id="toast" role="status" aria-live="polite"></div>
@@ -12796,6 +12812,7 @@ V2_MEETS_HTML = r"""<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset
     <div class="it dk" onclick="location.href='/v2/meets'"><svg width="21" height="21" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="#6E7683" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round"/></svg>יומן ופולו-אפ</div>
     <div class="it dk" onclick="location.href='/v2/props?tab=office'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M2 8L8 3l6 5v5a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H2.8A.8.8 0 0 1 2 13z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסי המשרד</div>
     <div class="it dk" onclick="location.href='/v2/props?mine=1'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M8 1.800l1.900 3.900 4.300.600-3.100 3 .700 4.300L8 11.600l-3.800 2 .700-4.300-3.100-3 4.300-.600z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסים שלי</div>
+    <div class="it dk" onclick="location.href='/v2/fbrepost'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>פרסום חוזר</div>
   </nav>
 
   <div id="ovl" onclick="closeSheet()"></div>
@@ -13666,6 +13683,241 @@ function kitManualGo(){
   fetch('/v2/api/office').then(function(r){ return r.json(); }).then(function(o){
     document.title = 'תיקי פרזנטציה · ' + (o.name || '');
   }).catch(function(){});
+})();
+</script></body></html>"""
+
+
+# ── [08/12 אייל + הבוט] פרסום חוזר בקבוצות — בקשות "לפרסם עכשיו" / "להכניס לתור" (fb_repost.py) ─────
+V2_FBREPOST_HTML = r"""<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>פרסום חוזר בקבוצות</title>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{font-family:'Heebo',sans-serif;background:#F2EFE7;color:#1E3A5F;display:flex;flex-direction:column;max-width:100vw}
+  header{display:flex;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top,0px) + 10px) 16px 6px}
+  header .av{width:42px;height:42px;border-radius:50%;background:#1E3A5F;color:#fff;display:flex;
+      align-items:center;justify-content:center;font-size:16px;font-weight:700}
+  header .lg{height:44px;max-width:150px;object-fit:contain}
+  header .bk{width:44px;height:44px;border-radius:14px;background:#fff;border:1px solid #E9E4D8;display:flex;
+      align-items:center;justify-content:center;cursor:pointer}
+  @media (min-width:700px){
+    header,main,nav{width:100%;max-width:600px;margin-left:auto;margin-right:auto}
+    nav{border:1px solid #E9E4D8;border-bottom:0;border-radius:22px 22px 0 0}
+  }
+  main{flex:1;padding:4px 16px 14px;display:flex;flex-direction:column;gap:12px;padding-bottom:124px}
+  .hd2{display:flex;align-items:center;gap:10px}
+  .hd2 .ic{width:36px;height:36px;border-radius:11px;background:#F6EEDB;display:flex;align-items:center;justify-content:center}
+  .hd2 h1{font-size:19px;font-weight:800}
+  .hd2 .cnt{font-size:12.5px;font-weight:700;color:#2E6BD6;background:#EAF0FA;padding:3px 10px;border-radius:999px}
+  .sub{font-size:12.5px;color:#5B6472;line-height:1.55}
+  .note{font-size:12px;font-weight:600;color:#5B6472;background:#F0EDE3;border-radius:11px;padding:8px 12px}
+  .srch{background:#fff;border:1.5px solid #DCD6C8;border-radius:13px;padding:11px 13px;min-height:46px;
+      font-size:16px;font-family:inherit;outline:none;color:#1E3A5F;width:100%}
+  .card{background:#fff;border-radius:20px;box-shadow:0 6px 20px rgba(30,58,95,.06);padding:14px 15px;
+      display:flex;flex-direction:column;gap:9px}
+  .card .tt{font-size:15px;font-weight:800;line-height:1.35;overflow-wrap:anywhere}
+  .card .sb{font-size:12.5px;color:#5B6472;margin-top:2px;overflow-wrap:anywhere}
+  .card .lr{font-size:12px;font-weight:600;color:#8B8F99}
+  .card.dim .info,.card.dim .acts{opacity:.5}
+  .chip{display:inline-flex;align-items:center;font-size:12px;font-weight:800;padding:4px 10px;border-radius:999px;white-space:nowrap}
+  .chip.q{background:#F6EEDB;color:#7A5E1C}
+  .chip.n{background:#EAF0FA;color:#2E6BD6}
+  .chip.g{background:#F0EDE3;color:#5B6472;white-space:normal}
+  .rq{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#F7F5EE;border-radius:13px;padding:8px 10px}
+  .rq .who{font-size:12px;font-weight:600;color:#5B6472;flex:1;min-width:0;overflow-wrap:anywhere}
+  .acts{display:flex;flex-direction:column;gap:8px}
+  .acts select{background:#fff;border:1.5px solid #DCD6C8;border-radius:13px;padding:0 12px;min-height:46px;
+      font-size:15px;font-family:inherit;color:#1E3A5F;width:100%}
+  .btns{display:flex;gap:8px}
+  .b{flex:1;display:flex;align-items:center;justify-content:center;border-radius:13px;padding:0 12px;min-height:46px;
+      font-size:14px;font-weight:700;border:0;cursor:pointer;font-family:inherit}
+  .b.pri{background:#2E6BD6;color:#fff;box-shadow:0 4px 12px rgba(46,107,214,.25)}
+  .b.sec{background:#fff;color:#1E3A5F;border:1.5px solid #DCD6C8}
+  .b.sm{flex:none;min-height:44px;padding:0 16px}
+  .b:disabled{cursor:default;box-shadow:none}
+  .empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:30px 18px;
+      background:#fff;border-radius:20px;box-shadow:0 6px 20px rgba(30,58,95,.06)}
+  .empty .ic{width:72px;height:72px;border-radius:50%;background:#F6EEDB;display:flex;align-items:center;justify-content:center}
+  .empty .t{font-size:15px;font-weight:800}
+  .empty .s{font-size:12.5px;color:#5B6472;line-height:1.5;max-width:280px}
+  nav{position:fixed;bottom:0;left:0;right:0;z-index:40;background:#fff;border-top:1px solid #E9E4D8;padding:10px 6px calc(env(safe-area-inset-bottom,0px) + 12px);
+      display:flex;justify-content:space-around;align-items:flex-end}
+  nav .it{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:52px;font-size:12px;
+      font-weight:600;color:#6E7683;cursor:pointer;position:relative}
+  #toast{position:fixed;bottom:110px;left:50%;transform:translateX(-50%);background:#1E3A5F;color:#fff;
+      font-size:13px;font-weight:600;padding:10px 18px;border-radius:12px;opacity:0;transition:opacity .25s;
+      pointer-events:none;z-index:100;white-space:nowrap}
+</style></head><body>
+
+  <header>
+    <div class="bk" onclick="history.length > 1 ? history.back() : location.href='/v2/home'" aria-label="חזרה">
+      <svg width="16" height="16" viewBox="0 0 16 16"><path d="M6 3l5 5-5 5" fill="none" stroke="#1E3A5F" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <img class="lg" src="/assets/logo" alt="" onerror="this.style.display='none'">
+    <div class="av" id="avatarTx"></div>
+  </header>
+
+  <main>
+    <div class="hd2">
+      <div class="ic"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" fill="none" stroke="#7A5E1C" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      <h1>פרסום חוזר בקבוצות</h1>
+      <div class="cnt" id="cnt">—</div>
+    </div>
+    <div class="sub" id="sub">נכס עולה לקבוצות הפייסבוק פעם אחת אוטומטית. כאן מבקשים מהבוט לפרסם אותו שוב בקבוצות — עכשיו או בתור לסבב הקרוב.</div>
+    <div id="stale"></div>
+    <input class="srch" id="q" type="search" placeholder="חיפוש לפי רחוב או סוכן" oninput="render()" autocomplete="off">
+    <div id="list"><div class="sub" style="text-align:center;padding:24px 0">טוען…</div></div>
+  </main>
+
+  <nav>
+    <div class="it" onclick="location.href='/v2/calls'"><svg width="21" height="21" viewBox="0 0 22 22"><path d="M5 3.5C4 4.5 3.5 6 4 7.5c1.2 4 5.5 8.5 9.5 10 1.5.6 3 .1 4-1l-2.6-2.9-2.2 1c-1.8-1-3.8-3-4.8-4.8l1-2.2z" fill="none" stroke="#6E7683" stroke-width="1.8" stroke-linejoin="round"/></svg>שיחות</div>
+    <div class="it" onclick="location.href='/v2/buyers'"><svg width="21" height="21" viewBox="0 0 22 22"><circle cx="11" cy="7.5" r="3.5" fill="none" stroke="#6E7683" stroke-width="1.8"/><path d="M4.5 19c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5" fill="none" stroke="#6E7683" stroke-width="1.8" stroke-linecap="round"/></svg>קונים</div>
+    <div class="it" onclick="location.href='/v2/home'"><svg width="21" height="21" viewBox="0 0 22 22"><path d="M3 10.5L11 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H4a1 1 0 0 1-1-1z" fill="none" stroke="#6E7683" stroke-width="1.8" stroke-linejoin="round"/></svg>בית</div>
+    <div class="it" onclick="location.href='/v2/sigs'"><svg width="21" height="21" viewBox="0 0 22 22"><path d="M14 3l4 4L8 17l-4.8 1L4 13z" fill="none" stroke="#6E7683" stroke-width="1.8" stroke-linejoin="round"/></svg>חתימות</div>
+    <div class="it" onclick="location.href='/v2/newborn'"><svg width="24" height="21" viewBox="0 0 118 106"><path d="M58 8L20 44l14 54h48l14-54z" fill="#E4C56B"/><path d="M58 8L20 44h38z" fill="#C29435"/><path d="M58 8l38 36H58z" fill="#EED9A0"/><path d="M58 44L34 98h24z" fill="#D8AC4E"/><path d="M20 44l-14 8 14 6z" fill="#1E3A5F"/><circle cx="40" cy="34" r="4.2" fill="#1E3A5F"/></svg>נכס נולד</div>
+    <div class="it dk" onclick="location.href='/v2/deals'"><svg width="21" height="21" viewBox="0 0 16 16"><rect x="2" y="1.5" width="12" height="13" rx="2.5" fill="none" stroke="#6E7683" stroke-width="1.5"/><path d="M5.5 5.5h5M5.5 8.5h5M5.5 11.5h3" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round"/></svg>תהליכים ועסקאות</div>
+    <div class="it dk" onclick="location.href='/v2/meets'"><svg width="21" height="21" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="#6E7683" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round"/></svg>יומן ופולו-אפ</div>
+    <div class="it dk" onclick="location.href='/v2/props?tab=office'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M2 8L8 3l6 5v5a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H2.8A.8.8 0 0 1 2 13z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסי המשרד</div>
+    <div class="it dk" onclick="location.href='/v2/props?mine=1'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M8 1.800l1.900 3.900 4.300.600-3.100 3 .700 4.300L8 11.600l-3.800 2 .700-4.300-3.100-3 4.300-.600z" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linejoin="round"/></svg>נכסים שלי</div>
+    <div class="it dk" onclick="location.href='/v2/fbrepost'"><svg width="21" height="21" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" fill="none" stroke="#6E7683" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>פרסום חוזר</div>
+  </nav>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+/* רינדור טהור (נבדק ב-node: tests/fb_repost/test_ui.py) */
+/* [FBR] */
+function esc(s){
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+  });
+}
+var FBR_WHY = {blocked: 'הנכס חסום כרגע לפרסום חוזר', bad_account: 'החשבון שנבחר לא מחובר — בחר חשבון אחר',
+  exists: 'כבר יש בקשה פתוחה לנכס הזה', forbidden: 'אין לך הרשאה לנכס הזה', not_found: 'הנכס כבר לא ברשימה — רענן',
+  bad_request: 'בקשה לא תקינה', store: 'תקלה זמנית — נסה שוב בעוד רגע', auth: 'צריך להתחבר מחדש'};
+function fbrWhy(r){ return FBR_WHY[r] || 'שגיאה — נסה שוב'; }
+function fbrPad(x){ return ('0' + x).slice(-2); }
+function fbrDM(s){
+  var d = new Date(s); if (!s || isNaN(d)) return '';
+  return fbrPad(d.getDate()) + '/' + fbrPad(d.getMonth() + 1);
+}
+function fbrStaleNote(j){
+  if (!j || !j.stale || !j.queue_ts) return '';
+  var d = new Date(Number(j.queue_ts) * 1000);
+  return '<div class="note">הרשימה מהבוט עודכנה לאחרונה ב-' + fbrDM(d) + ' ' + fbrPad(d.getHours()) + ':' + fbrPad(d.getMinutes()) + '</div>';
+}
+function fbrEmpty(t, s){
+  return '<div class="empty"><div class="ic" style="width:72px;height:72px;border-radius:50%;background:#F6EEDB">' +
+    '<svg width="28" height="28" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" fill="none" stroke="#C29435" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>' +
+    '<div class="t">' + esc(t) + '</div><div class="s">' + esc(s) + '</div></div>';
+}
+function fbrMatch(it, q){
+  q = String(q || '').trim().toLowerCase();
+  if (!q) return true;
+  return [it.street, it.city, it.agent].join(' ').toLowerCase().indexOf(q) >= 0;
+}
+function fbrGroups(n){ n = Number(n || 0); return n === 1 ? 'קבוצה אחת' : n + ' קבוצות'; }
+function fbrRowHtml(it, j){
+  var k = esc(it.property_key), bl = String(it.blocked_reason || ''), r = it.request, acc = j.accounts || [];
+  var dis = bl ? ' disabled' : '';
+  var last = it.gone ? 'כבר לא ברשימה של הבוט'
+    : it.last_round_at ? 'פורסם לאחרונה ' + fbrDM(it.last_round_at) + ' · ' + fbrGroups(it.last_round_groups)
+    : (it.last_round_groups ? fbrGroups(it.last_round_groups) : '');
+  var h = '<div class="card fbr' + (bl ? ' dim' : '') + '" data-k="' + k + '"><div class="info">' +
+    '<div class="tt">' + esc(it.street || it.property_key) + '</div>' +
+    '<div class="sb">' + esc([it.city, it.agent].filter(Boolean).join(' · ')) + '</div>' +
+    (last ? '<div class="lr">' + esc(last) + '</div>' : '') +
+    (bl ? '<div style="margin-top:6px"><span class="chip g">' + esc(bl) + '</span></div>' : '') + '</div>';
+  if (r){
+    h += '<div class="rq"><span class="chip ' + (r.mode === 'now' ? 'n">עכשיו' : 'q">בתור') + '</span>' +
+      '<span class="who">' + esc(r.account_label || r.account) + ' · ביקש/ה: ' + esc(r.approved_by || '') + '</span>' +
+      '<button class="b sec sm" data-k="' + k + '" onclick="fbrCancel(this)">בטל</button></div>';
+    var why = r.held === 'expired' ? 'פג תוקף' : r.held === 'gone' ? 'כבר לא ברשימה של הבוט'
+      : r.held === 'blocked' ? (bl || 'הנכס חסום כרגע') : '';
+    if (why) h += '<div class="lr">לא נשלחת לבוט: ' + esc(why) + '</div>';
+  } else {
+    if (!j.can_now){   /* סוכן: רק החשבון המוצע לנכס + החשבונות שלו (השרת אוכף) */
+      var own = j.own_accounts || [];
+      acc = acc.filter(function(a){ return a.account === it.suggested_account || own.indexOf(a.account) >= 0; });
+    }
+    var sel = acc.some(function(a){ return a.account === it.suggested_account; }) ? it.suggested_account : '';
+    var opts = (sel ? '' : '<option value="">בחר חשבון</option>') + acc.map(function(a){
+      return '<option value="' + esc(a.account) + '"' + (a.account === sel ? ' selected' : '') + '>' + esc(a.label || a.account) + '</option>';
+    }).join('');
+    var off = dis || (acc.length ? '' : ' disabled');
+    h += '<div class="acts"><select aria-label="חשבון לפרסום"' + off + '>' + opts + '</select><div class="btns">' +
+      (j.can_now ? '<button class="b pri" data-k="' + k + '" onclick="fbrAsk(this,\'now\')"' + off + '>לפרסם עכשיו</button>' : '') +
+      '<button class="b sec" data-k="' + k + '" onclick="fbrAsk(this,\'queue\')"' + off + '>להכניס לתור</button></div>' +
+      (acc.length ? '' : '<div class="lr">אין עדיין חשבון פייסבוק מחובר לבוט</div>') + '</div>';
+  }
+  return h + '</div>';
+}
+function fbrListHtml(j, q){
+  var items = (j && j.items) || [];
+  if (!items.length){
+    if (!j || !j.queue_ts) return fbrEmpty('הבוט עוד לא שלח את רשימת הנכסים', 'אחרי הסבב הקרוב של הבוט יופיעו כאן הנכסים שכבר פורסמו בקבוצות.');
+    return fbrEmpty('אין נכסים לפרסום חוזר', 'נכסים שכבר פורסמו בקבוצות יופיעו כאן, ואפשר יהיה לבקש לפרסם אותם שוב.');
+  }
+  var shown = items.filter(function(it){ return fbrMatch(it, q); });
+  if (!shown.length) return fbrEmpty('לא נמצאו נכסים', 'נסה לחפש לפי רחוב אחר או לפי שם הסוכן.');
+  return shown.map(function(it){ return fbrRowHtml(it, j); }).join('');
+}
+/* [/FBR] */
+
+var TOK = null;
+try{ TOK = localStorage.getItem('fbTok'); }catch(e){}
+if (!TOK) location.replace('/v2');
+function GET(u){ return fetch(u, {headers:{'X-Auth-Token': TOK}}).then(function(r){ return r.json(); }); }
+function POST(u, d){
+  return fetch(u, {method:'POST', headers:{'X-Auth-Token': TOK, 'Content-Type':'application/json'},
+    body: JSON.stringify(d || {})}).then(function(r){ return r.json(); });
+}
+function el(id){ return document.getElementById(id); }
+function toast(msg){
+  var t = el('toast'); t.textContent = msg; t.style.opacity = '1';
+  clearTimeout(t._h); t._h = setTimeout(function(){ t.style.opacity = '0'; }, 2400);
+}
+var DATA = null, BUSY = false;
+function render(){
+  if (!DATA) return;
+  el('cnt').textContent = String((DATA.items || []).length);
+  el('stale').innerHTML = fbrStaleNote(DATA);
+  el('list').innerHTML = fbrListHtml(DATA, el('q').value);
+}
+function load(){
+  return GET('/v2/api/fbrepost/list').then(function(j){
+    if (j && j.auth === false){ location.replace('/v2'); return; }
+    if (!j || !j.ok){ el('list').innerHTML = fbrEmpty('הרשימה לא נטענה', fbrWhy(j && j.reason)); return; }
+    DATA = j; render();
+  }).catch(function(){ el('list').innerHTML = fbrEmpty('הרשימה לא נטענה', 'בדוק את החיבור ונסה שוב.'); });
+}
+function fbrAsk(btn, mode){
+  if (BUSY) return;
+  var card = btn.closest('.fbr'), sel = card && card.querySelector('select');
+  var acc = sel ? sel.value : '';
+  if (!acc){ toast('בחר חשבון לפרסום'); return; }
+  BUSY = true;
+  POST('/v2/api/fbrepost/request', {property_key: btn.getAttribute('data-k'), account: acc, mode: mode}).then(function(j){
+    BUSY = false;
+    if (!j || !j.ok){ toast(fbrWhy(j && j.reason)); return; }
+    toast(mode === 'now' ? 'נשלח לבוט — יפורסם בסבב הקרוב' : 'נכנס לתור');
+    load();
+  }).catch(function(){ BUSY = false; toast('שגיאה — נסה שוב'); });
+}
+function fbrCancel(btn){
+  if (BUSY) return;
+  if (!confirm('לבטל את הבקשה לפרסום חוזר?')) return;
+  BUSY = true;
+  POST('/v2/api/fbrepost/cancel', {property_key: btn.getAttribute('data-k')}).then(function(j){
+    BUSY = false;
+    if (!j || !j.ok){ toast(fbrWhy(j && j.reason)); return; }
+    toast('הבקשה בוטלה'); load();
+  }).catch(function(){ BUSY = false; toast('שגיאה — נסה שוב'); });
+}
+(function(){
+  try{ el('avatarTx').textContent = ((localStorage.getItem('fbName') || ' ').trim()[0]) || ''; }catch(e){}
+  load();
 })();
 </script></body></html>"""
 
@@ -20024,6 +20276,10 @@ def register(app, G):
     def v2_kits():
         return _page(V2_KITS_HTML)
 
+    @app.route("/v2/fbrepost", methods=["GET"])
+    def v2_fbrepost():
+        return _page(V2_FBREPOST_HTML)
+
     @app.route("/v2/goals", methods=["GET"])   # [GOALS 28/10] היעדים שלי להיום
     def v2_goals():
         return _page(V2_GOALS_HTML.replace("<!--GOALS_KIT-->", V2_GOALS_KIT, 1))
@@ -24733,9 +24989,236 @@ def register(app, G):
 
     _FB_RESOLVE_DAYS = 90   # הסבב השבועי חוזר גם על פוסטים ישנים בדף
 
+    # ── [08/12 אייל + הבוט] פרסום חוזר בקבוצות — רק לפי בקשה (fb_repost.py, fb_repost.json בדיסק הקבוע) ──
+    import fb_repost as _fbr
+    _fb_repost_state = {"store": None}
+
+    def _fb_repost_store():
+        with _fb_store_lock:
+            if _fb_repost_state["store"] is None:
+                base = os.environ.get("MAP_CACHE_DIR", "") or os.path.dirname(os.path.abspath(__file__))
+                _fb_repost_state["store"] = _fbr.Store(os.path.join(base, "fb_repost.json"))
+            return _fb_repost_state["store"]
+    G["_fb_repost_store"] = _fb_repost_store
+
+    @app.errorhandler(_fbr.StoreError)
+    def _fb_repost_broken(e):
+        if log: log.error(f"fb repost store unreadable: {e}")
+        return jsonify({"ok": False, "reason": "store"}), 503
+
+    def _fb_repost_close(pk, fb_url, recv):
+        """done עם repost=true → הבקשה הפתוחה נסגרת — רק אם נוצרה לפני ש-done הגיע (recv).
+        כשל בקובץ לא מפיל את done (הפוש לסוכן חשוב יותר)."""
+        try:
+            st, now = G["_fb_repost_store"](), time.time()
+            if pk and st.close(pk, now, before=recv):
+                return
+            st.close_by_url(fb_url, now, before=recv)
+        except Exception as e:
+            if log: log.warning(f"fb repost close: {type(e).__name__}")
+
+    @app.route("/v2/api/fbbot/queue", methods=["POST"])
+    def v2_api_fbbot_queue():
+        """גוף: {"items": [...]} או רשימה חשופה. הרשימה האחרונה מחליפה את הקודמת."""
+        if not _fb_bot_ok():
+            return _fb_bot_deny()
+        b = request.get_json(silent=True)
+        items = b.get("items") if isinstance(b, dict) else b
+        if not isinstance(items, list):
+            return jsonify({"ok": False, "reason": "bad_request"}), 400
+        n = G["_fb_repost_store"]().set_queue(items, time.time())
+        return jsonify({"ok": True, "count": n})
+
+    @app.route("/v2/api/fbbot/approved", methods=["GET"])
+    def v2_api_fbbot_approved():
+        """הבקשות הפתוחות שהנכס שלהן ברשימה הנוכחית של הבוט, לא חסום ולא פג (14 יום). date — לידיעה בלבד.
+        החשבון שנבחר גובר על החשבון של הפוסט."""
+        if not _fb_bot_ok():
+            return _fb_bot_deny()
+        out = [{k: r.get(k) or "" for k in ("property_key", "fb_url", "account", "mode", "approved_by", "approved_at")}
+               for r in G["_fb_repost_store"]().eligible(time.time())]
+        return jsonify({"ok": True, "approved": out})
+
+    # ── מסך /v2/fbrepost: מנהל/מפתח — כל המשרד; מתאמת — הסוכנים שלה; סוכן — רק שלו, ובלי "לפרסם עכשיו" ──
+    _FBR_STALE = 2 * 86400
+
+    def _fbr_ctx(s):
+        """→ (הכל, מותר 'עכשיו', owns(pk, agent)). בעלות כמו "הנכסים שלי" (_scope_keys_phones/_row_owned):
+        שורת הגיליון של הנכס אם יש, אחרת שם הסוכן שהבוט שלח."""
+        import social_publish as _sp
+        role = str(s.get("role") or "")
+        if _sp.soc_is_dev(s) or role == "admin":
+            return True, True, lambda pk, agent: True
+        name = s.get("name", "")
+        try:
+            phones = set(G["_phones_for_name"](name) or [])
+        except Exception:
+            phones = set()
+        if s.get("phone"):
+            phones.add(_last9(s["phone"]))
+        try:
+            keys, ph, _m = G["_scope_keys_phones"](role, name, phones, s.get("agents"), s.get("agent_names"))
+        except Exception as e:
+            if log: log.warning(f"fbrepost scope: {type(e).__name__}")
+            keys, ph = set(), set()
+        rows = _fb_office_index("fbrepost")
+
+        def owns(pk, agent):
+            row = rows.get(pk) or {"סוכן 1": agent or ""}
+            try:
+                return bool(G["_row_owned"](row, keys, ph))
+            except Exception:
+                return False
+        return False, role == "coordinator", owns
+
+    def _fbr_accounts():
+        """חשבונות לבחירה: רק מחוברים ופעילים במתג "פעיל בבוט" → [{account, label}]."""
+        out, seen = [], set()
+        for _k, r in G["_fb_store"]().all().items():
+            if not isinstance(r, dict) or r.get("status") != "connected" or not _fba.is_active(r):
+                continue
+            acc = str(r.get("account") or "").strip().lower()
+            if not acc or acc in seen:
+                continue
+            seen.add(acc)
+            label = " ".join(str(r.get("agent") or r.get("profile_name") or acc).split())[:60]
+            out.append({"account": acc, "label": label})
+        return out
+
+    def _fbr_own_accounts(s):
+        """[ביקורת 08/12] חשבונות שמשויכים למשתמש עצמו (רשומת fb_accounts שלו — לפי הנייד או לפי השם הקנוני),
+        מחוברים ופעילים. סוכן בוחר רק מהם או את החשבון המוצע לנכס."""
+        me9 = _last9(s.get("phone") or "")
+
+        def _canon(x):
+            try:
+                return G["_canon_key"](x)
+            except Exception:
+                return " ".join(str(x or "").split())
+        mine_c = _canon(s.get("name") or "")
+        out = []
+        for _k, r in G["_fb_store"]().all().items():
+            if not isinstance(r, dict) or r.get("status") != "connected" or not _fba.is_active(r):
+                continue
+            acc = str(r.get("account") or "").strip().lower()
+            a9 = _last9(str(r.get("agent9") or ""))
+            if acc and acc not in out and ((me9 and a9 == me9) or (mine_c and _canon(r.get("agent") or "") == mine_c)):
+                out.append(acc)
+        return out
+
+    def _fbr_req_view(r, labels, me9, q=None, now=None):
+        """held — למה הבקשה לא נשלחת לבוט כרגע: "" / expired / gone / blocked (המסך מציג את הסיבה)."""
+        return {"mode": r.get("mode") or "", "account": r.get("account") or "",
+                "held": _fbr.held(r, q if q is not None else G["_fb_repost_store"]().queue(), now or time.time()),
+                "account_label": labels.get(r.get("account") or "") or r.get("account") or "",
+                "approved_by": r.get("approved_by") or "", "approved_at": r.get("approved_at") or "",
+                "mine": bool(me9) and _last9(r.get("approved_by_phone") or "") == me9}
+
+    def _fbr_log(s, what, pk):
+        try:
+            G["_log_activity"](s.get("name", ""), s.get("role", ""), s.get("phone", ""), "פרסום חוזר — " + what, pk)
+        except Exception:
+            pass
+
+    @app.route("/v2/api/fbrepost/list", methods=["GET"])
+    def v2_api_fbrepost_list():
+        s = G["_web_auth"]()
+        if not s:
+            return jsonify({"ok": False, "auth": False}), 401
+        G["_fb_tick"]()
+        allv, can_now, owns = _fbr_ctx(s)
+        st = G["_fb_repost_store"]()
+        q = st.queue()
+        reqs = {r["property_key"]: r for r in st.open_requests()}
+        accounts = _fbr_accounts()
+        labels = {a["account"]: a["label"] for a in accounts}
+        me9 = _last9(s.get("phone") or "")
+        items, seen = [], set()
+        for it in q["items"]:
+            pk = it.get("property_key")
+            seen.add(pk)
+            if not owns(pk, it.get("agent")):
+                continue
+            r = reqs.get(pk)
+            items.append(dict(it, request=_fbr_req_view(r, labels, me9, q) if r else None))
+        for pk, r in reqs.items():   # בקשה פתוחה לנכס שכבר לא ברשימה של הבוט — מוצגת, ניתנת לביטול
+            if pk in seen or not owns(pk, r.get("agent")):
+                continue
+            items.append({"property_key": pk, "fb_url": r.get("fb_url") or "", "suggested_account": "",
+                          "street": r.get("street") or "", "city": r.get("city") or "", "agent": r.get("agent") or "",
+                          "last_round_at": "", "last_round_groups": 0, "blocked_reason": "", "gone": True,
+                          "request": _fbr_req_view(r, labels, me9, q)})
+        ts = q.get("ts")
+        return jsonify({"ok": True, "can_now": can_now, "all": allv, "accounts": accounts, "items": items,
+                        "own_accounts": _fbr_own_accounts(s),
+                        "queue_ts": ts, "stale": bool(ts) and time.time() - float(ts) > _FBR_STALE})
+
+    @app.route("/v2/api/fbrepost/request", methods=["POST"])
+    def v2_api_fbrepost_request():
+        s = G["_web_auth"]()
+        if not s:
+            return jsonify({"ok": False, "auth": False}), 401
+        G["_fb_tick"]()
+        b = request.get_json(silent=True) or {}
+        pk = _fbr.key(b.get("property_key"))
+        mode = str(b.get("mode") or "")
+        if not pk or mode not in _fbr.MODES:
+            return jsonify({"ok": False, "reason": "bad_request"}), 400
+        allv, can_now, owns = _fbr_ctx(s)
+        if mode == "now" and not can_now:   # סוכן — רק "להכניס לתור"
+            return jsonify({"ok": False, "reason": "forbidden"}), 403
+        st = G["_fb_repost_store"]()
+        item = next((i for i in st.queue()["items"] if i.get("property_key") == pk), None)
+        if item is None:
+            return jsonify({"ok": False, "reason": "not_found"}), 404
+        if not owns(pk, item.get("agent")):
+            return jsonify({"ok": False, "reason": "forbidden"}), 403
+        if item.get("blocked_reason"):
+            return jsonify({"ok": False, "reason": "blocked"}), 400
+        accounts = _fbr_accounts()
+        acc = str(b.get("account") or "").strip().lower()
+        if acc not in {a["account"] for a in accounts}:
+            return jsonify({"ok": False, "reason": "bad_account"}), 400
+        if not can_now and acc != item.get("suggested_account") and acc not in _fbr_own_accounts(s):
+            return jsonify({"ok": False, "reason": "bad_account"}), 400   # סוכן: רק המוצע לנכס או החשבון שלו
+        try:   # בקשה פתוחה אחת לנכס: מנהל/מתאמת מחליפים חשבון/מצב; סוכן — 409
+            rec = st.request(pk, acc, mode, s.get("name", ""), s.get("phone", ""), time.time(), replace=can_now)
+        except _fbr.NotFound:
+            return jsonify({"ok": False, "reason": "not_found"}), 404
+        except _fbr.Blocked:
+            return jsonify({"ok": False, "reason": "blocked"}), 400
+        except _fbr.Exists:
+            return jsonify({"ok": False, "reason": "exists"}), 409
+        if mode == "now":
+            G["_fb_wake"]("repost", acc)
+        _fbr_log(s, "עכשיו" if mode == "now" else "לתור", pk)
+        labels = {a["account"]: a["label"] for a in accounts}
+        return jsonify({"ok": True, "request": _fbr_req_view(rec, labels, _last9(s.get("phone") or ""))})
+
+    @app.route("/v2/api/fbrepost/cancel", methods=["POST"])
+    def v2_api_fbrepost_cancel():
+        s = G["_web_auth"]()
+        if not s:
+            return jsonify({"ok": False, "auth": False}), 401
+        pk = _fbr.key((request.get_json(silent=True) or {}).get("property_key"))
+        if not pk:
+            return jsonify({"ok": False, "reason": "bad_request"}), 400
+        st = G["_fb_repost_store"]()
+        r = st.get(pk)
+        if r is None:
+            return jsonify({"ok": False, "reason": "not_found"}), 404
+        item = next((i for i in st.queue()["items"] if i.get("property_key") == pk), None)
+        _a, _n, owns = _fbr_ctx(s)
+        if not owns(pk, (item or r).get("agent")):
+            return jsonify({"ok": False, "reason": "forbidden"}), 403
+        st.cancel(pk, s.get("name", ""), time.time())
+        _fbr_log(s, "ביטול", pk)
+        return jsonify({"ok": True})
+
     @app.route("/v2/api/fbbot/done", methods=["POST"])
     def v2_api_fbbot_done():
         """גוף: {fb_url, account, groups, marketplace_url?, repost?}. תשובה: {ok, pushed, agent, reason?, dup?}."""
+        recv = time.time()   # [08/12] זמן ההגעה — done לא סוגר בקשת פרסום חוזר שנוצרה אחריו
         if not _fb_bot_ok():
             return _fb_bot_deny()
         G["_fb_tick"]()
@@ -24756,7 +25239,11 @@ def register(app, G):
         if not pk:
             if errs:   # לא הצלחנו לבדוק — הבוט ינסה שוב (unknown_post = לא לנסות שוב)
                 return jsonify({"ok": False, "reason": "temporary"}), 503
+            if repost:   # [08/12] פוסט ישן שהמפתח שלו לא נפתר — סגירת בקשת הפרסום החוזר לפי הקישור
+                _fb_repost_close(None, fb_url, recv)
             return jsonify({"ok": False, "pushed": False, "reason": "unknown_post"})
+        if repost:   # [08/12] הבוט פרסם שוב בקבוצות — הבקשה הפתוחה לנכס נסגרת
+            _fb_repost_close(pk, fb_url, recv)
         now = time.time()
         if mp_url:   # קישור המרקטפלייס לכרטיס "הנכסים שלי" — נשמר גם כשאין פוש
             def _mp(d):
