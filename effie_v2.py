@@ -13735,7 +13735,24 @@ V2_FBREPOST_HTML = r"""<!DOCTYPE html><html dir="rtl" lang="he"><head><meta char
   .b.pri{background:#2E6BD6;color:#fff;box-shadow:0 4px 12px rgba(46,107,214,.25)}
   .b.sec{background:#fff;color:#1E3A5F;border:1.5px solid #DCD6C8}
   .b.sm{flex:none;min-height:44px;padding:0 16px}
-  .b:disabled{cursor:default;box-shadow:none}
+  .b:disabled{cursor:default;box-shadow:none;opacity:.5}
+  .fl{display:flex;gap:7px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:2px}
+  .fl .f{flex:none;display:flex;align-items:center;min-height:44px;padding:0 14px;border-radius:999px;background:#fff;
+      border:1.5px solid #DCD6C8;font-size:13px;font-weight:700;color:#5B6472;cursor:pointer;font-family:inherit;white-space:nowrap}
+  .fl .f.on{background:#1E3A5F;border-color:#1E3A5F;color:#fff}
+  .agsel{background:#fff;border:1.5px solid #DCD6C8;border-radius:13px;padding:0 12px;min-height:46px;
+      font-size:15px;font-family:inherit;color:#1E3A5F;width:100%}
+  .st{font-size:12.5px;font-weight:700}
+  .st.a{color:#5B6472}
+  .st.b{color:#2E6BD6}
+  .st.c{color:#8B8F99}
+  .lnk{display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font-family:inherit;
+      font-size:13px;font-weight:800;color:#2E6BD6;cursor:pointer}
+  .nb{display:flex;align-items:center;gap:8px}
+  .nb label{font-size:12.5px;font-weight:700;color:#5B6472;white-space:nowrap}
+  .nb input{flex:1;min-width:0;background:#fff;border:1.5px solid #DCD6C8;border-radius:13px;padding:0 12px;min-height:46px;
+      font-size:15px;font-family:inherit;color:#1E3A5F;-webkit-appearance:none}
+  .more{min-height:46px}
   .empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:30px 18px;
       background:#fff;border-radius:20px;box-shadow:0 6px 20px rgba(30,58,95,.06)}
   .empty .ic{width:72px;height:72px;border-radius:50%;background:#F6EEDB;display:flex;align-items:center;justify-content:center}
@@ -13764,9 +13781,16 @@ V2_FBREPOST_HTML = r"""<!DOCTYPE html><html dir="rtl" lang="he"><head><meta char
       <h1>פרסום חוזר בקבוצות</h1>
       <div class="cnt" id="cnt">—</div>
     </div>
-    <div class="sub" id="sub">נכס עולה לקבוצות הפייסבוק פעם אחת אוטומטית. כאן מבקשים מהבוט לפרסם אותו שוב בקבוצות — עכשיו או בתור לסבב הקרוב.</div>
+    <div class="sub" id="sub">כל הנכסים הפעילים. בוחרים מה הבוט יפרסם בקבוצות הפייסבוק ומתי — עכשיו, או בתור עם תאריך "לא לפני".</div>
     <div id="stale"></div>
-    <input class="srch" id="q" type="search" placeholder="חיפוש לפי רחוב או סוכן" oninput="render()" autocomplete="off">
+    <div class="fl" id="fl">
+      <button class="f on" data-f="all">הכל</button>
+      <button class="f" data-f="unpub">לא פורסם</button>
+      <button class="f" data-f="week">פורסם השבוע</button>
+      <button class="f" data-f="req">בתור</button>
+    </div>
+    <select class="agsel" id="ag" aria-label="סוכן" style="display:none"></select>
+    <input class="srch" id="q" type="search" placeholder="חיפוש לפי רחוב או סוכן" oninput="LIM=FBR_PAGE;render()" autocomplete="off">
     <div id="list"><div class="sub" style="text-align:center;padding:24px 0">טוען…</div></div>
   </main>
 
@@ -13793,50 +13817,82 @@ function esc(s){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
   });
 }
-var FBR_WHY = {blocked: 'הנכס חסום כרגע לפרסום חוזר', bad_account: 'החשבון שנבחר לא מחובר — בחר חשבון אחר',
+var FBR_WHY = {blocked: 'הנכס חסום כרגע — אפשר רק להכניס לתור', bad_account: 'החשבון שנבחר לא מחובר — בחר חשבון אחר',
   exists: 'כבר יש בקשה פתוחה לנכס הזה', forbidden: 'אין לך הרשאה לנכס הזה', not_found: 'הנכס כבר לא ברשימה — רענן',
+  bad_date: 'תאריך לא תקין — מהיום ועד 60 יום קדימה', no_page_post: 'לנכס אין פוסט בדף העסקי — פרסם אותו קודם בדף',
+  temporary: 'לא הצלחנו לבדוק את הנכס — נסה שוב בעוד רגע',
   bad_request: 'בקשה לא תקינה', store: 'תקלה זמנית — נסה שוב בעוד רגע', auth: 'צריך להתחבר מחדש'};
+var FBR_PAGE = 60;
 function fbrWhy(r){ return FBR_WHY[r] || 'שגיאה — נסה שוב'; }
 function fbrPad(x){ return ('0' + x).slice(-2); }
 function fbrDM(s){
   var d = new Date(s); if (!s || isNaN(d)) return '';
   return fbrPad(d.getDate()) + '/' + fbrPad(d.getMonth() + 1);
 }
+function fbrDay(s){   /* YYYY-MM-DD → dd/mm (בלי אזור זמן) */
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+  return m ? m[3] + '/' + m[2] : '';
+}
 function fbrStaleNote(j){
-  if (!j || !j.stale || !j.queue_ts) return '';
-  var d = new Date(Number(j.queue_ts) * 1000);
-  return '<div class="note">הרשימה מהבוט עודכנה לאחרונה ב-' + fbrDM(d) + ' ' + fbrPad(d.getHours()) + ':' + fbrPad(d.getMinutes()) + '</div>';
+  var h = '';
+  if (j && j.stale && j.queue_ts){
+    var d = new Date(Number(j.queue_ts) * 1000);
+    h += '<div class="note">הרשימה מהבוט עודכנה לאחרונה ב-' + fbrDM(d) + ' ' + fbrPad(d.getHours()) + ':' + fbrPad(d.getMinutes()) + '</div>';
+  }
+  var e = (j && j.errors) || [];
+  if (e.indexOf('office_rows') >= 0) h += '<div class="note">רשימת נכסי המשרד לא נטענה — מוצגים רק נכסים שהבוט כבר פרסם. נסה לרענן.</div>';
+  if (e.indexOf('social_recent') >= 0 || e.indexOf('video_recent') >= 0)
+    h += '<div class="note">לא הצלחנו לבדוק אילו נכסים יש להם פוסט בדף העסקי. נסה לרענן בעוד רגע.</div>';
+  return h;
 }
 function fbrEmpty(t, s){
   return '<div class="empty"><div class="ic" style="width:72px;height:72px;border-radius:50%;background:#F6EEDB">' +
     '<svg width="28" height="28" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" fill="none" stroke="#C29435" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>' +
     '<div class="t">' + esc(t) + '</div><div class="s">' + esc(s) + '</div></div>';
 }
-function fbrMatch(it, q){
+function fbrAddr(it){ return [it.street, it.number].filter(Boolean).join(' '); }
+function fbrMatch(it, q, f, ag){
+  if (f === 'unpub' && it.status === 'a') return false;
+  if (f === 'week' && !it.recent) return false;
+  if (f === 'req' && !it.request) return false;
+  if (ag && (it.agents || []).indexOf(ag) < 0) return false;
   q = String(q || '').trim().toLowerCase();
   if (!q) return true;
-  return [it.street, it.city, it.agent].join(' ').toLowerCase().indexOf(q) >= 0;
+  return [fbrAddr(it), it.city, it.agent].join(' ').toLowerCase().indexOf(q) >= 0;
 }
 function fbrGroups(n){ n = Number(n || 0); return n === 1 ? 'קבוצה אחת' : n + ' קבוצות'; }
+function fbrStatus(it){
+  if (it.gone) return '<div class="st c">כבר לא פעיל</div>';
+  if (it.status === 'a'){
+    var d = fbrDM(it.last_round_at);
+    return '<div class="st a">פורסם בקבוצות' + (d ? ' ' + d : '') + ' · ' + esc(fbrGroups(it.last_round_groups)) + '</div>';
+  }
+  if (it.status === 'b') return '<div class="st b">עוד לא פורסם בקבוצות</div>';
+  var lp = it.link_props;
+  return '<div class="st c">אין פוסט בדף העסקי</div>' + (lp ?
+    '<div><button class="lnk" data-act="props" data-m="' + esc(lp.m) + '" data-q="' + esc(lp.q) + '">לפרסום בדף ›</button></div>' : '');
+}
+function fbrChip(r){
+  var ex = fbrDay(r.expires), till = ex ? ' · עד ' + esc(ex) : '';   /* [ביקורת I3] היום האחרון שהבקשה נשלחת לבוט */
+  if (r.held === 'blocked' && r.mode === 'queue') return '<span class="chip q" style="white-space:normal">ממתין — ייצא אחרי שהחסימה תסתיים' + till + '</span>';
+  if (r.held === 'future') return '<span class="chip q">בתור · לא לפני ' + esc(fbrDay(r.not_before)) + '</span>';
+  return r.mode === 'now' ? '<span class="chip n">עכשיו' + till + '</span>' : '<span class="chip q">בתור' + till + '</span>';
+}
 function fbrRowHtml(it, j){
   var k = esc(it.property_key), bl = String(it.blocked_reason || ''), r = it.request, acc = j.accounts || [];
-  var dis = bl ? ' disabled' : '';
-  var last = it.gone ? 'כבר לא ברשימה של הבוט'
-    : it.last_round_at ? 'פורסם לאחרונה ' + fbrDM(it.last_round_at) + ' · ' + fbrGroups(it.last_round_groups)
-    : (it.last_round_groups ? fbrGroups(it.last_round_groups) : '');
-  var h = '<div class="card fbr' + (bl ? ' dim' : '') + '" data-k="' + k + '"><div class="info">' +
-    '<div class="tt">' + esc(it.street || it.property_key) + '</div>' +
-    '<div class="sb">' + esc([it.city, it.agent].filter(Boolean).join(' · ')) + '</div>' +
-    (last ? '<div class="lr">' + esc(last) + '</div>' : '') +
+  var h = '<div class="card fbr" data-k="' + k + '"><div class="info">' +
+    '<div class="tt">' + esc(fbrAddr(it) || it.property_key) + '</div>' +
+    '<div class="sb">' + esc([it.city, it.agent].filter(Boolean).join(' · ')) + '</div>' + fbrStatus(it) +
     (bl ? '<div style="margin-top:6px"><span class="chip g">' + esc(bl) + '</span></div>' : '') + '</div>';
   if (r){
-    h += '<div class="rq"><span class="chip ' + (r.mode === 'now' ? 'n">עכשיו' : 'q">בתור') + '</span>' +
+    h += '<div class="rq">' + fbrChip(r) +
       '<span class="who">' + esc(r.account_label || r.account) + ' · ביקש/ה: ' + esc(r.approved_by || '') + '</span>' +
-      '<button class="b sec sm" data-k="' + k + '" onclick="fbrCancel(this)">בטל</button></div>';
-    var why = r.held === 'expired' ? 'פג תוקף' : r.held === 'gone' ? 'כבר לא ברשימה של הבוט'
-      : r.held === 'blocked' ? (bl || 'הנכס חסום כרגע') : '';
+      '<button class="b sec sm" data-act="cancel" data-k="' + k + '">בטל</button></div>';
+    var why = r.held === 'expired' ? 'פג תוקף' : r.held === 'gone' ? 'הנכס כבר לא פעיל'
+      : r.held === 'no_post' ? 'אין פוסט בדף העסקי'
+      : (r.held === 'blocked' && r.mode !== 'queue') ? (bl || 'הנכס חסום כרגע') : '';
     if (why) h += '<div class="lr">לא נשלחת לבוט: ' + esc(why) + '</div>';
-  } else {
+  } else if (it.can_queue){
     if (!j.can_now){   /* סוכן: רק החשבון המוצע לנכס + החשבונות שלו (השרת אוכף) */
       var own = j.own_accounts || [];
       acc = acc.filter(function(a){ return a.account === it.suggested_account || own.indexOf(a.account) >= 0; });
@@ -13845,23 +13901,37 @@ function fbrRowHtml(it, j){
     var opts = (sel ? '' : '<option value="">בחר חשבון</option>') + acc.map(function(a){
       return '<option value="' + esc(a.account) + '"' + (a.account === sel ? ' selected' : '') + '>' + esc(a.label || a.account) + '</option>';
     }).join('');
-    var off = dis || (acc.length ? '' : ' disabled');
-    h += '<div class="acts"><select aria-label="חשבון לפרסום"' + off + '>' + opts + '</select><div class="btns">' +
-      (j.can_now ? '<button class="b pri" data-k="' + k + '" onclick="fbrAsk(this,\'now\')"' + off + '>לפרסם עכשיו</button>' : '') +
-      '<button class="b sec" data-k="' + k + '" onclick="fbrAsk(this,\'queue\')"' + off + '>להכניס לתור</button></div>' +
-      (acc.length ? '' : '<div class="lr">אין עדיין חשבון פייסבוק מחובר לבוט</div>') + '</div>';
+    var off = acc.length ? '' : ' disabled';
+    var td = esc(j.today || ''), mx = esc(j.max_date || '');
+    h += '<div class="acts"><select aria-label="חשבון לפרסום"' + off + '>' + opts + '</select>' +
+      '<div class="nb"><label>לא לפני</label><input type="date" aria-label="לא לפני" value="' + td + '" min="' + td + '" max="' + mx + '"' + off + '></div>' +
+      '<div class="btns">' +
+      (j.can_now ? '<button class="b pri" data-act="now" data-k="' + k + '"' + (it.can_now ? off : ' disabled') + '>לפרסם עכשיו</button>' : '') +
+      '<button class="b sec" data-act="queue" data-k="' + k + '"' + off + '>להכניס לתור</button></div>' +
+      (acc.length ? '' : '<div class="lr">' + ((j.accounts || []).length ? 'אין חשבון פייסבוק מחובר שלך או של הנכס'
+        : 'אין עדיין חשבון פייסבוק מחובר לבוט') + '</div>') + '</div>';
   }
   return h + '</div>';
 }
-function fbrListHtml(j, q){
+function fbrFiltered(j, q, f, ag){
+  return ((j && j.items) || []).filter(function(it){ return fbrMatch(it, q, f, ag); });
+}
+function fbrListHtml(j, q, f, ag, lim){
   var items = (j && j.items) || [];
-  if (!items.length){
-    if (!j || !j.queue_ts) return fbrEmpty('הבוט עוד לא שלח את רשימת הנכסים', 'אחרי הסבב הקרוב של הבוט יופיעו כאן הנכסים שכבר פורסמו בקבוצות.');
-    return fbrEmpty('אין נכסים לפרסום חוזר', 'נכסים שכבר פורסמו בקבוצות יופיעו כאן, ואפשר יהיה לבקש לפרסם אותם שוב.');
-  }
-  var shown = items.filter(function(it){ return fbrMatch(it, q); });
-  if (!shown.length) return fbrEmpty('לא נמצאו נכסים', 'נסה לחפש לפי רחוב אחר או לפי שם הסוכן.');
-  return shown.map(function(it){ return fbrRowHtml(it, j); }).join('');
+  if (!items.length)
+    return fbrEmpty('אין נכסים פעילים', 'נכסים פעילים של המשרד יופיעו כאן, ואפשר יהיה לבקש מהבוט לפרסם אותם בקבוצות.');
+  var shown = fbrFiltered(j, q, f, ag);
+  if (!shown.length) return fbrEmpty('לא נמצאו נכסים', 'נסה מסנן אחר, או לחפש לפי רחוב או שם הסוכן.');
+  lim = lim || FBR_PAGE;
+  var h = shown.slice(0, lim).map(function(it){ return fbrRowHtml(it, j); }).join('');
+  if (shown.length > lim) h += '<button class="b sec more" data-act="more">הצג עוד ' + (shown.length - lim) + '</button>';
+  return h;
+}
+function fbrAgOpts(j){
+  var ag = (j && j.agents) || [];
+  if (!ag.length) return '';
+  return '<option value="">כל הסוכנים</option>' + ag.map(function(a){
+    return '<option value="' + esc(a) + '">' + esc(a) + '</option>'; }).join('');
 }
 /* [/FBR] */
 
@@ -13878,30 +13948,36 @@ function toast(msg){
   var t = el('toast'); t.textContent = msg; t.style.opacity = '1';
   clearTimeout(t._h); t._h = setTimeout(function(){ t.style.opacity = '0'; }, 2400);
 }
-var DATA = null, BUSY = false;
+var DATA = null, BUSY = false, FILT = 'all', AG = '', LIM = FBR_PAGE;
 function render(){
   if (!DATA) return;
-  el('cnt').textContent = String((DATA.items || []).length);
+  el('cnt').textContent = String(fbrFiltered(DATA, el('q').value, FILT, AG).length);
   el('stale').innerHTML = fbrStaleNote(DATA);
-  el('list').innerHTML = fbrListHtml(DATA, el('q').value);
+  el('list').innerHTML = fbrListHtml(DATA, el('q').value, FILT, AG, LIM);
 }
 function load(){
   return GET('/v2/api/fbrepost/list').then(function(j){
     if (j && j.auth === false){ location.replace('/v2'); return; }
     if (!j || !j.ok){ el('list').innerHTML = fbrEmpty('הרשימה לא נטענה', fbrWhy(j && j.reason)); return; }
-    DATA = j; render();
+    DATA = j;
+    var ag = el('ag'), o = fbrAgOpts(j);
+    if (o && ag.style.display === 'none'){ ag.innerHTML = o; ag.style.display = ''; }
+    render();
   }).catch(function(){ el('list').innerHTML = fbrEmpty('הרשימה לא נטענה', 'בדוק את החיבור ונסה שוב.'); });
 }
 function fbrAsk(btn, mode){
   if (BUSY) return;
-  var card = btn.closest('.fbr'), sel = card && card.querySelector('select');
-  var acc = sel ? sel.value : '';
+  var card = btn.closest('.fbr'), sel = card && card.querySelector('select'), dt = card && card.querySelector('input[type=date]');
+  var acc = sel ? sel.value : '', nb = (dt && dt.value) || (DATA && DATA.today) || '';
   if (!acc){ toast('בחר חשבון לפרסום'); return; }
+  var body = {property_key: btn.getAttribute('data-k'), account: acc, mode: mode};
+  if (mode === 'queue' && nb) body.not_before = nb;
   BUSY = true;
-  POST('/v2/api/fbrepost/request', {property_key: btn.getAttribute('data-k'), account: acc, mode: mode}).then(function(j){
+  POST('/v2/api/fbrepost/request', body).then(function(j){
     BUSY = false;
     if (!j || !j.ok){ toast(fbrWhy(j && j.reason)); return; }
-    toast(mode === 'now' ? 'נשלח לבוט — יפורסם בסבב הקרוב' : 'נכנס לתור');
+    var later = mode === 'queue' && DATA && nb && nb !== DATA.today;
+    toast(mode === 'now' ? 'נשלח לבוט — יפורסם בסבב הקרוב' : later ? 'נכנס לתור — לא לפני ' + fbrDay(nb) : 'נכנס לתור');
     load();
   }).catch(function(){ BUSY = false; toast('שגיאה — נסה שוב'); });
 }
@@ -13915,6 +13991,28 @@ function fbrCancel(btn){
     toast('הבקשה בוטלה'); load();
   }).catch(function(){ BUSY = false; toast('שגיאה — נסה שוב'); });
 }
+function fbrProps(btn){   /* מסך הנכסים עם חיפוש ממולא (אותו מנגנון v2st:props של המפה) */
+  try{ localStorage.setItem('v2st:props', JSON.stringify({m: btn.getAttribute('data-m') || 'mine',
+    q: btn.getAttribute('data-q') || '', y: 0})); }catch(e){}
+  location.href = '/v2/props';
+}
+/* האזנה אחת לכל הרשימה (לא לכל שורה) */
+el('list').addEventListener('click', function(ev){
+  var b = ev.target.closest('[data-act]'); if (!b || b.disabled) return;
+  var a = b.getAttribute('data-act');
+  if (a === 'now' || a === 'queue') fbrAsk(b, a);
+  else if (a === 'cancel') fbrCancel(b);
+  else if (a === 'props') fbrProps(b);
+  else if (a === 'more'){ LIM += FBR_PAGE; render(); }
+});
+el('fl').addEventListener('click', function(ev){
+  var b = ev.target.closest('[data-f]'); if (!b) return;
+  FILT = b.getAttribute('data-f'); LIM = FBR_PAGE;
+  var cs = el('fl').children;
+  for (var i = 0; i < cs.length; i++) cs[i].classList.toggle('on', cs[i] === b);
+  render();
+});
+el('ag').addEventListener('change', function(){ AG = el('ag').value; LIM = FBR_PAGE; render(); });
 (function(){
   try{ el('avatarTx').textContent = ((localStorage.getItem('fbName') || ' ').trim()[0]) || ''; }catch(e){}
   load();
@@ -24879,30 +24977,65 @@ def register(app, G):
         a = " ".join(x for x in (str(row.get("כתובת") or "").strip(), str(row.get("מספר בית") or "").strip()) if x)
         return ", ".join(x for x in (a, str(row.get("עיר / ישוב") or "").strip()) if x)
 
-    def _fb_url_keys(days, label, errors=None):
-        """{קישור מנוקה לפוסט/לריל בדף המשרד: מפתח הנכס} מ-days הימים האחרונים (רק מה שעלה בהצלחה).
-        מקור שנפל — נרשם ב-errors (אם ניתן), כדי שהמתקשר יבדיל בין 'לא מוכר' לבין 'לא הצלחנו לבדוק'."""
+    # [08/12 ביקורת I1] מפה אחת משותפת {קישור מנוקה לפוסט/לריל בדף המשרד: מפתח הנכס} ל-done, לשיווק בכרטיס
+    # ולפרסום החוזר: עמודות צרות (social_urls_recent / video_urls_recent), חלון _FB_RESOLVE_DAYS (90 — כמו done),
+    # מטמון 120ש', בנייה אחת בכל פעם (נעילה), ובכשל — מטמון שלילי 30ש' (לא מושכים שוב בכל בקשה כשהמקור נופל).
+    _FB_URL_TTL = 120
+    _FB_URL_NEG = 30
+    _fb_url_cache = {"ts": 0.0, "map": None, "err_ts": 0.0, "errs": []}
+    G["_fb_url_cache"] = _fb_url_cache
+    import threading as _thr
+    _fb_url_lock = _thr.Lock()
+
+    def _fb_url_fetch(label):
         import fb_posts as _fp
         import social_publish as _sp
         sb = G.get("_sbdb")
-        out = {}
-        for fn, stf, urlf in (("social_recent", "fb_status", "fb_permalink"),
-                              ("video_recent", "fb_reel_status", "fb_reel_permalink")):
+        out, errs = {}, []
+        for fn, old, stf, urlf in (("social_urls_recent", "social_recent", "fb_status", "fb_permalink"),
+                                   ("video_urls_recent", "video_recent", "fb_reel_status", "fb_reel_permalink")):
             try:
-                rows = list(getattr(sb, fn)(days) or [])
+                f = getattr(sb, fn, None) or getattr(sb, old)
+                rows = [r for r in (f(_FB_RESOLVE_DAYS) or []) if isinstance(r, dict)]
             except Exception as e:
-                if log: log.warning(f"{label}: {fn}: {type(e).__name__}")
-                if errors is not None:
-                    errors.append(fn)
+                if log: log.warning(f"{label}: {old}: {type(e).__name__}")
+                errs.append(old)
                 continue
+            rows.sort(key=lambda r: str(r.get("created_at") or ""), reverse=True)   # החדש לכל קישור/נכס קודם
             for rec in rows:
-                if not isinstance(rec, dict) or rec.get(stf) != "ok":
+                if rec.get(stf) != "ok":
                     continue
                 u = _fp.clean_url(rec.get(urlf))
                 k = _sp._key(rec.get("property_key"))
                 if u and k and u not in out:
                     out[u] = k
-        return out
+        return out, errs
+
+    def _fb_url_map(label, errors=None, fresh=False):
+        """→ {קישור: מפתח נכס} (פוסטים ואז רילס, החדש קודם). מקור שנפל — נרשם ב-errors (כדי שהמתקשר יבדיל בין
+        'לא מוכר' לבין 'לא הצלחנו לבדוק'). fresh=True — בונה מחדש גם אם יש מטמון (done על קישור שלא במפה)."""
+        c = _fb_url_cache
+        t0 = time.time()
+        if not fresh:
+            if c["map"] is not None and t0 - c["ts"] < _FB_URL_TTL:
+                return c["map"]
+            if c["errs"] and t0 - c["err_ts"] < _FB_URL_NEG:
+                if errors is not None:
+                    errors.extend(c["errs"])
+                return c["map"] or {}
+        with _fb_url_lock:
+            now = time.time()
+            if c["map"] is not None and (c["ts"] >= t0 or (not fresh and now - c["ts"] < _FB_URL_TTL)):
+                return c["map"]   # מישהו אחר בנה בזמן שחיכינו
+            m, errs = _fb_url_fetch(label)
+            if errs:
+                c.update(err_ts=now, errs=list(errs))
+                if errors is not None:
+                    errors.extend(errs)
+                return m
+            c.update(ts=now, map=m, errs=[])
+            return m
+    G["_fb_url_map"] = _fb_url_map
 
     @app.route("/v2/api/fbbot/posts", methods=["GET"])
     def v2_api_fbbot_posts():
@@ -25031,20 +25164,76 @@ def register(app, G):
 
     @app.route("/v2/api/fbbot/approved", methods=["GET"])
     def v2_api_fbbot_approved():
-        """הבקשות הפתוחות שהנכס שלהן ברשימה הנוכחית של הבוט, לא חסום ולא פג (14 יום). date — לידיעה בלבד.
-        החשבון שנבחר גובר על החשבון של הפוסט."""
+        """[08/12 אייל] בקשות פתוחות שמוכנות לבוט: "לא לפני" <= היום (date של הבוט, אם נשלח, הוא "היום"),
+        לא פגו (14 יום מ-not_before), והנכס — ברשימת הבוט ולא חסום, או לא ברשימה אבל פעיל במשרד ויש לו פוסט בדף
+        (first_time=true — הבוט עוד לא פרסם אותו בקבוצות). החשבון שנבחר גובר על החשבון של הפוסט.
+        [ביקורת C1] נכס שלא פעיל במשרד (נמכר / ירד מפרסום / לא בגיליון) לא יוצא גם אם עדיין ברשימת הבוט.
+        גיליון הנכסים לא נקרא → רשימה ריקה עם note=office_unavailable (לא ידוע מה פעיל)."""
         if not _fb_bot_ok():
             return _fb_bot_deny()
-        out = [{k: r.get(k) or "" for k in ("property_key", "fb_url", "account", "mode", "approved_by", "approved_at")}
-               for r in G["_fb_repost_store"]().eligible(time.time())]
+        now = time.time()
+        today = str(request.args.get("date") or "").strip()
+        if not _fbr._day(today):
+            today = _fbr.il_date(now)
+        oerr = []
+        office = _fbr_office(label="fbbot approved", errors=oerr)
+        if oerr:   # [ביקורת C1] לא ידוע מה פעיל — לא מסתכנים בנכס שנמכר; הבוט ינסה בסבב הבא
+            return jsonify({"ok": True, "approved": [], "note": "office_unavailable"})
+        act = {pk for pk, (_row, on) in office.items() if on}
+        out = []
+        for r in G["_fb_repost_store"]().eligible(now, today=today, active=act):
+            o = {k: r.get(k) or "" for k in ("property_key", "fb_url", "account", "mode", "approved_by", "approved_at",
+                                            "not_before")}
+            o["first_time"] = bool(r.get("first_time"))
+            out.append(o)
         return jsonify({"ok": True, "approved": out})
 
     # ── מסך /v2/fbrepost: מנהל/מפתח — כל המשרד; מתאמת — הסוכנים שלה; סוכן — רק שלו, ובלי "לפרסם עכשיו" ──
     _FBR_STALE = 2 * 86400
 
-    def _fbr_ctx(s):
+    def _fbr_office(label="fbrepost", errors=None):
+        """[08/12 אייל] {מפתח נכס: (שורת הגיליון, פעיל?)} של נכסי המשרד (מכירה + השכרה, אותו מקור של "הנכסים שלי").
+        פעיל = לא "ירד מפרסום"/delisted_at ולא בבקשת הסרה של סוכן. כמה שורות לאותו מפתח — הפעילה גוברת.
+        כשל → {} (נרשם ללוג, ול-errors אם ניתן)."""
+        out = {}
+        try:
+            import social_publish as _sp
+            try:
+                removed = set(G["_removed_listing_ids"]() or ())
+            except Exception:
+                removed = set()
+            for row in _sp.soc_office_rows(G):
+                lid = str(row.get("מספר מודעה") or "").strip()
+                k = _sp._key(lid)
+                if not k:
+                    continue
+                on = not (str(row.get("ירד מפרסום") or "").strip() or str(row.get("delisted_at") or "").strip()
+                          or lid in removed or k in removed)
+                if k not in out or (on and not out[k][1]):
+                    out[k] = (row, on)
+        except Exception as e:
+            if log: log.warning(f"{label}: office rows: {type(e).__name__}")
+            if errors is not None:
+                errors.append("office_rows")
+            return {}
+        return out
+
+    _fbr_page_state = {"src": None, "map": {}}
+
+    def _fbr_page_urls(errors=None):
+        """{מפתח נכס: קישור לפוסט בדף העסקי} — נגזר מהמפה המשותפת (_fb_url_map, 90 יום — אותו חלון של done),
+        החדש לכל נכס, פוסט קודם לריל. נגזר מחדש רק כשהמפה התחלפה."""
+        m = _fb_url_map("fbrepost page", errors)
+        if _fbr_page_state["src"] is not m:
+            out = {}
+            for u, k in m.items():
+                out.setdefault(k, u)
+            _fbr_page_state.update(src=m, map=out)
+        return _fbr_page_state["map"]
+
+    def _fbr_ctx(s, rows=None):
         """→ (הכל, מותר 'עכשיו', owns(pk, agent)). בעלות כמו "הנכסים שלי" (_scope_keys_phones/_row_owned):
-        שורת הגיליון של הנכס אם יש, אחרת שם הסוכן שהבוט שלח."""
+        שורת הגיליון של הנכס אם יש, אחרת שם הסוכן שהבוט שלח. rows — {pk: שורה} אם כבר נקרא."""
         import social_publish as _sp
         role = str(s.get("role") or "")
         if _sp.soc_is_dev(s) or role == "admin":
@@ -25061,7 +25250,8 @@ def register(app, G):
         except Exception as e:
             if log: log.warning(f"fbrepost scope: {type(e).__name__}")
             keys, ph = set(), set()
-        rows = _fb_office_index("fbrepost")
+        if rows is None:
+            rows = _fb_office_index("fbrepost")
 
         def owns(pk, agent):
             row = rows.get(pk) or {"סוכן 1": agent or ""}
@@ -25106,10 +25296,12 @@ def register(app, G):
                 out.append(acc)
         return out
 
-    def _fbr_req_view(r, labels, me9, q=None, now=None):
-        """held — למה הבקשה לא נשלחת לבוט כרגע: "" / expired / gone / blocked (המסך מציג את הסיבה)."""
+    def _fbr_req_view(r, labels, me9, q=None, now=None, active=None):
+        """held — למה הבקשה לא נשלחת לבוט כרגע: "" / future / expired / gone / blocked / no_post (המסך מציג את הסיבה)."""
         return {"mode": r.get("mode") or "", "account": r.get("account") or "",
-                "held": _fbr.held(r, q if q is not None else G["_fb_repost_store"]().queue(), now or time.time()),
+                "not_before": _fbr.not_before_of(r), "expires": _fbr.expires_on(r),
+                "held": _fbr.held(r, q if q is not None else G["_fb_repost_store"]().queue(), now or time.time(),
+                                  active=active),
                 "account_label": labels.get(r.get("account") or "") or r.get("account") or "",
                 "approved_by": r.get("approved_by") or "", "approved_at": r.get("approved_at") or "",
                 "mine": bool(me9) and _last9(r.get("approved_by_phone") or "") == me9}
@@ -25120,41 +25312,132 @@ def register(app, G):
         except Exception:
             pass
 
+    def _fbr_suggester():
+        """[ביקורת I2] → fn(row) של החשבון המוצע לנכס שלא ברשימת הבוט: אותה החלטה של GET fbbot/posts
+        (decide_account על סוכן 1/2 של השורה, רשומות פעילות, גיבוי). רשומות נטענות פעם אחת לקריאה."""
+        def _canon(n):
+            try:
+                return G["_canon_key"](n)
+            except Exception:
+                return " ".join(str(n or "").split())
+        try:
+            recs = [r for r in G["_fb_store"]().all().values() if isinstance(r, dict) and _fba.is_active(r)]
+        except Exception as e:
+            if log: log.warning(f"fbrepost suggest: {type(e).__name__}")
+            recs = []
+        fb = _fb_fallback_acc()
+
+        def sug(row):
+            try:
+                return str(_fba.decide_account(_fb_row_agents(row), recs, fb, _canon) or "").lower()
+            except Exception:
+                return ""
+        return sug
+
+    def _fbr_agents(row):
+        out = []
+        for a in _fb_row_agents(row):
+            try:
+                a = G["_canon_agent_name"](a) or a
+            except Exception:
+                pass
+            if a not in out:
+                out.append(a)
+        return out
+
     @app.route("/v2/api/fbrepost/list", methods=["GET"])
     def v2_api_fbrepost_list():
+        """[08/12 אייל] כל הנכסים הפעילים בהיקף (מנהל — המשרד, מתאמת — הסוכנים שלה, סוכן — שלו), ממוזגים עם
+        רשימת הבוט (סבב אחרון, חסימה, חשבון מוצע) ועם הפוסט בדף העסקי. status: a — פורסם בקבוצות (ברשימת הבוט),
+        b — יש פוסט בדף ועוד לא פורסם בקבוצות, c — אין פוסט בדף (אין בקשה; קישור לפרסום בדף ב-/v2/props).
+        בנוי פעם אחת לבקשה ממקורות במטמון — בלי קריאה לכל שורה."""
         s = G["_web_auth"]()
         if not s:
             return jsonify({"ok": False, "auth": False}), 401
         G["_fb_tick"]()
-        allv, can_now, owns = _fbr_ctx(s)
+        now = time.time()
+        errors = []
+        office = _fbr_office(errors=errors)
+        allv, can_now, owns = _fbr_ctx(s, {k: v[0] for k, v in office.items()} if office else None)
+        pages = _fbr_page_urls(errors)
         st = G["_fb_repost_store"]()
         q = st.queue()
+        qmap = {i.get("property_key"): i for i in q["items"]}
         reqs = {r["property_key"]: r for r in st.open_requests()}
+        active = {pk for pk, (_r, on) in office.items() if on} if office else None
         accounts = _fbr_accounts()
         labels = {a["account"]: a["label"] for a in accounts}
         me9 = _last9(s.get("phone") or "")
+        week = now - 7 * 86400
+        suggest = _fbr_suggester()
+
+        def row_out(pk, row, it, r, gone):
+            row = row or {}
+            it = it or {}
+            agents = _fbr_agents(row) if row else ([it["agent"]] if it.get("agent") else ([r.get("agent")] if r and r.get("agent") else []))
+            street = " ".join(str(row.get("כתובת") or "").split())
+            number = " ".join(str(row.get("מספר בית") or "").split()) if street else ""
+            street = street or it.get("street") or (r or {}).get("street") or ""   # מהבוט: "רחוב מספר" בשדה אחד
+            city = (" ".join(str(row.get("עיר / ישוב") or "").split())
+                    or it.get("city") or (r or {}).get("city") or "")
+            fb_url = it.get("fb_url") or pages.get(pk) or (r or {}).get("fb_url") or ""
+            status = "a" if it else ("b" if fb_url else "c")
+            bl = it.get("blocked_reason") or ""
+            lr = it.get("last_round_at") or ""
+            lr_ts = _fb_parse_since(lr) if lr else None
+            ok = status in ("a", "b") and not gone and "office_rows" not in errors   # גיליון לא נקרא → בלי בקשות
+            return {"property_key": pk, "street": street, "number": number, "city": city,
+                    "agent": " · ".join(agents), "agents": agents, "status": status, "fb_url": fb_url,
+                    "last_round_at": lr, "last_round_groups": it.get("last_round_groups") or 0,
+                    "recent": bool(lr_ts and lr_ts >= week), "blocked_reason": bl,
+                    "suggested_account": it.get("suggested_account") or (suggest(row) if row and status == "b" else ""),
+                    "gone": bool(gone),
+                    "request": _fbr_req_view(r, labels, me9, q, now, active) if r else None,
+                    "can_now": bool(can_now and ok and not bl), "can_queue": bool(ok),
+                    "link_props": ({"m": "office" if allv else "mine", "q": " ".join(x for x in (street, number) if x)}
+                                   if status == "c" and not gone else None)}
+
         items, seen = [], set()
-        for it in q["items"]:
-            pk = it.get("property_key")
-            seen.add(pk)
-            if not owns(pk, it.get("agent")):
+        for pk, (row, on) in office.items():   # נכסי המשרד הפעילים בהיקף (סדר הגיליון)
+            if not on and pk not in reqs:
                 continue
-            r = reqs.get(pk)
-            items.append(dict(it, request=_fbr_req_view(r, labels, me9, q) if r else None))
-        for pk, r in reqs.items():   # בקשה פתוחה לנכס שכבר לא ברשימה של הבוט — מוצגת, ניתנת לביטול
+            it = qmap.get(pk)
+            if not owns(pk, (it or {}).get("agent")):
+                continue
+            seen.add(pk)
+            items.append(row_out(pk, row, it, reqs.get(pk), not on))   # לא פעיל = רק כשיש בקשה פתוחה
+        office_ok = "office_rows" not in errors
+        for pk, it in qmap.items():   # ברשימת הבוט אבל לא בגיליון — לפי שם הסוכן מהבוט
+            if pk in seen or pk in office or not owns(pk, it.get("agent")):
+                continue
+            # [ביקורת C1] הגיליון נקרא והנכס לא בו → לא פעיל: מוצג רק עם בקשה פתוחה ("כבר לא פעיל" + ביטול)
+            if office_ok and pk not in reqs:
+                continue
+            seen.add(pk)
+            items.append(row_out(pk, None, it, reqs.get(pk), office_ok))
+        for pk, r in reqs.items():   # בקשה פתוחה לנכס שכבר לא ברשימה — מוצגת, ניתנת לביטול
             if pk in seen or not owns(pk, r.get("agent")):
                 continue
-            items.append({"property_key": pk, "fb_url": r.get("fb_url") or "", "suggested_account": "",
-                          "street": r.get("street") or "", "city": r.get("city") or "", "agent": r.get("agent") or "",
-                          "last_round_at": "", "last_round_groups": 0, "blocked_reason": "", "gone": True,
-                          "request": _fbr_req_view(r, labels, me9, q)})
+            items.append(row_out(pk, None, None, r, True))
+
+        def rank(i):
+            g = 0 if i["request"] else {"b": 1, "c": 2}.get(i["status"], 3)
+            ts = _fb_parse_since(i["last_round_at"]) if g == 3 and i["last_round_at"] else 0
+            return (g, ts or 0)
+        items.sort(key=rank)   # מיון יציב — בתוך כל קבוצה נשמר סדר הגיליון
+        ag = sorted({a for i in items for a in i["agents"] if a}) if (allv or can_now) else []
         ts = q.get("ts")
         return jsonify({"ok": True, "can_now": can_now, "all": allv, "accounts": accounts, "items": items,
-                        "own_accounts": _fbr_own_accounts(s),
+                        "own_accounts": _fbr_own_accounts(s), "agents": ag, "today": _fbr.il_date(now),
+                        "max_date": _fbr.il_date(now + _fbr.NOT_BEFORE_MAX_DAYS * 86400),
+                        "errors": sorted(set(errors)),
                         "queue_ts": ts, "stale": bool(ts) and time.time() - float(ts) > _FBR_STALE})
 
     @app.route("/v2/api/fbrepost/request", methods=["POST"])
     def v2_api_fbrepost_request():
+        """[08/12 אייל] {property_key, account, mode, not_before?}. not_before — מהיום עד +60 (ברירת מחדל היום);
+        "עכשיו" — תמיד היום. נכס חסום: רק "לתור" (יוצא אחרי שהחסימה תסתיים). נכס שלא ברשימת הבוט — רק אם פעיל
+        ויש לו פוסט בדף העסקי (אחרת no_page_post)."""
         s = G["_web_auth"]()
         if not s:
             return jsonify({"ok": False, "auth": False}), 401
@@ -25164,36 +25447,73 @@ def register(app, G):
         mode = str(b.get("mode") or "")
         if not pk or mode not in _fbr.MODES:
             return jsonify({"ok": False, "reason": "bad_request"}), 400
-        allv, can_now, owns = _fbr_ctx(s)
+        now = time.time()
+        today = _fbr.il_date(now)
+        if mode == "now":
+            nb = today
+        else:
+            nb = str(b.get("not_before") or "").strip() or today
+            if not _fbr.valid_not_before(nb, today):
+                return jsonify({"ok": False, "reason": "bad_date"}), 400
+        errors = []
+        office = _fbr_office(errors=errors)
+        allv, can_now, owns = _fbr_ctx(s, {k: v[0] for k, v in office.items()} if office else None)
         if mode == "now" and not can_now:   # סוכן — רק "להכניס לתור"
             return jsonify({"ok": False, "reason": "forbidden"}), 403
         st = G["_fb_repost_store"]()
         item = next((i for i in st.queue()["items"] if i.get("property_key") == pk), None)
+        row, on = office.get(pk, (None, False))
+        extra = None
+        if errors:   # [ביקורת C1] לא ידוע אם הנכס עדיין פעיל
+            return jsonify({"ok": False, "reason": "temporary"}), 503
         if item is None:
-            return jsonify({"ok": False, "reason": "not_found"}), 404
-        if not owns(pk, item.get("agent")):
-            return jsonify({"ok": False, "reason": "forbidden"}), 403
-        if item.get("blocked_reason"):
-            return jsonify({"ok": False, "reason": "blocked"}), 400
+            if row is None or not on:
+                return jsonify({"ok": False, "reason": "not_found"}), 404
+            if not owns(pk, ""):
+                return jsonify({"ok": False, "reason": "forbidden"}), 403
+            perr = []
+            url = _fbr_page_urls(perr).get(pk) or ""
+            if not url and perr:
+                return jsonify({"ok": False, "reason": "temporary"}), 503
+            if not url:
+                return jsonify({"ok": False, "reason": "no_page_post"}), 400
+            sug = _fbr_suggester()(row)
+            extra = {"street": " ".join(x for x in (str(row.get("כתובת") or "").strip(),
+                                                    str(row.get("מספר בית") or "").strip()) if x),
+                     "city": str(row.get("עיר / ישוב") or "").strip(),
+                     "agent": " · ".join(_fbr_agents(row)), "fb_url": url}
+        else:
+            if not on:   # [ביקורת C1] ירד מפרסום / נמכר / לא בגיליון — לא מבקשים גם אם עדיין ברשימת הבוט
+                return jsonify({"ok": False, "reason": "not_found"}), 404
+            if not owns(pk, item.get("agent")):
+                return jsonify({"ok": False, "reason": "forbidden"}), 403
+            if item.get("blocked_reason") and mode == "now":
+                return jsonify({"ok": False, "reason": "blocked"}), 400
+            sug = item.get("suggested_account")
         accounts = _fbr_accounts()
         acc = str(b.get("account") or "").strip().lower()
         if acc not in {a["account"] for a in accounts}:
             return jsonify({"ok": False, "reason": "bad_account"}), 400
-        if not can_now and acc != item.get("suggested_account") and acc not in _fbr_own_accounts(s):
+        if not can_now and acc != sug and acc not in _fbr_own_accounts(s):
             return jsonify({"ok": False, "reason": "bad_account"}), 400   # סוכן: רק המוצע לנכס או החשבון שלו
         try:   # בקשה פתוחה אחת לנכס: מנהל/מתאמת מחליפים חשבון/מצב; סוכן — 409
-            rec = st.request(pk, acc, mode, s.get("name", ""), s.get("phone", ""), time.time(), replace=can_now)
+            rec = st.request(pk, acc, mode, s.get("name", ""), s.get("phone", ""), now, replace=can_now,
+                             not_before=nb, item=extra)
         except _fbr.NotFound:
             return jsonify({"ok": False, "reason": "not_found"}), 404
+        except _fbr.NoPost:
+            return jsonify({"ok": False, "reason": "no_page_post"}), 400
         except _fbr.Blocked:
             return jsonify({"ok": False, "reason": "blocked"}), 400
         except _fbr.Exists:
             return jsonify({"ok": False, "reason": "exists"}), 409
         if mode == "now":
             G["_fb_wake"]("repost", acc)
-        _fbr_log(s, "עכשיו" if mode == "now" else "לתור", pk)
+        _fbr_log(s, "עכשיו" if mode == "now" else ("לתור" if nb == today else "לתור מ-" + nb), pk)
         labels = {a["account"]: a["label"] for a in accounts}
-        return jsonify({"ok": True, "request": _fbr_req_view(rec, labels, _last9(s.get("phone") or ""))})
+        act = {k for k, (_r, o) in office.items() if o} if office else None
+        return jsonify({"ok": True, "request": _fbr_req_view(rec, labels, _last9(s.get("phone") or ""), now=now,
+                                                              active=act)})
 
     @app.route("/v2/api/fbrepost/cancel", methods=["POST"])
     def v2_api_fbrepost_cancel():
@@ -25235,7 +25555,10 @@ def register(app, G):
         mp_url = _fp.web_url(b.get("marketplace_url"))
         repost = b.get("repost") is True or str(b.get("repost") or "").lower() in ("1", "true")
         errs = []
-        pk = _fb_url_keys(_FB_RESOLVE_DAYS, "fbbot done", errs).get(fb_url)
+        pk = _fb_url_map("fbbot done", errs).get(fb_url)
+        if not pk:   # לא במטמון — בונים מחדש פעם אחת (פוסט שעלה בדקות האחרונות) לפני unknown_post
+            errs = []
+            pk = _fb_url_map("fbbot done", errs, fresh=True).get(fb_url)
         if not pk:
             if errs:   # לא הצלחנו לבדוק — הבוט ינסה שוב (unknown_post = לא לנסות שוב)
                 return jsonify({"ok": False, "reason": "temporary"}), 503
@@ -25330,7 +25653,7 @@ def register(app, G):
         except Exception as e:
             if log: log.warning(f"props fbreach: fb_posts: {type(e).__name__}")
             rows = []
-        urls = _fb_url_keys(_FB_RESOLVE_DAYS, "props fbreach") if rows else {}
+        urls = _fb_url_map("props fbreach") if rows else {}
         R = _fp.reach(rows, urls.get, now - 7 * 86400, now)
         GL = _fp.group_list(rows, urls.get, now - 7 * 86400, now)   # [07/12] רשימת הקבוצות לכרטיס ("שיווק")
         try:

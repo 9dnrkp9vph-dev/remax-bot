@@ -39,84 +39,140 @@ for col in set(x.upper() for x in re.findall(r"#[0-9A-Fa-f]{6}\b", page)):
 # --- התנהגות: הרינדור הטהור בין הסמנים ---
 m = re.search(r"/\* \[FBR\] \*/(.*?)/\* \[/FBR\] \*/", page, re.S)
 ck(m, "FBR markers")
+def IT(k, **kw):
+    d = {"property_key": k, "street": "רחוב", "number": "1", "city": "חיפה", "agent": "נדב", "agents": ["נדב"],
+         "status": "a", "fb_url": "https://www.facebook.com/p/" + k, "last_round_at": "", "last_round_groups": 0,
+         "recent": False, "blocked_reason": "", "suggested_account": "", "gone": False, "request": None,
+         "can_now": True, "can_queue": True, "link_props": None}
+    d.update(kw)
+    return d
+RQ = lambda **kw: dict({"mode": "queue", "account": "eli", "account_label": "דנה", "approved_by": "גל", "approved_at": "",
+                        "mine": False, "held": "", "not_before": "2026-12-08", "expires": "2026-12-22"}, **kw)
 ITEMS = [
-    {"property_key": "K1", "fb_url": "https://www.facebook.com/p/1", "suggested_account": "eli", "street": "<img src=x onerror=alert(1)>",
-     "city": "חיפה", "agent": "נדב", "last_round_at": "2026-12-01T10:00:00Z", "last_round_groups": 7, "blocked_reason": "", "request": None},
-    {"property_key": "K2", "fb_url": "", "suggested_account": "gone", "street": "הזית 3", "city": "חיפה", "agent": "דנה",
-     "last_round_at": "", "last_round_groups": 0, "blocked_reason": "", "request":
-     {"mode": "queue", "account": "eli", "account_label": "דנה <b>", "approved_by": "אייל \"ה\"", "approved_at": "", "mine": False}},
-    {"property_key": "K3", "fb_url": "", "suggested_account": "", "street": "הגפן 1", "city": "", "agent": "רפי",
-     "last_round_at": "", "last_round_groups": 0, "blocked_reason": "<i>החשבון מושהה</i>", "request":
-     {"mode": "now", "account": "eli", "account_label": "דנה", "approved_by": "מיכל", "approved_at": "", "mine": False, "held": "blocked"}},
-    {"property_key": "K'4", "fb_url": "", "suggested_account": "", "street": "רחוב", "city": "עיר", "agent": "גל",
-     "last_round_at": "", "last_round_groups": 1, "blocked_reason": "פורסם השבוע", "request": None},
-    {"property_key": "K5", "fb_url": "", "suggested_account": "", "street": "פג 1", "city": "", "agent": "גל", "last_round_at": "",
-     "last_round_groups": 0, "blocked_reason": "", "request": {"mode": "queue", "account": "eli", "account_label": "דנה",
-     "approved_by": "גל", "approved_at": "", "mine": True, "held": "expired"}},
-    {"property_key": "K6", "fb_url": "", "suggested_account": "", "street": "ירד 2", "city": "", "agent": "גל", "last_round_at": "",
-     "last_round_groups": 0, "blocked_reason": "", "gone": True, "request": {"mode": "queue", "account": "eli", "account_label": "דנה",
-     "approved_by": "גל", "approved_at": "", "mine": True, "held": "gone"}}]
+    IT("K1", street="<img src=x onerror=alert(1)>", number="5", suggested_account="eli",
+       last_round_at="2026-12-01T10:00:00Z", last_round_groups=7, recent=True),
+    IT("K2", street="הזית", number="3", agent="דנה", agents=["דנה"], suggested_account="gone",
+       request=RQ(account_label="דנה <b>", approved_by="אייל \"ה\"")),
+    IT("K3", street="הגפן", number="1", agent="רפי", agents=["רפי"], blocked_reason="<i>החשבון מושהה</i>",
+       request=RQ(mode="now", approved_by="מיכל", held="blocked")),
+    IT("K'4", street="רחוב", number="", agent="גל", agents=["גל"], blocked_reason="פורסם השבוע", can_now=False,
+       last_round_groups=1, recent=True),
+    IT("K5", street="פג", agent="גל", agents=["גל"], request=RQ(mine=True, held="expired")),
+    IT("K6", street="ירד", number="2", agent="גל", agents=["גל"], status="b", gone=True, can_now=False, can_queue=False,
+       request=RQ(mine=True, held="gone")),
+    IT("K7", street="התמר", number="4", agent="רפי", agents=["רפי"], status="b"),
+    IT("K8", street="<b>האלה</b>", number="2", agent="רפי", agents=["רפי"], status="c", fb_url="", can_now=False,
+       can_queue=False, link_props={"m": "mine", "q": "<b>האלה</b> 2"}),
+    IT("K9", street="עתיד", agent="רפי", agents=["רפי"], status="b", request=RQ(held="future", not_before="2026-12-20")),
+    IT("K10", street="ממתין", agent="רפי", agents=["רפי"], blocked_reason="פורסם השבוע", can_now=False,
+       request=RQ(held="blocked"))]
 ACC = [{"account": "a541111111", "label": "נדב"}, {"account": "eli", "label": "דנה"}, {"account": "yarin", "label": "Yarin"}]
+BIG = [IT("B%d" % i, street="רחוב%d" % i, status="b") for i in range(150)]
 prog = m.group(1) + r"""
 var out = {};
-var items = %s, acc = %s;
-out.admin = fbrListHtml({ok:true, can_now:true, accounts:acc, items:items, queue_ts: Date.now()/1000, stale:false}, '');
-out.agent = fbrListHtml({ok:true, can_now:false, accounts:acc, own_accounts:['a541111111'], items:items, queue_ts: Date.now()/1000, stale:false}, '');
-out.search = fbrListHtml({ok:true, can_now:true, accounts:acc, items:items, queue_ts: 1}, 'הזית');
-out.searchAgent = fbrListHtml({ok:true, can_now:true, accounts:acc, items:items, queue_ts: 1}, 'רפי');
-out.empty = fbrListHtml({ok:true, can_now:true, accounts:acc, items:[], queue_ts: Date.now()/1000}, '');
-out.never = fbrListHtml({ok:true, can_now:true, accounts:acc, items:[], queue_ts: null}, '');
-out.noMatch = fbrListHtml({ok:true, can_now:true, accounts:acc, items:items, queue_ts: 1}, 'zzz');
+var items = %s, acc = %s, big = %s;
+var J = function(o){ var b = {ok:true, can_now:true, accounts:acc, items:items, queue_ts: Date.now()/1000, stale:false,
+  today:'2026-12-08', max_date:'2027-02-06', agents:['גל','דנה','נדב','רפי']}; for (var k in o) b[k] = o[k]; return b; };
+out.admin = fbrListHtml(J({}), '', 'all', '');
+out.agent = fbrListHtml(J({can_now:false, own_accounts:['a541111111']}), '', 'all', '');
+out.search = fbrListHtml(J({}), 'הזית', 'all', '');
+out.searchAgent = fbrListHtml(J({}), 'דנה', 'all', '');
+out.unpub = fbrListHtml(J({}), '', 'unpub', '');
+out.week = fbrListHtml(J({}), '', 'week', '');
+out.req = fbrListHtml(J({}), '', 'req', '');
+out.ag = fbrListHtml(J({}), '', 'all', 'גל');
+out.agOpts = fbrAgOpts(J({}));
+out.noAcc = fbrRowHtml(items[0], J({accounts:[]}));
+out.notMine = fbrRowHtml(items[6], J({can_now:false, own_accounts:[]}));
+out.agOptsNone = fbrAgOpts(J({agents:[]}));
+out.empty = fbrListHtml(J({items:[]}), '', 'all', '');
+out.noMatch = fbrListHtml(J({}), 'zzz', 'all', '');
+out.big = fbrListHtml(J({items:big}), '', 'all', '');
+out.big2 = fbrListHtml(J({items:big}), '', 'all', '', 120);
 out.stale = fbrStaleNote({stale:true, queue_ts: 1796716800});
 out.fresh = fbrStaleNote({stale:false, queue_ts: 1796716800});
-out.why = [fbrWhy('blocked'), fbrWhy('bad_account'), fbrWhy('exists'), fbrWhy('forbidden'), fbrWhy('zzz')];
+out.errs = fbrStaleNote({errors:['social_recent', 'office_rows']});
+out.why = [fbrWhy('blocked'), fbrWhy('bad_account'), fbrWhy('exists'), fbrWhy('forbidden'), fbrWhy('bad_date'),
+           fbrWhy('no_page_post'), fbrWhy('temporary'), fbrWhy('zzz')];
 console.log(JSON.stringify(out));
-""" % (json.dumps(ITEMS, ensure_ascii=False), json.dumps(ACC, ensure_ascii=False))
+""" % (json.dumps(ITEMS, ensure_ascii=False), json.dumps(ACC, ensure_ascii=False), json.dumps(BIG, ensure_ascii=False))
 r = subprocess.run(["node", "-e", prog], capture_output=True, text=True)
 ck(r.returncode == 0, r.stderr[:800])
 o = json.loads(r.stdout)
 a, g = o["admin"], o["agent"]
-# כפתורים לפי תפקיד: לסוכן אין "לפרסם עכשיו"
-ck(a.count("לפרסם עכשיו") == 2 and a.count("להכניס לתור") == 2, a)
-ck("לפרסם עכשיו" not in g and g.count("להכניס לתור") == 2, g)
+def card(h, k):
+    i = h.index('data-k="' + k + '"')
+    j = h.find('<div class="card', i)
+    return h[i:j if j > 0 else len(h)]
+# כפתורים לפי תפקיד: לסוכן אין "לפרסם עכשיו"; שורות בלי בקשה ועם can_queue: K1, K'4, K7
+ck(a.count(">לפרסם עכשיו<") == 3 and a.count(">להכניס לתור<") == 3, a)
+ck("לפרסם עכשיו" not in g and g.count(">להכניס לתור<") == 3, g)
+# חסום בלי בקשה: "עכשיו" מושבת, "לתור" פעיל
+k4 = card(a, "K&#39;4")
+ck('data-act="now" data-k="K&#39;4" disabled' in k4 and 'data-act="queue" data-k="K&#39;4">' in k4, k4)
+ck("<span class=\"chip g\">פורסם השבוע</span>" in k4, k4)
+# "לא לפני": בורר תאריך, ברירת מחדל היום, מינימום היום, מקסימום +60
+k1 = card(a, "K1")
+ck('type="date" aria-label="לא לפני" value="2026-12-08" min="2026-12-08" max="2027-02-06"' in k1 and ">לא לפני<" in k1, k1)
+# שורת סטטוס: a / b / c
+ck("פורסם בקבוצות 01/12 · 7 קבוצות" in k1, k1)
+ck("עוד לא פורסם בקבוצות" in card(a, "K7"), card(a, "K7"))
+k8 = card(a, "K8")
+ck("אין פוסט בדף העסקי" in k8 and ">לפרסום בדף ›<" in k8 and "להכניס לתור" not in k8 and "<select" not in k8, k8)
+ck('data-act="props" data-m="mine" data-q="&lt;b&gt;האלה&lt;/b&gt; 2"' in k8, k8)
+ck("כבר לא פעיל" in card(a, "K6") and "<select" not in card(a, "K6"), card(a, "K6"))
 # בריחה
-ck("&lt;img src=x onerror=alert(1)&gt;" in a and "<img src=x" not in a, "street escaped")
+ck("&lt;img src=x onerror=alert(1)&gt; 5" in a and "<img src=x" not in a, "street escaped")
 ck("דנה &lt;b&gt;" in a and "&lt;i&gt;החשבון מושהה&lt;/i&gt;" in a and "אייל &quot;ה&quot;" in a, "escaped fields")
 ck("K&#39;4" in a and "K'4" not in a, "key escaped in attributes")
-# שורת פרסום אחרון, עיר · סוכן
-ck("פורסם לאחרונה 01/12 · 7 קבוצות" in a and "חיפה · נדב" in a, a)
-# בקשה פתוחה: צ'יפ + חשבון + מי ביקש + בטל
-ck("בתור" in a and "עכשיו" in a and "ביקש/ה: מיכל" in a and a.count(">בטל<") == 4, a)
-# [I1] סיבה שהבקשה לא נשלחת לבוט: פג / ירד מהרשימה / חסום — והביטול נשאר
-k5 = a[a.index("פג 1"):a.index("ירד 2")]
-ck("לא נשלחת לבוט: פג תוקף" in k5 and ">בטל<" in k5, k5)
-ck("לא נשלחת לבוט: כבר לא ברשימה של הבוט" in a[a.index("ירד 2"):], a)
-ck("לא נשלחת לבוט: &lt;i&gt;החשבון מושהה&lt;/i&gt;" in a, "blocked held")
-k2 = a[a.index("K2"):a.index("K3")]
-ck("לא נשלחת לבוט" not in k2, "active request has no held note")
-# חסום: מעומעם, כפתורים מושבתים, הסיבה מוצגת; ביטול בקשה קיימת עדיין אפשרי
-ck("פורסם השבוע" in a and "disabled" in a and "fbr dim" in a, a)
-k4 = a[a.index("K&#39;4"):]
-ck("disabled" in k4.split("</select>")[0] + k4, "blocked K4 disabled")
-# בחירת חשבון: ברירת המחדל = suggested_account כשהוא ברשימה
-k1 = a[:a.index("K2")]
-ck('<option value="eli" selected>' in k1, k1)
+ck("<b>האלה" not in a, "street c escaped")
+# בקשה פתוחה: צ'יפ + חשבון + מי ביקש + בטל (K2 K3 K5 K6 K9 K10)
+ck(a.count(">בטל<") == 6 and "ביקש/ה: מיכל" in a and 'data-act="cancel"' in a, a)
+ck('<span class="chip n">עכשיו' in card(a, "K3") and '<span class="chip q">בתור' in card(a, "K2"), "chips")
+ck("בתור · לא לפני 20/12" in card(a, "K9"), card(a, "K9"))
+# [ביקורת I3] תאריך התפוגה בצ'יפ
+ck('<span class="chip q">בתור · עד 22/12</span>' in card(a, "K2") and '<span class="chip n">עכשיו · עד 22/12</span>' in card(a, "K3"), card(a, "K2"))
+ck("ממתין — ייצא אחרי שהחסימה תסתיים · עד 22/12" in card(a, "K10"), card(a, "K10"))
+ck("ממתין — ייצא אחרי שהחסימה תסתיים" in card(a, "K10") and "לא נשלחת לבוט" not in card(a, "K10"), card(a, "K10"))
+# "עכשיו" על נכס שנחסם אחרי הבקשה — נשאר עם הסיבה
+ck("לא נשלחת לבוט: &lt;i&gt;החשבון מושהה&lt;/i&gt;" in card(a, "K3"), card(a, "K3"))
+ck("לא נשלחת לבוט: פג תוקף" in card(a, "K5") and ">בטל<" in card(a, "K5"), card(a, "K5"))
+ck("לא נשלחת לבוט: הנכס כבר לא פעיל" in card(a, "K6"), card(a, "K6"))
+ck("לא נשלחת לבוט" not in card(a, "K2"), "active request has no held note")
+# בחירת חשבון: ברירת המחדל = suggested_account כשהוא ברשימה; סוכן — רק המוצע + שלו
+ck('<option value="eli" selected>' in k1 and 'value="yarin"' in k1, k1)
 ck('<option value="gone"' not in a, "unknown suggested not offered")
-# [ביקורת] לסוכן — רק החשבון המוצע לנכס + החשבונות שלו; למנהל — כולם
-gk1 = g[:g.index("K2")]
+gk1 = card(g, "K1")
 ck('value="eli" selected' in gk1 and 'value="a541111111"' in gk1 and 'value="yarin"' not in gk1, gk1)
-ck('value="yarin"' in k1, "admin sees all accounts")
-# חיפוש לפי רחוב / סוכן
-ck("הזית 3" in o["search"] and "הגפן 1" not in o["search"], o["search"])
-ck("הגפן 1" in o["searchAgent"] and "הזית 3" not in o["searchAgent"], "search by agent")
+# מסננים + חיפוש + סוכן
+keys = lambda h: re.findall(r'<div class="card fbr" data-k="([^"]+)"', h)
+ck(keys(o["unpub"]) == ["K6", "K7", "K8", "K9"], keys(o["unpub"]))
+ck(keys(o["week"]) == ["K1", "K&#39;4"], keys(o["week"]))
+ck(keys(o["req"]) == ["K2", "K3", "K5", "K6", "K9", "K10"], keys(o["req"]))
+ck(keys(o["ag"]) == ["K&#39;4", "K5", "K6"], keys(o["ag"]))
+ck(keys(o["search"]) == ["K2"] and keys(o["searchAgent"]) == ["K2"], (keys(o["search"]), keys(o["searchAgent"])))
+# [ביקורת I2] הודעה כשאין חשבון בבחירה: אין חשבונות מחוברים בכלל / אין חשבון שלך או של הנכס
+ck("אין עדיין חשבון פייסבוק מחובר לבוט" in o["noAcc"] and "disabled" in o["noAcc"], o["noAcc"])
+ck("אין חשבון פייסבוק מחובר שלך או של הנכס" in o["notMine"] and "אין עדיין" not in o["notMine"], o["notMine"])
+ck('<option value="">כל הסוכנים</option>' in o["agOpts"] and o["agOptsNone"] == "", o["agOpts"])
+# ~500 שורות: מציגים 60 בכל פעם + "הצג עוד"
+ck(len(keys(o["big"])) == 60 and 'data-act="more">הצג עוד 90<' in o["big"], o["big"][-200:])
+ck(len(keys(o["big2"])) == 120 and "הצג עוד 30" in o["big2"], "more")
 # ריק: עיגול זהב 72px + כותרת + הסבר
-for e in (o["empty"], o["never"]):
-    ck("width:72px;height:72px" in e.replace(" ", "") or 'class="empty"' in e, e)
-    ck("#F6EEDB" in e or 'class="ic"' in e, e)
-ck("עוד לא" in o["never"] and o["noMatch"] != o["empty"], (o["never"], o["noMatch"]))
+for e in (o["empty"], o["noMatch"]):
+    ck('class="empty"' in e and "width:72px;height:72px" in e.replace(" ", "") and "#F6EEDB" in e, e)
+ck("אין נכסים פעילים" in o["empty"] and "לא נמצאו נכסים" in o["noMatch"], (o["empty"], o["noMatch"]))
 ck("הרשימה מהבוט עודכנה לאחרונה ב-" in o["stale"] and o["fresh"] == "", o)
-ck(o["why"][0] and o["why"][1] and o["why"][2] and o["why"][3] and o["why"][4], o["why"])
+ck("פוסט בדף העסקי" in o["errs"] and "נכסי המשרד לא נטענה" in o["errs"], o["errs"])
+ck(all(o["why"]) and len(set(o["why"])) == len(o["why"]), o["why"])
 ck(all(re.search("[֐-׿]", w) for w in o["why"]), "Hebrew errors")
+# האזנה אחת לרשימה (delegation), בלי onclick לכל שורה; מסננים בדף
+ck("onclick=\"fbrAsk" not in page and "onclick=\"fbrCancel" not in page, "no per-row onclick")
+ck("el('list').addEventListener('click'" in page and 'data-f="unpub"' in page and 'data-f="week"' in page
+   and 'data-f="req"' in page and 'id="ag"' in page, "delegation + filters")
+for t in ("הכל", "לא פורסם", "פורסם השבוע", "בתור"):
+    ck(">" + t + "</button>" in page, t)
+ck("v2st:props" in page and "location.href = '/v2/props'" in page, "props prefill")
 
 # --- קישורים: תפריט הצד בבית (לכל התפקידים) ו"שיווק" בכרטיס הנכס ---
 home = E.V2_HOME_HTML

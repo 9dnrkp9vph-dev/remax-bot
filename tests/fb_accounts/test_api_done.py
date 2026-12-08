@@ -166,6 +166,7 @@ ck(old_key not in json.load(open(os.path.join(TMP, "fb_done.json"), encoding="ut
 
 # --- [M3] כשל קריאה בזמן הזיהוי → 503 temporary (לא unknown_post), בלי לתפוס את מפתח הכפילות ---
 K4 = "https://www.facebook.com/remaxfamily1/posts/pfbidK4"
+A._fb_url_cache.update(map=None, errs=[])   # [I1] מטמון קר — הזיהוי רץ עכשיו
 BROKEN["social"] = True
 k3 = len(pushes)
 r = c.post("/v2/api/fbbot/done", json={"fb_url": K4, "account": "eli", "groups": 2, "repost": True}, headers=H)

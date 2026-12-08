@@ -83,14 +83,22 @@ ST.request("K1", "Nadav", "now", "אייל", "0500000000", NOW - 30)
 ST.request("K2", "eli", "queue", "נדב", "0541111111", NOW - 20)
 ap = c.get("/v2/api/fbbot/approved", headers=H).json["approved"]
 ck([a["property_key"] for a in ap] == ["K1", "K2"], ap)
-ck(set(ap[0]) == {"property_key", "fb_url", "account", "mode", "approved_by", "approved_at"}, sorted(ap[0]))
+ck(set(ap[0]) == {"property_key", "fb_url", "account", "mode", "approved_by", "approved_at", "not_before", "first_time"},
+   sorted(ap[0]))   # [08/12]
+ck(ap[0]["first_time"] is False and len(ap[0]["not_before"]) == 10, ap[0])
 ck(ap[0]["fb_url"] == U1 and ap[0]["account"] == "nadav" and ap[0]["mode"] == "now" and ap[0]["approved_by"] == "אייל", ap[0])
 ck(ap[1]["mode"] == "queue" and ap[1]["account"] == "eli", ap[1])
 ck(c.get("/v2/api/fbbot/approved?date=junk", headers=H).json["ok"] is True, "date informational")
 # [I1] רק נכסים שברשימה הנוכחית ולא חסומים; בקשה שפגה (14 יום) לא נשלחת
 apk = lambda: [a["property_key"] for a in c.get("/v2/api/fbbot/approved", headers=H).json["approved"]]
 c.post("/v2/api/fbbot/queue", json={"items": [ITEMS[0]]}, headers=H)
-ck(apk() == ["K1"], "K2 gone from bot list → not approved")
+# [08/12] K2 יצא מרשימת הבוט אבל עדיין פעיל בגיליון ויש לו פוסט בדף → נשלח כ-first_time
+ap = {a["property_key"]: a for a in c.get("/v2/api/fbbot/approved", headers=H).json["approved"]}
+ck(list(ap) == ["K1", "K2"] and ap["K2"]["first_time"] is True and ap["K1"]["first_time"] is False, ap)
+_rows0 = SP.soc_office_rows
+SP.soc_office_rows = lambda G: [dict(r, **({"ירד מפרסום": "ירד"} if r["מספר מודעה"] == "K2" else {})) for r in _rows0(G)]
+ck(apk() == ["K1"], "K2 gone from bot list and delisted → not approved")
+SP.soc_office_rows = _rows0
 c.post("/v2/api/fbbot/queue", json={"items": [ITEMS[0], dict(ITEMS[1], blocked_reason="נמכר")]}, headers=H)
 ck(apk() == ["K1"], "K2 blocked → not approved")
 c.post("/v2/api/fbbot/queue", json={"items": ITEMS}, headers=H)
@@ -117,6 +125,7 @@ r = c.post("/v2/api/fbbot/done", json={"fb_url": OLD, "account": "eli", "groups"
 ck(r.get("reason") == "unknown_post", r)
 ck(ST.get("K7") is None, "closed by url")
 # מקור זמני שנפל — לא סוגרים (הבוט ינסה שוב)
+A._fb_url_cache.update(map=None, errs=[])   # [I1] מטמון קר — הזיהוי רץ עכשיו
 BROKEN["social"] = True
 r = c.post("/v2/api/fbbot/done", json={"fb_url": U2, "account": "eli", "groups": 2, "repost": True}, headers=H)
 ck(r.status_code == 503 and ST.get("K2") is not None, "temporary keeps request")
@@ -126,6 +135,7 @@ ck(r.get("ok") and ST.get("K2") is None, ("closed K2", r))
 
 # --- [ביקורת] done שהגיע לפני שהבקשה נוצרה לא סוגר אותה ---
 c.post("/v2/api/fbbot/queue", json={"items": ITEMS}, headers=H)
+A._fb_url_cache.update(map=None, errs=[])   # [I1] מטמון קר — הזיהוי רץ עכשיו
 BROKEN["race"] = True
 r = c.post("/v2/api/fbbot/done", json={"fb_url": U2, "account": "eli", "groups": 2, "repost": True}, headers=H).json
 ck(r.get("ok") and ST.get("K2") is not None and ST.get("K2")["mode"] == "now", ("request created after done survives", r))

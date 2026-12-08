@@ -34,7 +34,8 @@ A._phones_for_name = lambda name: []
 SP.soc_office_rows = lambda G: [
     {"מספר מודעה": "K1", "סוכן 1": "נדב", "סוכן 2": ""},
     {"מספר מודעה": "K2", "סוכן 1": "דנה", "סוכן 2": "נדב"},
-    {"מספר מודעה": "K3", "סוכן 1": "רפי", "סוכן 2": ""}]
+    {"מספר מודעה": "K3", "סוכן 1": "רפי", "סוכן 2": ""},
+    {"מספר מודעה": "K4", "סוכן 1": "גל", "סוכן 2": ""}]   # [ביקורת C1] נכס שלא בגיליון = לא פעיל (נבדק ב-test_all_props)
 
 AGENT = {"phone": "0541111111", "name": "נדב", "role": "agent"}
 DANA = {"phone": "0542222222", "name": "דנה", "role": "agent"}
@@ -70,7 +71,8 @@ def REQ(sess, pk, acc, mode):
 def CAN(sess, pk):
     SESS["v"] = sess
     return c.post("/v2/api/fbrepost/cancel", json={"property_key": pk})
-keys = lambda j: [i["property_key"] for i in j["items"]]
+keys = lambda j: sorted(i["property_key"] for i in j["items"])   # [08/12] סדר: בקשות → לא פורסם → סבב ישן קודם
+I = lambda j, k: next(i for i in j["items"] if i["property_key"] == k)
 
 # --- 401 בלי כניסה ---
 SESS["v"] = None
@@ -83,13 +85,13 @@ j = L(AGENT)
 ck(j["ok"] and keys(j) == ["K1", "K2"] and j["can_now"] is False, j)   # K2 — סוכן 2 בגיליון
 ck(keys(L(DANA)) == ["K2"] and L(DANA)["can_now"] is False)
 j = L(COORD)
-ck(keys(j) == ["K3", "K4"] and j["can_now"] is True, j)                 # K4 — לפי שם הסוכן מהבוט (לא בגיליון)
+ck(keys(j) == ["K3", "K4"] and j["can_now"] is True, j)
 ck(keys(L(ADMIN)) == ["K1", "K2", "K3", "K4"] and L(ADMIN)["can_now"] is True)
 ck(keys(L(DEV)) == ["K1", "K2", "K3", "K4"] and L(DEV)["can_now"] is True)
 acc = L(ADMIN)["accounts"]
 ck([a["account"] for a in acc] == ["a541111111", "eli", "yarin"], acc)   # בלי מושהה ובלי כבוי
 ck({a["account"]: a["label"] for a in acc} == {"a541111111": "נדב", "eli": "דנה", "yarin": "Yarin P"}, acc)
-it = L(ADMIN)["items"][0]
+it = I(L(ADMIN), "K1")
 ck(it["street"] == "נץ 5" and it["last_round_groups"] == 7 and it["request"] is None, it)
 ck(L(ADMIN)["queue_ts"] and L(ADMIN)["stale"] is False, "fresh queue")
 
@@ -118,14 +120,14 @@ ck(any(a[3].startswith("פרסום חוזר") for a in acts), acts)
 # סוכן לא מחליף בקשה קיימת
 r = REQ(AGENT, "K1", "a541111111", "queue")
 ck(r.status_code == 409 and r.json["reason"] == "exists", r.json)
-it = L(AGENT)["items"][0]
+it = I(L(AGENT), "K1")
 ck(it["request"]["held"] == "", it)
 ck(it["request"]["mode"] == "queue" and it["request"]["account_label"] == "דנה" and it["request"]["approved_by"] == "נדב"
    and it["request"]["mine"] is True, it)
 ck("approved_by_phone" not in it["request"], "phone not exposed")
 
-# --- חסום: אין בקשה חדשה, גם למנהל ---
-r = REQ(ADMIN, "K3", "eli", "queue")
+# --- חסום: אין "עכשיו", גם למנהל ([08/12] "לתור" מותר — נבדק ב-test_all_props) ---
+r = REQ(ADMIN, "K3", "eli", "now")
 ck(r.status_code == 400 and r.json["reason"] == "blocked", r.json)
 
 # --- מנהל: עכשיו + מחליף בקשה קיימת + מעיר את הבוט ---
@@ -134,7 +136,7 @@ ck(r.status_code == 200 and r.json["request"]["mode"] == "now", r.json)
 ck(woke == [("repost", "a541111111")], woke)
 ap = c.get("/v2/api/fbbot/approved", headers=BOT).json["approved"]
 ck(len(ap) == 1 and ap[0]["account"] == "a541111111" and ap[0]["mode"] == "now" and ap[0]["approved_by"] == "אייל", ap)
-ck(L(AGENT)["items"][0]["request"]["mine"] is False, "not mine after admin replaced")
+ck(I(L(AGENT), "K1")["request"]["mine"] is False, "not mine after admin replaced")
 
 # --- מתאמת: עכשיו לנכס של הסוכן שלה, לא לנכס של אחר ---
 r = REQ(COORD, "K4", "a541111111", "queue")
@@ -154,29 +156,35 @@ r = CAN(AGENT, "K2")
 ck(r.status_code == 404 and r.json["reason"] == "not_found", r.json)
 r = CAN(AGENT, "K1")
 ck(r.status_code == 200 and r.json["ok"], r.json)
-ck(L(ADMIN)["items"][0]["request"] is None, "cancelled")
+ck(I(L(ADMIN), "K1")["request"] is None, "cancelled")
 # ביטול מותר גם כשהפריט נחסם אחרי הבקשה
 ITEMS[3]["blocked_reason"] = "פורסם השבוע"
 c.post("/v2/api/fbbot/queue", json={"items": ITEMS}, headers=BOT)
-ck(L(COORD)["items"][1]["request"]["mode"] == "now", "request still shown on blocked")
-ck(L(COORD)["items"][1]["request"]["held"] == "blocked", "held blocked")
+ck(I(L(COORD), "K4")["request"]["mode"] == "now", "request still shown on blocked")
+ck(I(L(COORD), "K4")["request"]["held"] == "blocked", "held blocked")
 r = CAN(COORD, "K4")
 ck(r.status_code == 200 and r.json["ok"], r.json)
-# בקשה פתוחה לנכס שיצא מהרשימה — עדיין מוצגת וניתנת לביטול
+# בקשה פתוחה לנכס שיצא מהרשימה וירד מפרסום — עדיין מוצגת וניתנת לביטול
 ITEMS[3]["blocked_reason"] = ""
 c.post("/v2/api/fbbot/queue", json={"items": ITEMS}, headers=BOT)
 REQ(AGENT, "K2", "eli", "queue")
 c.post("/v2/api/fbbot/queue", json={"items": ITEMS[:1]}, headers=BOT)
+# [08/12] עדיין פעיל בגיליון → לא "gone": נשלח לבוט כנכס שלא ברשימה (הקישור נשמר בבקשה)
 j = L(AGENT)
-ck(keys(j) == ["K1", "K2"] and j["items"][1]["request"]["mode"] == "queue" and j["items"][1].get("gone") is True, j)
-ck(j["items"][1]["request"]["held"] == "gone" and j["items"][0]["request"] is None, j)
+ck(I(j, "K2")["gone"] is False and I(j, "K2")["request"]["held"] == "", I(j, "K2"))
+_rows0 = SP.soc_office_rows
+SP.soc_office_rows = lambda G: [dict(r, **({"ירד מפרסום": "ירד"} if r["מספר מודעה"] == "K2" else {})) for r in _rows0(G)]
+j = L(AGENT)
+ck(keys(j) == ["K1", "K2"] and I(j, "K2")["request"]["mode"] == "queue" and I(j, "K2").get("gone") is True, j)
+ck(I(j, "K2")["request"]["held"] == "gone" and I(j, "K1")["request"] is None, j)
 ck(keys(L(DANA)) == ["K2"], "dana sees gone K2")
 ck(CAN(AGENT, "K2").status_code == 200, "cancel gone")
+SP.soc_office_rows = _rows0
 
 # --- [I1] בקשה שפגה (14 יום): מוצגת עם held=expired, וסוכן יכול לבקש מחדש בלי 409 ---
 c.post("/v2/api/fbbot/queue", json={"items": ITEMS}, headers=BOT)
 A._fb_repost_store().request("K1", "eli", "queue", "נדב", "0541111111", time.time() - 15 * 86400)
-it = L(AGENT)["items"][0]
+it = I(L(AGENT), "K1")
 ck(it["request"]["held"] == "expired", it)
 r = REQ(AGENT, "K1", "eli", "queue")
 ck(r.status_code == 200 and r.json["request"]["held"] == "", r.json)

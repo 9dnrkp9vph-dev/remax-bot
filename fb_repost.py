@@ -18,8 +18,11 @@ from fb_posts import clean_url, web_url
 
 QUEUE_CAP = 2000
 HISTORY_DAYS = 30
-EXPIRE_DAYS = 14   # [08/12 ביקורת] בקשה פגה 14 יום אחרי שנוצרה — לא נשלחת יותר לבוט (נשארת במסך עם "פג תוקף" וביטול)
-CLOSE_DAYS = 30    # ...ואחרי 30 יום מהיצירה נסגרת לבד להיסטוריה כ-expired
+# [08/12 ביקורת + אייל] בקשה פגה 14 יום אחרי "לא לפני" (not_before; בקשה ישנה בלי השדה — מהיצירה) — לא נשלחת
+# יותר לבוט (נשארת במסך עם "פג תוקף" וביטול), ואחרי 30 יום נסגרת לבד להיסטוריה כ-expired
+EXPIRE_DAYS = 14
+CLOSE_DAYS = 30
+NOT_BEFORE_MAX_DAYS = 60   # [08/12 אייל] "לא לפני" — מהיום ועד 60 יום קדימה
 MODES = ("now", "queue")
 FIELDS = ("property_key", "fb_url", "suggested_account", "street", "city", "agent",
           "last_round_at", "last_round_groups", "blocked_reason")
@@ -41,6 +44,68 @@ class Blocked(Exception):
 
 class Exists(Exception):
     pass
+
+
+class NoPost(Exception):
+    """נכס שהבוט עוד לא פרסם ואין לו פוסט בדף העסקי — אין מה לשכפל לקבוצות."""
+
+
+try:
+    from zoneinfo import ZoneInfo as _ZI
+    _IL = _ZI("Asia/Jerusalem")
+except Exception:   # בלי מאגר אזורי זמן — שעון חורף קבוע (עדיף על UTC)
+    _IL = _dt.timezone(_dt.timedelta(hours=2))
+
+
+def il_date(ts):
+    """התאריך בישראל (YYYY-MM-DD) של רגע ts."""
+    return _dt.datetime.fromtimestamp(float(ts), _IL).date().isoformat()
+
+
+def _day(s):
+    try:
+        s = str(s or "").strip()
+        if len(s) != 10:
+            return None
+        return _dt.date.fromisoformat(s)
+    except (TypeError, ValueError):
+        return None
+
+
+def valid_not_before(s, today):
+    """YYYY-MM-DD מהיום (today) ועד NOT_BEFORE_MAX_DAYS קדימה."""
+    d, t = _day(s), _day(today)
+    return bool(d and t and t <= d <= t + _dt.timedelta(days=NOT_BEFORE_MAX_DAYS))
+
+
+def day_start(s):
+    """חצות (שעון ישראל) של YYYY-MM-DD, באפוק. תאריך לא תקין → None."""
+    d = _day(s)
+    if d is None:
+        return None
+    return _dt.datetime(d.year, d.month, d.day, tzinfo=_IL).timestamp()
+
+
+def _start(rec):
+    """ממתי נספר התוקף: חצות של not_before, אבל לא לפני היצירה. בקשה ישנה בלי not_before — מהיצירה.
+    [ביקורת I3] בקשה לא מזדקנת בזמן שהנכס חסום: גם חצות של blocked_seen (היום האחרון שהבוט שלח אותו חסום)."""
+    out = float(rec.get("ts") or 0)
+    for f in ("not_before", "blocked_seen"):
+        t = day_start(rec.get(f))
+        if t is not None:
+            out = max(out, t)
+    return out
+
+
+def expires_on(rec):
+    """היום האחרון (ישראל, YYYY-MM-DD) שהבקשה עוד נשלחת לבוט."""
+    return il_date(_start(rec) + EXPIRE_DAYS * 86400 - 1)
+
+
+def not_before_of(rec):
+    """not_before של בקשה; בקשה ישנה בלי השדה — תאריך היצירה (ישראל)."""
+    nb = str(rec.get("not_before") or "")
+    return nb if _day(nb) else il_date(float(rec.get("ts") or 0))
 
 
 def _s(x, n):
@@ -83,19 +148,33 @@ def _iso(ts):
     return _dt.datetime.fromtimestamp(ts, _dt.timezone.utc).replace(microsecond=0).isoformat()
 
 
-def held(rec, queue, now):
-    """למה בקשה פתוחה לא נשלחת לבוט: "" (נשלחת) · "expired" (14 יום) · "gone" (לא ברשימה הנוכחית) · "blocked"."""
-    if now - float(rec.get("ts") or 0) >= EXPIRE_DAYS * 86400:
+def held(rec, queue, now, today=None, active=None):
+    """למה בקשה פתוחה לא נשלחת לבוט: "" (נשלחת) · "future" (לא לפני — עוד לא הגיע) · "expired" (14 יום מ-not_before)
+    · "blocked" (ברשימת הבוט וחסום) · "gone" (לא פעיל במשרד כש-active ידוע — גם אם עדיין ברשימת הבוט;
+      לא ברשימת הבוט ו-active=None (לא ידוע) → gone)
+    · "no_post" (לא ברשימת הבוט ואין קישור לפוסט בדף). today — "היום" בישראל (ברירת מחדל: מ-now)."""
+    if active is not None and rec.get("property_key") not in active:
+        return "gone"   # [ביקורת C1] לא פעיל במשרד — גובר על כל סיבה אחרת (גם אם עדיין ברשימת הבוט)
+    if not_before_of(rec) > (today or il_date(now)):
+        return "future"
+    if now - _start(rec) >= EXPIRE_DAYS * 86400:
         return "expired"
     item = next((i for i in (queue or {}).get("items") or [] if i.get("property_key") == rec.get("property_key")), None)
-    if item is None:
-        return "gone"
-    return "blocked" if item.get("blocked_reason") else ""
+    if item is not None:
+        return "blocked" if item.get("blocked_reason") else ""
+    if active is None:
+        return "gone"   # לא ברשימת הבוט ולא ידוע אם פעיל
+    return "" if rec.get("fb_url") else "no_post"
+
+
+def now_exp(rec, now):
+    """פג תוקף (14 יום מ-not_before) — בקשה חדשה מחליפה אותה גם בלי replace."""
+    return now - _start(rec) >= EXPIRE_DAYS * 86400
 
 
 def _prune(d, now):
     old = [pk for pk, r in d["requests"].items()
-           if not isinstance(r, dict) or now - float(r.get("ts") or 0) >= CLOSE_DAYS * 86400]
+           if not isinstance(r, dict) or now - _start(r) >= CLOSE_DAYS * 86400]
     for pk in old:
         r = d["requests"].pop(pk)
         if isinstance(r, dict):
@@ -162,8 +241,14 @@ class Store:
     def set_queue(self, items, ts):
         clean = clean_items(items)
 
+        blocked = {i["property_key"] for i in clean if i.get("blocked_reason")}
+        today = il_date(ts)
+
         def _f(d):
             d["queue"] = {"ts": float(ts), "items": clean}
+            for pk, r in d["requests"].items():   # [ביקורת I3] השעון עומד בזמן החסימה
+                if isinstance(r, dict) and pk in blocked:
+                    r["blocked_seen"] = today
             return len(clean)
         return self._mutate(_f, ts)
 
@@ -173,24 +258,33 @@ class Store:
 
     # ---------------------------------------------------------------- requests
 
-    def request(self, property_key, account, mode, by_name, by_phone, ts, replace=True):
-        """בקשה פתוחה אחת לנכס. replace=True — בקשה חדשה מחליפה חשבון/מצב של הפתוחה; False — Exists."""
+    def request(self, property_key, account, mode, by_name, by_phone, ts, replace=True, not_before=None, item=None):
+        """בקשה פתוחה אחת לנכס. replace=True — בקשה חדשה מחליפה חשבון/מצב של הפתוחה; False — Exists.
+        [08/12 אייל] not_before (YYYY-MM-DD, ברירת מחדל היום בישראל — החלון נבדק בשרת).
+        נכס שלא ברשימת הבוט (עוד לא פורסם בקבוצות) — item מהשרת: {street, city, agent, fb_url}; בלי fb_url → NoPost.
+        חסום ברשימת הבוט: "עכשיו" → Blocked; "לתור" מותר (יוצא לבוט אחרי שהחסימה תסתיים)."""
         if mode not in MODES:
             raise ValueError("bad mode")
         pk = key(property_key)
+        nb = str(not_before or "") if _day(not_before) else il_date(ts)
 
         def _f(d):
-            item = next((i for i in d["queue"].get("items") or [] if i.get("property_key") == pk), None)
-            if item is None:
-                raise NotFound(pk)
-            if item.get("blocked_reason"):
-                raise Blocked(item["blocked_reason"])
+            it = next((i for i in d["queue"].get("items") or [] if i.get("property_key") == pk), None)
+            if it is None:
+                if not isinstance(item, dict):
+                    raise NotFound(pk)
+                it = {"fb_url": web_url(item.get("fb_url")), "street": _s(item.get("street"), _LIMITS["street"]),
+                      "city": _s(item.get("city"), _LIMITS["city"]), "agent": _s(item.get("agent"), _LIMITS["agent"])}
+                if not it["fb_url"]:
+                    raise NoPost(pk)
+            elif it.get("blocked_reason") and mode == "now":
+                raise Blocked(it["blocked_reason"])
             cur = d["requests"].get(pk)
-            if cur is not None and not replace and held(cur, d["queue"], ts) != "expired":
+            if cur is not None and not replace and not now_exp(cur, ts):
                 raise Exists(pk)
-            rec = {"property_key": pk, "fb_url": item.get("fb_url") or "", "street": item.get("street") or "",
-                   "city": item.get("city") or "", "agent": item.get("agent") or "",
-                   "account": _s(account, 100).lower(), "mode": mode,
+            rec = {"property_key": pk, "fb_url": it.get("fb_url") or "", "street": it.get("street") or "",
+                   "city": it.get("city") or "", "agent": it.get("agent") or "",
+                   "account": _s(account, 100).lower(), "mode": mode, "not_before": nb,
                    "approved_by": _s(by_name, 80), "approved_by_phone": _s(by_phone, 20),
                    "approved_at": _iso(ts), "ts": float(ts)}
             d["requests"][pk] = rec
@@ -206,10 +300,14 @@ class Store:
         rs.sort(key=lambda r: float(r.get("ts") or 0))
         return rs
 
-    def eligible(self, now):
-        """מה שהבוט מקבל ב-approved: בקשות פתוחות שהנכס ברשימה הנוכחית, לא חסום ולא פג."""
+    def eligible(self, now, today=None, active=None):
+        """מה שהבוט מקבל ב-approved: בקשות פתוחות שלא ממתינות (held ריק) — "לא לפני" הגיע, לא פגו, ו:
+        הנכס ברשימת הבוט ולא חסום, או לא ברשימה אבל פעיל (active) ויש לו פוסט בדף. first_time = לא ברשימת הבוט."""
         d = self._read()
-        rs = [dict(r) for r in d["requests"].values() if isinstance(r, dict) and not held(r, d["queue"], now)]
+        inq = {i.get("property_key") for i in d["queue"].get("items") or []}
+        rs = [dict(r, not_before=not_before_of(r), first_time=r.get("property_key") not in inq)
+              for r in d["requests"].values()
+              if isinstance(r, dict) and not held(r, d["queue"], now, today=today, active=active)]
         rs.sort(key=lambda r: float(r.get("ts") or 0))
         return rs
 
