@@ -53,7 +53,7 @@ try:
 except R.NotFound:
     ck(True)
 try:
-    S.request("K3", "eli", "queue", "נדב", "0541111111", T0 + 20); ck(False, "blocked")
+    S.request("K3", "eli", "now", "נדב", "0541111111", T0 + 20); ck(False, "blocked")   # [08/12] רק "עכשיו" נחסם
 except R.Blocked:
     ck(True)
 try:
@@ -79,11 +79,11 @@ ck([x["property_key"] for x in S.open_requests()] == ["K2", "K4"], S.open_reques
 # בקשה פתוחה נשארת גם כשהנכס יוצא מהרשימה הבאה של הבוט (נסגרת רק ב-done)
 S.set_queue([{"property_key": "K2"}], T0 + 50)
 ck(len(S.open_requests()) == 2, "requests survive queue replace")
-# וגם כשהפריט נחסם אחרי הבקשה — הבקשה נשארת, בקשה חדשה נדחית
+# וגם כשהפריט נחסם אחרי הבקשה — הבקשה נשארת, בקשת "עכשיו" חדשה נדחית
 S.set_queue([{"property_key": "K2", "blocked_reason": "פורסם השבוע"}, {"property_key": "K4"}], T0 + 55)
 ck(S.get("K2")["mode"] == "now", "blocked later keeps request")
 try:
-    S.request("K2", "eli", "queue", "נדב", "0541111111", T0 + 56); ck(False, "blocked replace")
+    S.request("K2", "eli", "now", "נדב", "0541111111", T0 + 56); ck(False, "blocked replace")
 except R.Blocked:
     ck(True)
 
