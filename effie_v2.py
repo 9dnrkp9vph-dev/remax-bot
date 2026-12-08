@@ -1766,7 +1766,8 @@ V2_DC_KIT = r'''<style>
 .dc .prog strong{display:block;font-size:17px;font-weight:800;line-height:1.15}
 .dc .prog span{font-size:12.5px;color:#9FB2CC}
 .dc .list{padding:8px 0 0}
-.dc .it{display:flex;align-items:center;gap:11px;padding:8px 12px;margin-bottom:6px;background:linear-gradient(135deg,rgba(255,255,255,.075),rgba(255,255,255,.03));border:1px solid rgba(255,255,255,.12);border-radius:18px;opacity:0;transform:translateY(14px);animation:dcIn .5s forwards}
+#story.dcOn .sfoot{display:none}   /* [08/12 אייל] באתגר — בלי שורת 'הכל טעון' ו'סמנו מה שעשיתם', הכרטיס עד הסוף */
+.dc .it{display:flex;align-items:center;gap:11px;padding:calc(8px + var(--dcx,0px)) 12px;margin-bottom:6px;background:linear-gradient(135deg,rgba(255,255,255,.075),rgba(255,255,255,.03));border:1px solid rgba(255,255,255,.12);border-radius:18px;opacity:0;transform:translateY(14px);animation:dcIn .5s forwards}
 .dc .it:nth-child(2){animation-delay:.08s}.dc .it:nth-child(3){animation-delay:.16s}.dc .it:nth-child(4){animation-delay:.24s}.dc .it:nth-child(5){animation-delay:.32s}
 @keyframes dcIn{to{opacity:1;transform:none}}
 .dc .chk{width:44px;height:44px;border-radius:13px;border:3px solid #E4C56B;flex:none;display:flex;align-items:center;justify-content:center;transition:.2s}
@@ -1917,9 +1918,11 @@ function dcTog(i){
   if (!DC_MAN[i] && dcAuto()[i]){ toast('סומן לבד לפי מה שעשית היום'); return; }
   DC_MAN[i] = !DC_MAN[i]; dcPut('v2dc:', DC_MAN); dcUpd();
 }
-function dcFit(){   // [דרישת אייל] בלי גלילה — מקטינים את הכרטיס כשהמסך נמוך
+function dcFit(){   // [דרישת אייל] בלי גלילה — מקטינים כשהמסך נמוך, ומותחים את המשימות כשיש מקום
   var w = el('dcW'), b = el('storyBody'); if (!w || !b) return;
-  w.style.zoom = 1;
+  w.style.zoom = 1; w.style.setProperty('--dcx', '0px');
+  var room = b.clientHeight - 4 - w.getBoundingClientRect().height;
+  if (room > 10){ w.style.setProperty('--dcx', Math.min(16, Math.floor(room / 10)) + 'px'); return; }
   for (var k = 0; k < 4; k++){
     var hh = w.getBoundingClientRect().height, avail = b.clientHeight - 4;
     if (hh <= avail || avail <= 0) break;
@@ -2994,7 +2997,7 @@ function storyLog(){
 }
 window.addEventListener('pagehide', function(){ if (STORY.open) storyLog(); });
 function closeStory(){
-  try{ dcClose(); }catch(e){}   // [DC 08/12] חלון הדוגמה של האתגר יושב מחוץ לסטורי
+  try{ dcClose(); el('story').classList.remove('dcOn'); }catch(e){}   // [DC 08/12] חלון הדוגמה של האתגר יושב מחוץ לסטורי
   storyLog();
   STORY.open = false;
   clearTimeout(STORY.timer);
@@ -3054,6 +3057,7 @@ function renderCard(i){
   el('storyTitle').textContent = (i === 0) ? 'האתגר היומי' : (CO && i === 1) ? (CS.mode === 'winner' ? 'הקבוצה המנצחת' : 'תחרות') : 'נכסים חמים';
   b.classList.toggle('gScroll', !!(CO && i === 1));
   b.scrollTop = 0;
+  el('story').classList.toggle('dcOn', i === 0);
   if (i === 0){
     b.innerHTML = dcHtml();
     dcUpd(); dcFit();
