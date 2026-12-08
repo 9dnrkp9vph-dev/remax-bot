@@ -9,12 +9,14 @@ m = importlib.import_module("a" + "pp")
 c = m.app.test_client()
 assert c.get("/v2/api/calls/audio?id=x").status_code == 401          # בלי כניסה
 rows = [{"agent_phone": "0501112222", "event_id": "e1"}, {"agent_phone": "0509999999", "event_id": "e2"}]
-m._team_for = lambda n: None
-assert [r["event_id"] for r in m._calls_for_session({"role": "agent", "name": "א", "phone": "501112222"}, rows)] == ["e1"]
-assert len(m._calls_for_session({"role": "admin"}, rows)) == 2
-assert [r["event_id"] for r in m._calls_for_session({"role": "coordinator", "agents": ["509999999"]}, rows)] == ["e2"]
-m._team_for = lambda n: ({"509999999"}, set())                       # צוות — גם של השותף
-assert len(m._calls_for_session({"role": "agent", "name": "א", "phone": "501112222"}, rows)) == 2
+m._coord_ids = lambda: ({"507777777"}, set())
+agent = {"role": "agent", "name": "א", "phone": "501112222"}
+assert [r["event_id"] for r in m._calls_for_session(agent, rows)] == ["e1"]          # סוכן — רק שלו
+m._team_for = lambda n: ({"509999999"}, set())
+assert [r["event_id"] for r in m._calls_for_session(agent, rows)] == ["e1"]          # גם בצוות — לא של השותף
+assert len(m._calls_for_session({"role": "admin"}, rows)) == 2                        # מנהל — הכל
+assert m._calls_for_session({"role": "coordinator", "agents": ["509999999"]}, rows) == []   # מתאמת — כלום
+assert m._calls_for_session({"role": "agent", "phone": "507777777"}, rows) == []      # מתאמת לפי שיוך
 # ההרשאה בראוט: G['_calls_for_session'] (נבדק למעלה) — שיחה שלא ברשימה מחזירה 404
 src0 = open('effie_v2.py', encoding='utf-8').read()
 assert 'G["_calls_for_session"](s, G["web_fetch_raw"]("שיחות")' in src0

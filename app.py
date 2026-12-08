@@ -5806,6 +5806,7 @@ def api_auth_whoami():
                                  or (_p9 and _p9 in _coord_ids()[0]))
     except Exception:
         out["siteOffice"] = s.get("role") in ("admin", "coordinator")
+    out["recOk"] = s.get("role") == "admin" or not _rec_coordinator(s)   # [REC-APP 08/12] מתאמות לא שומעות הקלטות
     return jsonify(out)
 
 def gcal_create_event(email, summary, description="", start_iso=None, end_iso=None,
@@ -8334,18 +8335,24 @@ def _etag_wrap(payload):
     payload["etag"] = _tag
     return jsonify(payload)
 
+def _rec_coordinator(s):
+    """מתאמת — לפי התפקיד או לפי שיוך במסך המתאמות."""
+    try:
+        return s.get("role") == "coordinator" or s.get("drole") == "coordinator" or \
+            _last9(s.get("phone", "")) in _coord_ids()[0]
+    except Exception:
+        return s.get("role") == "coordinator"
+
+
 def _calls_for_session(s, calls):
-    """[REC-APP 08/12] אילו שיחות המשתמש רשאי לראות — אותו כלל של /api/history (בלי 'צפה כסוכן'):
-    מנהל — הכל; מתאמת — הסוכנים שלה; סוכן — שלו או של הצוות שלו."""
+    """[REC-APP 08/12 אייל: 'רק הסוכן יכול לשמוע ומנהל את כולם (מתאמות לא יכולות)']
+    אילו הקלטות המשתמש רשאי לשמוע: מנהל — הכל; מתאמת — אף אחת; סוכן — רק השיחות שלו (לא של שותף בצוות)."""
     if s.get("role") == "admin":
         return list(calls or [])
-    if s.get("role") == "coordinator":
-        agset = set(s.get("agents") or [])
-        return [c for c in calls or [] if _last9(c.get("agent_phone", "")) in agset]
+    if _rec_coordinator(s):
+        return []
     own = set(s.get("phones") or ([s["phone"]] if s.get("phone") else []))
-    _team = _team_for(s.get("name", ""))
-    if _team:
-        own = own | _team[0]
+    own = {_last9(p) for p in own} - {""}
     return [c for c in calls or [] if _last9(c.get("agent_phone", "")) in own]
 
 
