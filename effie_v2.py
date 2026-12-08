@@ -13821,6 +13821,10 @@ function fbrRowHtml(it, j){
       : r.held === 'blocked' ? (bl || 'הנכס חסום כרגע') : '';
     if (why) h += '<div class="lr">לא נשלחת לבוט: ' + esc(why) + '</div>';
   } else {
+    if (!j.can_now){   /* סוכן: רק החשבון המוצע לנכס + החשבונות שלו (השרת אוכף) */
+      var own = j.own_accounts || [];
+      acc = acc.filter(function(a){ return a.account === it.suggested_account || own.indexOf(a.account) >= 0; });
+    }
     var sel = acc.some(function(a){ return a.account === it.suggested_account; }) ? it.suggested_account : '';
     var opts = (sel ? '' : '<option value="">בחר חשבון</option>') + acc.map(function(a){
       return '<option value="' + esc(a.account) + '"' + (a.account === sel ? ' selected' : '') + '>' + esc(a.label || a.account) + '</option>';
@@ -25064,6 +25068,27 @@ def register(app, G):
             out.append({"account": acc, "label": label})
         return out
 
+    def _fbr_own_accounts(s):
+        """[ביקורת 08/12] חשבונות שמשויכים למשתמש עצמו (רשומת fb_accounts שלו — לפי הנייד או לפי השם הקנוני),
+        מחוברים ופעילים. סוכן בוחר רק מהם או את החשבון המוצע לנכס."""
+        me9 = _last9(s.get("phone") or "")
+
+        def _canon(x):
+            try:
+                return G["_canon_key"](x)
+            except Exception:
+                return " ".join(str(x or "").split())
+        mine_c = _canon(s.get("name") or "")
+        out = []
+        for _k, r in G["_fb_store"]().all().items():
+            if not isinstance(r, dict) or r.get("status") != "connected" or not _fba.is_active(r):
+                continue
+            acc = str(r.get("account") or "").strip().lower()
+            a9 = _last9(str(r.get("agent9") or ""))
+            if acc and acc not in out and ((me9 and a9 == me9) or (mine_c and _canon(r.get("agent") or "") == mine_c)):
+                out.append(acc)
+        return out
+
     def _fbr_req_view(r, labels, me9, q=None, now=None):
         """held — למה הבקשה לא נשלחת לבוט כרגע: "" / expired / gone / blocked (המסך מציג את הסיבה)."""
         return {"mode": r.get("mode") or "", "account": r.get("account") or "",
@@ -25108,6 +25133,7 @@ def register(app, G):
                           "request": _fbr_req_view(r, labels, me9, q)})
         ts = q.get("ts")
         return jsonify({"ok": True, "can_now": can_now, "all": allv, "accounts": accounts, "items": items,
+                        "own_accounts": _fbr_own_accounts(s),
                         "queue_ts": ts, "stale": bool(ts) and time.time() - float(ts) > _FBR_STALE})
 
     @app.route("/v2/api/fbrepost/request", methods=["POST"])
@@ -25136,6 +25162,8 @@ def register(app, G):
         acc = str(b.get("account") or "").strip().lower()
         if acc not in {a["account"] for a in accounts}:
             return jsonify({"ok": False, "reason": "bad_account"}), 400
+        if not can_now and acc != item.get("suggested_account") and acc not in _fbr_own_accounts(s):
+            return jsonify({"ok": False, "reason": "bad_account"}), 400   # סוכן: רק המוצע לנכס או החשבון שלו
         try:   # בקשה פתוחה אחת לנכס: מנהל/מתאמת מחליפים חשבון/מצב; סוכן — 409
             rec = st.request(pk, acc, mode, s.get("name", ""), s.get("phone", ""), time.time(), replace=can_now)
         except _fbr.NotFound:

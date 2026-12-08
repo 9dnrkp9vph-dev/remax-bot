@@ -51,7 +51,7 @@ fbs.mutate(lambda d: d.update({
     "543333333": {"agent9": "543333333", "agent": "רפי", "account": "rafi", "status": "paused"},
     "544444444": {"agent9": "544444444", "agent": "גל", "account": "gal", "status": "connected", "active": False},
     "k:yarin": {"account": "yarin", "status": "connected", "profile_name": "Yarin P"}}))
-ITEMS = [{"property_key": "K1", "fb_url": "https://www.facebook.com/p/1", "suggested_account": "a541111111",
+ITEMS = [{"property_key": "K1", "fb_url": "https://www.facebook.com/p/1", "suggested_account": "eli",
           "street": "נץ 5", "city": "קרית אתא", "agent": "נדב", "last_round_at": "2026-12-01T10:00:00Z", "last_round_groups": 7},
          {"property_key": "K2", "fb_url": "https://www.facebook.com/p/2", "suggested_account": "eli", "street": "הזית 3",
           "city": "חיפה", "agent": "דנה"},
@@ -105,6 +105,12 @@ for bad in ("rafi", "gal", "GAL", "nobody", ""):
     ck(r.status_code == 400 and r.json["reason"] == "bad_account", (bad, r.json))
 r = REQ(AGENT, "K1", "x", "later")
 ck(r.status_code == 400 and r.json["reason"] == "bad_request", r.json)
+# [ביקורת] סוכן בוחר רק את החשבון המוצע לנכס או חשבון שמשויך אליו
+ck(L(AGENT)["own_accounts"] == ["a541111111"] and L(DANA)["own_accounts"] == ["eli"], L(AGENT))
+r = REQ(AGENT, "K1", "yarin", "queue")
+ck(r.status_code == 400 and r.json["reason"] == "bad_account", ("agent other account", r.json))
+r = REQ(DANA, "K2", "a541111111", "queue")
+ck(r.status_code == 400 and r.json["reason"] == "bad_account", ("dana other agent's account", r.json))
 r = REQ(AGENT, "K1", "ELI", "queue")
 ck(r.status_code == 200 and r.json["ok"] and r.json["request"]["account"] == "eli" and r.json["request"]["mode"] == "queue", r.json)
 ck(not woke, "no wake on queue")
@@ -131,6 +137,8 @@ ck(len(ap) == 1 and ap[0]["account"] == "a541111111" and ap[0]["mode"] == "now" 
 ck(L(AGENT)["items"][0]["request"]["mine"] is False, "not mine after admin replaced")
 
 # --- מתאמת: עכשיו לנכס של הסוכן שלה, לא לנכס של אחר ---
+r = REQ(COORD, "K4", "a541111111", "queue")
+ck(r.status_code == 200, ("coordinator any account", r.json))
 r = REQ(COORD, "K4", "yarin", "now")
 ck(r.status_code == 200, r.json)
 ck(woke[-1] == ("repost", "yarin"), woke)

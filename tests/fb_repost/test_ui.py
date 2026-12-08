@@ -56,12 +56,12 @@ ITEMS = [
     {"property_key": "K6", "fb_url": "", "suggested_account": "", "street": "ירד 2", "city": "", "agent": "גל", "last_round_at": "",
      "last_round_groups": 0, "blocked_reason": "", "gone": True, "request": {"mode": "queue", "account": "eli", "account_label": "דנה",
      "approved_by": "גל", "approved_at": "", "mine": True, "held": "gone"}}]
-ACC = [{"account": "a541111111", "label": "נדב"}, {"account": "eli", "label": "דנה"}]
+ACC = [{"account": "a541111111", "label": "נדב"}, {"account": "eli", "label": "דנה"}, {"account": "yarin", "label": "Yarin"}]
 prog = m.group(1) + r"""
 var out = {};
 var items = %s, acc = %s;
 out.admin = fbrListHtml({ok:true, can_now:true, accounts:acc, items:items, queue_ts: Date.now()/1000, stale:false}, '');
-out.agent = fbrListHtml({ok:true, can_now:false, accounts:acc, items:items, queue_ts: Date.now()/1000, stale:false}, '');
+out.agent = fbrListHtml({ok:true, can_now:false, accounts:acc, own_accounts:['a541111111'], items:items, queue_ts: Date.now()/1000, stale:false}, '');
 out.search = fbrListHtml({ok:true, can_now:true, accounts:acc, items:items, queue_ts: 1}, 'הזית');
 out.searchAgent = fbrListHtml({ok:true, can_now:true, accounts:acc, items:items, queue_ts: 1}, 'רפי');
 out.empty = fbrListHtml({ok:true, can_now:true, accounts:acc, items:[], queue_ts: Date.now()/1000}, '');
@@ -102,6 +102,10 @@ ck("disabled" in k4.split("</select>")[0] + k4, "blocked K4 disabled")
 k1 = a[:a.index("K2")]
 ck('<option value="eli" selected>' in k1, k1)
 ck('<option value="gone"' not in a, "unknown suggested not offered")
+# [ביקורת] לסוכן — רק החשבון המוצע לנכס + החשבונות שלו; למנהל — כולם
+gk1 = g[:g.index("K2")]
+ck('value="eli" selected' in gk1 and 'value="a541111111"' in gk1 and 'value="yarin"' not in gk1, gk1)
+ck('value="yarin"' in k1, "admin sees all accounts")
 # חיפוש לפי רחוב / סוכן
 ck("הזית 3" in o["search"] and "הגפן 1" not in o["search"], o["search"])
 ck("הגפן 1" in o["searchAgent"] and "הזית 3" not in o["searchAgent"], "search by agent")
