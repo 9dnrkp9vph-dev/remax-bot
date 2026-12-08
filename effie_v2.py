@@ -13735,7 +13735,24 @@ V2_FBREPOST_HTML = r"""<!DOCTYPE html><html dir="rtl" lang="he"><head><meta char
   .b.pri{background:#2E6BD6;color:#fff;box-shadow:0 4px 12px rgba(46,107,214,.25)}
   .b.sec{background:#fff;color:#1E3A5F;border:1.5px solid #DCD6C8}
   .b.sm{flex:none;min-height:44px;padding:0 16px}
-  .b:disabled{cursor:default;box-shadow:none}
+  .b:disabled{cursor:default;box-shadow:none;opacity:.5}
+  .fl{display:flex;gap:7px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:2px}
+  .fl .f{flex:none;display:flex;align-items:center;min-height:44px;padding:0 14px;border-radius:999px;background:#fff;
+      border:1.5px solid #DCD6C8;font-size:13px;font-weight:700;color:#5B6472;cursor:pointer;font-family:inherit;white-space:nowrap}
+  .fl .f.on{background:#1E3A5F;border-color:#1E3A5F;color:#fff}
+  .agsel{background:#fff;border:1.5px solid #DCD6C8;border-radius:13px;padding:0 12px;min-height:46px;
+      font-size:15px;font-family:inherit;color:#1E3A5F;width:100%}
+  .st{font-size:12.5px;font-weight:700}
+  .st.a{color:#5B6472}
+  .st.b{color:#2E6BD6}
+  .st.c{color:#8B8F99}
+  .lnk{display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font-family:inherit;
+      font-size:13px;font-weight:800;color:#2E6BD6;cursor:pointer}
+  .nb{display:flex;align-items:center;gap:8px}
+  .nb label{font-size:12.5px;font-weight:700;color:#5B6472;white-space:nowrap}
+  .nb input{flex:1;min-width:0;background:#fff;border:1.5px solid #DCD6C8;border-radius:13px;padding:0 12px;min-height:46px;
+      font-size:15px;font-family:inherit;color:#1E3A5F;-webkit-appearance:none}
+  .more{min-height:46px}
   .empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:30px 18px;
       background:#fff;border-radius:20px;box-shadow:0 6px 20px rgba(30,58,95,.06)}
   .empty .ic{width:72px;height:72px;border-radius:50%;background:#F6EEDB;display:flex;align-items:center;justify-content:center}
@@ -13764,9 +13781,16 @@ V2_FBREPOST_HTML = r"""<!DOCTYPE html><html dir="rtl" lang="he"><head><meta char
       <h1>פרסום חוזר בקבוצות</h1>
       <div class="cnt" id="cnt">—</div>
     </div>
-    <div class="sub" id="sub">נכס עולה לקבוצות הפייסבוק פעם אחת אוטומטית. כאן מבקשים מהבוט לפרסם אותו שוב בקבוצות — עכשיו או בתור לסבב הקרוב.</div>
+    <div class="sub" id="sub">כל הנכסים הפעילים. בוחרים מה הבוט יפרסם בקבוצות הפייסבוק ומתי — עכשיו, או בתור עם תאריך "לא לפני".</div>
     <div id="stale"></div>
-    <input class="srch" id="q" type="search" placeholder="חיפוש לפי רחוב או סוכן" oninput="render()" autocomplete="off">
+    <div class="fl" id="fl">
+      <button class="f on" data-f="all">הכל</button>
+      <button class="f" data-f="unpub">לא פורסם</button>
+      <button class="f" data-f="week">פורסם השבוע</button>
+      <button class="f" data-f="req">בתור</button>
+    </div>
+    <select class="agsel" id="ag" aria-label="סוכן" style="display:none"></select>
+    <input class="srch" id="q" type="search" placeholder="חיפוש לפי רחוב או סוכן" oninput="LIM=FBR_PAGE;render()" autocomplete="off">
     <div id="list"><div class="sub" style="text-align:center;padding:24px 0">טוען…</div></div>
   </main>
 
@@ -13793,50 +13817,81 @@ function esc(s){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
   });
 }
-var FBR_WHY = {blocked: 'הנכס חסום כרגע לפרסום חוזר', bad_account: 'החשבון שנבחר לא מחובר — בחר חשבון אחר',
+var FBR_WHY = {blocked: 'הנכס חסום כרגע — אפשר רק להכניס לתור', bad_account: 'החשבון שנבחר לא מחובר — בחר חשבון אחר',
   exists: 'כבר יש בקשה פתוחה לנכס הזה', forbidden: 'אין לך הרשאה לנכס הזה', not_found: 'הנכס כבר לא ברשימה — רענן',
+  bad_date: 'תאריך לא תקין — מהיום ועד 60 יום קדימה', no_page_post: 'לנכס אין פוסט בדף העסקי — פרסם אותו קודם בדף',
+  temporary: 'לא הצלחנו לבדוק את הנכס — נסה שוב בעוד רגע',
   bad_request: 'בקשה לא תקינה', store: 'תקלה זמנית — נסה שוב בעוד רגע', auth: 'צריך להתחבר מחדש'};
+var FBR_PAGE = 60;
 function fbrWhy(r){ return FBR_WHY[r] || 'שגיאה — נסה שוב'; }
 function fbrPad(x){ return ('0' + x).slice(-2); }
 function fbrDM(s){
   var d = new Date(s); if (!s || isNaN(d)) return '';
   return fbrPad(d.getDate()) + '/' + fbrPad(d.getMonth() + 1);
 }
+function fbrDay(s){   /* YYYY-MM-DD → dd/mm (בלי אזור זמן) */
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+  return m ? m[3] + '/' + m[2] : '';
+}
 function fbrStaleNote(j){
-  if (!j || !j.stale || !j.queue_ts) return '';
-  var d = new Date(Number(j.queue_ts) * 1000);
-  return '<div class="note">הרשימה מהבוט עודכנה לאחרונה ב-' + fbrDM(d) + ' ' + fbrPad(d.getHours()) + ':' + fbrPad(d.getMinutes()) + '</div>';
+  var h = '';
+  if (j && j.stale && j.queue_ts){
+    var d = new Date(Number(j.queue_ts) * 1000);
+    h += '<div class="note">הרשימה מהבוט עודכנה לאחרונה ב-' + fbrDM(d) + ' ' + fbrPad(d.getHours()) + ':' + fbrPad(d.getMinutes()) + '</div>';
+  }
+  var e = (j && j.errors) || [];
+  if (e.indexOf('office_rows') >= 0) h += '<div class="note">רשימת נכסי המשרד לא נטענה — מוצגים רק נכסים שהבוט כבר פרסם. נסה לרענן.</div>';
+  if (e.indexOf('social_recent') >= 0 || e.indexOf('video_recent') >= 0)
+    h += '<div class="note">לא הצלחנו לבדוק אילו נכסים יש להם פוסט בדף העסקי. נסה לרענן בעוד רגע.</div>';
+  return h;
 }
 function fbrEmpty(t, s){
   return '<div class="empty"><div class="ic" style="width:72px;height:72px;border-radius:50%;background:#F6EEDB">' +
     '<svg width="28" height="28" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" fill="none" stroke="#C29435" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>' +
     '<div class="t">' + esc(t) + '</div><div class="s">' + esc(s) + '</div></div>';
 }
-function fbrMatch(it, q){
+function fbrAddr(it){ return [it.street, it.number].filter(Boolean).join(' '); }
+function fbrMatch(it, q, f, ag){
+  if (f === 'unpub' && it.status === 'a') return false;
+  if (f === 'week' && !it.recent) return false;
+  if (f === 'req' && !it.request) return false;
+  if (ag && (it.agents || []).indexOf(ag) < 0) return false;
   q = String(q || '').trim().toLowerCase();
   if (!q) return true;
-  return [it.street, it.city, it.agent].join(' ').toLowerCase().indexOf(q) >= 0;
+  return [fbrAddr(it), it.city, it.agent].join(' ').toLowerCase().indexOf(q) >= 0;
 }
 function fbrGroups(n){ n = Number(n || 0); return n === 1 ? 'קבוצה אחת' : n + ' קבוצות'; }
+function fbrStatus(it){
+  if (it.gone) return '<div class="st c">כבר לא ברשימה</div>';
+  if (it.status === 'a'){
+    var d = fbrDM(it.last_round_at);
+    return '<div class="st a">פורסם בקבוצות' + (d ? ' ' + d : '') + ' · ' + esc(fbrGroups(it.last_round_groups)) + '</div>';
+  }
+  if (it.status === 'b') return '<div class="st b">עוד לא פורסם בקבוצות</div>';
+  var lp = it.link_props;
+  return '<div class="st c">אין פוסט בדף העסקי</div>' + (lp ?
+    '<div><button class="lnk" data-act="props" data-m="' + esc(lp.m) + '" data-q="' + esc(lp.q) + '">לפרסום בדף ›</button></div>' : '');
+}
+function fbrChip(r){
+  if (r.held === 'blocked' && r.mode === 'queue') return '<span class="chip q" style="white-space:normal">ממתין — ייצא אחרי שהחסימה תסתיים</span>';
+  if (r.held === 'future') return '<span class="chip q">בתור · לא לפני ' + esc(fbrDay(r.not_before)) + '</span>';
+  return r.mode === 'now' ? '<span class="chip n">עכשיו</span>' : '<span class="chip q">בתור</span>';
+}
 function fbrRowHtml(it, j){
   var k = esc(it.property_key), bl = String(it.blocked_reason || ''), r = it.request, acc = j.accounts || [];
-  var dis = bl ? ' disabled' : '';
-  var last = it.gone ? 'כבר לא ברשימה של הבוט'
-    : it.last_round_at ? 'פורסם לאחרונה ' + fbrDM(it.last_round_at) + ' · ' + fbrGroups(it.last_round_groups)
-    : (it.last_round_groups ? fbrGroups(it.last_round_groups) : '');
-  var h = '<div class="card fbr' + (bl ? ' dim' : '') + '" data-k="' + k + '"><div class="info">' +
-    '<div class="tt">' + esc(it.street || it.property_key) + '</div>' +
-    '<div class="sb">' + esc([it.city, it.agent].filter(Boolean).join(' · ')) + '</div>' +
-    (last ? '<div class="lr">' + esc(last) + '</div>' : '') +
+  var h = '<div class="card fbr" data-k="' + k + '"><div class="info">' +
+    '<div class="tt">' + esc(fbrAddr(it) || it.property_key) + '</div>' +
+    '<div class="sb">' + esc([it.city, it.agent].filter(Boolean).join(' · ')) + '</div>' + fbrStatus(it) +
     (bl ? '<div style="margin-top:6px"><span class="chip g">' + esc(bl) + '</span></div>' : '') + '</div>';
   if (r){
-    h += '<div class="rq"><span class="chip ' + (r.mode === 'now' ? 'n">עכשיו' : 'q">בתור') + '</span>' +
+    h += '<div class="rq">' + fbrChip(r) +
       '<span class="who">' + esc(r.account_label || r.account) + ' · ביקש/ה: ' + esc(r.approved_by || '') + '</span>' +
-      '<button class="b sec sm" data-k="' + k + '" onclick="fbrCancel(this)">בטל</button></div>';
-    var why = r.held === 'expired' ? 'פג תוקף' : r.held === 'gone' ? 'כבר לא ברשימה של הבוט'
-      : r.held === 'blocked' ? (bl || 'הנכס חסום כרגע') : '';
+      '<button class="b sec sm" data-act="cancel" data-k="' + k + '">בטל</button></div>';
+    var why = r.held === 'expired' ? 'פג תוקף' : r.held === 'gone' ? 'כבר לא ברשימה'
+      : r.held === 'no_post' ? 'אין פוסט בדף העסקי'
+      : (r.held === 'blocked' && r.mode !== 'queue') ? (bl || 'הנכס חסום כרגע') : '';
     if (why) h += '<div class="lr">לא נשלחת לבוט: ' + esc(why) + '</div>';
-  } else {
+  } else if (it.can_queue){
     if (!j.can_now){   /* סוכן: רק החשבון המוצע לנכס + החשבונות שלו (השרת אוכף) */
       var own = j.own_accounts || [];
       acc = acc.filter(function(a){ return a.account === it.suggested_account || own.indexOf(a.account) >= 0; });
@@ -13845,23 +13900,36 @@ function fbrRowHtml(it, j){
     var opts = (sel ? '' : '<option value="">בחר חשבון</option>') + acc.map(function(a){
       return '<option value="' + esc(a.account) + '"' + (a.account === sel ? ' selected' : '') + '>' + esc(a.label || a.account) + '</option>';
     }).join('');
-    var off = dis || (acc.length ? '' : ' disabled');
-    h += '<div class="acts"><select aria-label="חשבון לפרסום"' + off + '>' + opts + '</select><div class="btns">' +
-      (j.can_now ? '<button class="b pri" data-k="' + k + '" onclick="fbrAsk(this,\'now\')"' + off + '>לפרסם עכשיו</button>' : '') +
-      '<button class="b sec" data-k="' + k + '" onclick="fbrAsk(this,\'queue\')"' + off + '>להכניס לתור</button></div>' +
+    var off = acc.length ? '' : ' disabled';
+    var td = esc(j.today || ''), mx = esc(j.max_date || '');
+    h += '<div class="acts"><select aria-label="חשבון לפרסום"' + off + '>' + opts + '</select>' +
+      '<div class="nb"><label>לא לפני</label><input type="date" aria-label="לא לפני" value="' + td + '" min="' + td + '" max="' + mx + '"' + off + '></div>' +
+      '<div class="btns">' +
+      (j.can_now ? '<button class="b pri" data-act="now" data-k="' + k + '"' + (it.can_now ? off : ' disabled') + '>לפרסם עכשיו</button>' : '') +
+      '<button class="b sec" data-act="queue" data-k="' + k + '"' + off + '>להכניס לתור</button></div>' +
       (acc.length ? '' : '<div class="lr">אין עדיין חשבון פייסבוק מחובר לבוט</div>') + '</div>';
   }
   return h + '</div>';
 }
-function fbrListHtml(j, q){
+function fbrFiltered(j, q, f, ag){
+  return ((j && j.items) || []).filter(function(it){ return fbrMatch(it, q, f, ag); });
+}
+function fbrListHtml(j, q, f, ag, lim){
   var items = (j && j.items) || [];
-  if (!items.length){
-    if (!j || !j.queue_ts) return fbrEmpty('הבוט עוד לא שלח את רשימת הנכסים', 'אחרי הסבב הקרוב של הבוט יופיעו כאן הנכסים שכבר פורסמו בקבוצות.');
-    return fbrEmpty('אין נכסים לפרסום חוזר', 'נכסים שכבר פורסמו בקבוצות יופיעו כאן, ואפשר יהיה לבקש לפרסם אותם שוב.');
-  }
-  var shown = items.filter(function(it){ return fbrMatch(it, q); });
-  if (!shown.length) return fbrEmpty('לא נמצאו נכסים', 'נסה לחפש לפי רחוב אחר או לפי שם הסוכן.');
-  return shown.map(function(it){ return fbrRowHtml(it, j); }).join('');
+  if (!items.length)
+    return fbrEmpty('אין נכסים פעילים', 'נכסים פעילים של המשרד יופיעו כאן, ואפשר יהיה לבקש מהבוט לפרסם אותם בקבוצות.');
+  var shown = fbrFiltered(j, q, f, ag);
+  if (!shown.length) return fbrEmpty('לא נמצאו נכסים', 'נסה מסנן אחר, או לחפש לפי רחוב או שם הסוכן.');
+  lim = lim || FBR_PAGE;
+  var h = shown.slice(0, lim).map(function(it){ return fbrRowHtml(it, j); }).join('');
+  if (shown.length > lim) h += '<button class="b sec more" data-act="more">הצג עוד ' + (shown.length - lim) + '</button>';
+  return h;
+}
+function fbrAgOpts(j){
+  var ag = (j && j.agents) || [];
+  if (!ag.length) return '';
+  return '<option value="">כל הסוכנים</option>' + ag.map(function(a){
+    return '<option value="' + esc(a) + '">' + esc(a) + '</option>'; }).join('');
 }
 /* [/FBR] */
 
@@ -13878,30 +13946,36 @@ function toast(msg){
   var t = el('toast'); t.textContent = msg; t.style.opacity = '1';
   clearTimeout(t._h); t._h = setTimeout(function(){ t.style.opacity = '0'; }, 2400);
 }
-var DATA = null, BUSY = false;
+var DATA = null, BUSY = false, FILT = 'all', AG = '', LIM = FBR_PAGE;
 function render(){
   if (!DATA) return;
-  el('cnt').textContent = String((DATA.items || []).length);
+  el('cnt').textContent = String(fbrFiltered(DATA, el('q').value, FILT, AG).length);
   el('stale').innerHTML = fbrStaleNote(DATA);
-  el('list').innerHTML = fbrListHtml(DATA, el('q').value);
+  el('list').innerHTML = fbrListHtml(DATA, el('q').value, FILT, AG, LIM);
 }
 function load(){
   return GET('/v2/api/fbrepost/list').then(function(j){
     if (j && j.auth === false){ location.replace('/v2'); return; }
     if (!j || !j.ok){ el('list').innerHTML = fbrEmpty('הרשימה לא נטענה', fbrWhy(j && j.reason)); return; }
-    DATA = j; render();
+    DATA = j;
+    var ag = el('ag'), o = fbrAgOpts(j);
+    if (o && ag.style.display === 'none'){ ag.innerHTML = o; ag.style.display = ''; }
+    render();
   }).catch(function(){ el('list').innerHTML = fbrEmpty('הרשימה לא נטענה', 'בדוק את החיבור ונסה שוב.'); });
 }
 function fbrAsk(btn, mode){
   if (BUSY) return;
-  var card = btn.closest('.fbr'), sel = card && card.querySelector('select');
-  var acc = sel ? sel.value : '';
+  var card = btn.closest('.fbr'), sel = card && card.querySelector('select'), dt = card && card.querySelector('input[type=date]');
+  var acc = sel ? sel.value : '', nb = (dt && dt.value) || (DATA && DATA.today) || '';
   if (!acc){ toast('בחר חשבון לפרסום'); return; }
+  var body = {property_key: btn.getAttribute('data-k'), account: acc, mode: mode};
+  if (mode === 'queue' && nb) body.not_before = nb;
   BUSY = true;
-  POST('/v2/api/fbrepost/request', {property_key: btn.getAttribute('data-k'), account: acc, mode: mode}).then(function(j){
+  POST('/v2/api/fbrepost/request', body).then(function(j){
     BUSY = false;
     if (!j || !j.ok){ toast(fbrWhy(j && j.reason)); return; }
-    toast(mode === 'now' ? 'נשלח לבוט — יפורסם בסבב הקרוב' : 'נכנס לתור');
+    var later = mode === 'queue' && DATA && nb && nb !== DATA.today;
+    toast(mode === 'now' ? 'נשלח לבוט — יפורסם בסבב הקרוב' : later ? 'נכנס לתור — לא לפני ' + fbrDay(nb) : 'נכנס לתור');
     load();
   }).catch(function(){ BUSY = false; toast('שגיאה — נסה שוב'); });
 }
@@ -13915,6 +13989,28 @@ function fbrCancel(btn){
     toast('הבקשה בוטלה'); load();
   }).catch(function(){ BUSY = false; toast('שגיאה — נסה שוב'); });
 }
+function fbrProps(btn){   /* מסך הנכסים עם חיפוש ממולא (אותו מנגנון v2st:props של המפה) */
+  try{ localStorage.setItem('v2st:props', JSON.stringify({m: btn.getAttribute('data-m') || 'mine',
+    q: btn.getAttribute('data-q') || '', y: 0})); }catch(e){}
+  location.href = '/v2/props';
+}
+/* האזנה אחת לכל הרשימה (לא לכל שורה) */
+el('list').addEventListener('click', function(ev){
+  var b = ev.target.closest('[data-act]'); if (!b || b.disabled) return;
+  var a = b.getAttribute('data-act');
+  if (a === 'now' || a === 'queue') fbrAsk(b, a);
+  else if (a === 'cancel') fbrCancel(b);
+  else if (a === 'props') fbrProps(b);
+  else if (a === 'more'){ LIM += FBR_PAGE; render(); }
+});
+el('fl').addEventListener('click', function(ev){
+  var b = ev.target.closest('[data-f]'); if (!b) return;
+  FILT = b.getAttribute('data-f'); LIM = FBR_PAGE;
+  var cs = el('fl').children;
+  for (var i = 0; i < cs.length; i++) cs[i].classList.toggle('on', cs[i] === b);
+  render();
+});
+el('ag').addEventListener('change', function(){ AG = el('ag').value; LIM = FBR_PAGE; render(); });
 (function(){
   try{ el('avatarTx').textContent = ((localStorage.getItem('fbName') || ' ').trim()[0]) || ''; }catch(e){}
   load();
