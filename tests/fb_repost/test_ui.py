@@ -125,3 +125,16 @@ ck("פרסום חוזר בקבוצות" in home[mi:mi + 1200] and "display:none"
 fr = re.search(r"function fbrRow\(.*?\n\}\n", E.V2_PROPS_HTML, re.S).group(0)
 ck('href="/v2/fbrepost"' in fr and "פרסום חוזר" in fr, "props link")
 print("OK", n)
+
+# --- [ביקורת] סרגל הצד במחשב: "פרסום חוזר" (class dk) בכל דף שהסרגל שלו כולל תהליכים/יומן ---
+SRC = open(E.__file__, encoding="utf-8").read()
+DK = "<div class=\"it dk\" onclick=\"location.href='/v2/fbrepost'\">"
+meets = SRC.count("<div class=\"it dk\" onclick=\"location.href='/v2/meets'\">")
+ck(meets >= 11 and SRC.count(DK) == meets, (meets, SRC.count(DK)))
+for name in [k for k in dir(E) if k.startswith("V2_") and k.endswith("_HTML")]:
+    h = getattr(E, name)
+    if isinstance(h, str) and "location.href='/v2/meets'\"" in h:
+        ck(DK in h and h.index(DK) < h.index("</nav>"), name)
+ck(DK in E.V2_FBREPOST_HTML, "the page itself lists it on desktop")
+ck("nav .it.dk{display:none}" in E.V2_DESKTOP_CSS, "hidden on mobile")
+print("OK dk", n)
