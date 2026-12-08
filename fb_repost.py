@@ -87,10 +87,19 @@ def day_start(s):
 
 
 def _start(rec):
-    """ממתי נספר התוקף: חצות של not_before, אבל לא לפני היצירה. בקשה ישנה בלי not_before — מהיצירה."""
-    ts = float(rec.get("ts") or 0)
-    nb = day_start(rec.get("not_before"))
-    return max(ts, nb) if nb is not None else ts
+    """ממתי נספר התוקף: חצות של not_before, אבל לא לפני היצירה. בקשה ישנה בלי not_before — מהיצירה.
+    [ביקורת I3] בקשה לא מזדקנת בזמן שהנכס חסום: גם חצות של blocked_seen (היום האחרון שהבוט שלח אותו חסום)."""
+    out = float(rec.get("ts") or 0)
+    for f in ("not_before", "blocked_seen"):
+        t = day_start(rec.get(f))
+        if t is not None:
+            out = max(out, t)
+    return out
+
+
+def expires_on(rec):
+    """היום האחרון (ישראל, YYYY-MM-DD) שהבקשה עוד נשלחת לבוט."""
+    return il_date(_start(rec) + EXPIRE_DAYS * 86400 - 1)
 
 
 def not_before_of(rec):
@@ -232,8 +241,14 @@ class Store:
     def set_queue(self, items, ts):
         clean = clean_items(items)
 
+        blocked = {i["property_key"] for i in clean if i.get("blocked_reason")}
+        today = il_date(ts)
+
         def _f(d):
             d["queue"] = {"ts": float(ts), "items": clean}
+            for pk, r in d["requests"].items():   # [ביקורת I3] השעון עומד בזמן החסימה
+                if isinstance(r, dict) and pk in blocked:
+                    r["blocked_seen"] = today
             return len(clean)
         return self._mutate(_f, ts)
 

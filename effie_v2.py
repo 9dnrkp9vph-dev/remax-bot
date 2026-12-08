@@ -13873,9 +13873,10 @@ function fbrStatus(it){
     '<div><button class="lnk" data-act="props" data-m="' + esc(lp.m) + '" data-q="' + esc(lp.q) + '">לפרסום בדף ›</button></div>' : '');
 }
 function fbrChip(r){
-  if (r.held === 'blocked' && r.mode === 'queue') return '<span class="chip q" style="white-space:normal">ממתין — ייצא אחרי שהחסימה תסתיים</span>';
+  var ex = fbrDay(r.expires), till = ex ? ' · עד ' + esc(ex) : '';   /* [ביקורת I3] היום האחרון שהבקשה נשלחת לבוט */
+  if (r.held === 'blocked' && r.mode === 'queue') return '<span class="chip q" style="white-space:normal">ממתין — ייצא אחרי שהחסימה תסתיים' + till + '</span>';
   if (r.held === 'future') return '<span class="chip q">בתור · לא לפני ' + esc(fbrDay(r.not_before)) + '</span>';
-  return r.mode === 'now' ? '<span class="chip n">עכשיו</span>' : '<span class="chip q">בתור</span>';
+  return r.mode === 'now' ? '<span class="chip n">עכשיו' + till + '</span>' : '<span class="chip q">בתור' + till + '</span>';
 }
 function fbrRowHtml(it, j){
   var k = esc(it.property_key), bl = String(it.blocked_reason || ''), r = it.request, acc = j.accounts || [];
@@ -25298,7 +25299,7 @@ def register(app, G):
     def _fbr_req_view(r, labels, me9, q=None, now=None, active=None):
         """held — למה הבקשה לא נשלחת לבוט כרגע: "" / future / expired / gone / blocked / no_post (המסך מציג את הסיבה)."""
         return {"mode": r.get("mode") or "", "account": r.get("account") or "",
-                "not_before": _fbr.not_before_of(r),
+                "not_before": _fbr.not_before_of(r), "expires": _fbr.expires_on(r),
                 "held": _fbr.held(r, q if q is not None else G["_fb_repost_store"]().queue(), now or time.time(),
                                   active=active),
                 "account_label": labels.get(r.get("account") or "") or r.get("account") or "",

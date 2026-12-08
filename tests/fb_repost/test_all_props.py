@@ -149,6 +149,7 @@ ck(r.status_code == 200 and r.json["request"]["not_before"] == day(5), r.json)
 ck(not woke, "no wake on queue")
 it = by(L(COORD))["K3"]
 ck(it["request"]["held"] == "future" and it["request"]["not_before"] == day(5), it)
+ck(it["request"]["expires"] == day(18), it["request"])   # [I3] 14 יום מ-not_before (עד יום 18 כולל)
 ck(by(L(COORD))["K3"] is not None and [i["property_key"] for i in L(COORD)["items"]][0] == "K3", "open request first")
 ck("K3" not in AP(), "future hidden from bot")
 a = AP("?date=" + day(5))

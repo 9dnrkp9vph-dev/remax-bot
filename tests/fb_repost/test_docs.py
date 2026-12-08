@@ -36,4 +36,6 @@ ck(any(l.startswith("- 08/12:") and "first_time" in l and "לא לפני" in l a
 # [ביקורת C1] נכס לא פעיל לא יוצא גם כשהוא ברשימת הבוט; גיליון שלא נקרא → רשימה ריקה עם note
 for t in ('"note": "office_unavailable"', "גם אם הוא עדיין ברשימה", "property_key` של הפריטים", "כבר לא פעיל"):
     ck(t in a, ("approved doc missing (C1)", t))
+for t in ("blocked_seen", "השעון עומד"):   # [ביקורת I3]
+    ck(t in doc, ("doc missing (I3)", t))
 print("OK", n)

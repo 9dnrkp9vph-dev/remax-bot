@@ -47,7 +47,7 @@ def IT(k, **kw):
     d.update(kw)
     return d
 RQ = lambda **kw: dict({"mode": "queue", "account": "eli", "account_label": "דנה", "approved_by": "גל", "approved_at": "",
-                        "mine": False, "held": "", "not_before": "2026-12-08"}, **kw)
+                        "mine": False, "held": "", "not_before": "2026-12-08", "expires": "2026-12-22"}, **kw)
 ITEMS = [
     IT("K1", street="<img src=x onerror=alert(1)>", number="5", suggested_account="eli",
        last_round_at="2026-12-01T10:00:00Z", last_round_groups=7, recent=True),
@@ -128,8 +128,11 @@ ck("K&#39;4" in a and "K'4" not in a, "key escaped in attributes")
 ck("<b>האלה" not in a, "street c escaped")
 # בקשה פתוחה: צ'יפ + חשבון + מי ביקש + בטל (K2 K3 K5 K6 K9 K10)
 ck(a.count(">בטל<") == 6 and "ביקש/ה: מיכל" in a and 'data-act="cancel"' in a, a)
-ck('<span class="chip n">עכשיו</span>' in card(a, "K3") and '<span class="chip q">בתור</span>' in card(a, "K2"), "chips")
+ck('<span class="chip n">עכשיו' in card(a, "K3") and '<span class="chip q">בתור' in card(a, "K2"), "chips")
 ck("בתור · לא לפני 20/12" in card(a, "K9"), card(a, "K9"))
+# [ביקורת I3] תאריך התפוגה בצ'יפ
+ck('<span class="chip q">בתור · עד 22/12</span>' in card(a, "K2") and '<span class="chip n">עכשיו · עד 22/12</span>' in card(a, "K3"), card(a, "K2"))
+ck("ממתין — ייצא אחרי שהחסימה תסתיים · עד 22/12" in card(a, "K10"), card(a, "K10"))
 ck("ממתין — ייצא אחרי שהחסימה תסתיים" in card(a, "K10") and "לא נשלחת לבוט" not in card(a, "K10"), card(a, "K10"))
 # "עכשיו" על נכס שנחסם אחרי הבקשה — נשאר עם הסיבה
 ck("לא נשלחת לבוט: &lt;i&gt;החשבון מושהה&lt;/i&gt;" in card(a, "K3"), card(a, "K3"))
