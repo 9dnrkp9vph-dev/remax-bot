@@ -24733,6 +24733,54 @@ def register(app, G):
 
     _FB_RESOLVE_DAYS = 90   # הסבב השבועי חוזר גם על פוסטים ישנים בדף
 
+    # ── [08/12 אייל + הבוט] פרסום חוזר בקבוצות — רק לפי בקשה (fb_repost.py, fb_repost.json בדיסק הקבוע) ──
+    import fb_repost as _fbr
+    _fb_repost_state = {"store": None}
+
+    def _fb_repost_store():
+        with _fb_store_lock:
+            if _fb_repost_state["store"] is None:
+                base = os.environ.get("MAP_CACHE_DIR", "") or os.path.dirname(os.path.abspath(__file__))
+                _fb_repost_state["store"] = _fbr.Store(os.path.join(base, "fb_repost.json"))
+            return _fb_repost_state["store"]
+    G["_fb_repost_store"] = _fb_repost_store
+
+    @app.errorhandler(_fbr.StoreError)
+    def _fb_repost_broken(e):
+        if log: log.error(f"fb repost store unreadable: {e}")
+        return jsonify({"ok": False, "reason": "store"}), 503
+
+    def _fb_repost_close(pk, fb_url):
+        """done עם repost=true → הבקשה הפתוחה נסגרת. כשל בקובץ לא מפיל את done (הפוש לסוכן חשוב יותר)."""
+        try:
+            st, now = G["_fb_repost_store"](), time.time()
+            if pk and st.close(pk, now):
+                return
+            st.close_by_url(fb_url, now)
+        except Exception as e:
+            if log: log.warning(f"fb repost close: {type(e).__name__}")
+
+    @app.route("/v2/api/fbbot/queue", methods=["POST"])
+    def v2_api_fbbot_queue():
+        """גוף: {"items": [...]} או רשימה חשופה. הרשימה האחרונה מחליפה את הקודמת."""
+        if not _fb_bot_ok():
+            return _fb_bot_deny()
+        b = request.get_json(silent=True)
+        items = b.get("items") if isinstance(b, dict) else b
+        if not isinstance(items, list):
+            return jsonify({"ok": False, "reason": "bad_request"}), 400
+        n = G["_fb_repost_store"]().set_queue(items, time.time())
+        return jsonify({"ok": True, "count": n})
+
+    @app.route("/v2/api/fbbot/approved", methods=["GET"])
+    def v2_api_fbbot_approved():
+        """כל הבקשות הפתוחות (date — לידיעה בלבד). החשבון שנבחר גובר על החשבון של הפוסט."""
+        if not _fb_bot_ok():
+            return _fb_bot_deny()
+        out = [{k: r.get(k) or "" for k in ("property_key", "fb_url", "account", "mode", "approved_by", "approved_at")}
+               for r in G["_fb_repost_store"]().open_requests()]
+        return jsonify({"ok": True, "approved": out})
+
     @app.route("/v2/api/fbbot/done", methods=["POST"])
     def v2_api_fbbot_done():
         """גוף: {fb_url, account, groups, marketplace_url?, repost?}. תשובה: {ok, pushed, agent, reason?, dup?}."""
@@ -24756,7 +24804,11 @@ def register(app, G):
         if not pk:
             if errs:   # לא הצלחנו לבדוק — הבוט ינסה שוב (unknown_post = לא לנסות שוב)
                 return jsonify({"ok": False, "reason": "temporary"}), 503
+            if repost:   # [08/12] פוסט ישן שהמפתח שלו לא נפתר — סגירת בקשת הפרסום החוזר לפי הקישור
+                _fb_repost_close(None, fb_url)
             return jsonify({"ok": False, "pushed": False, "reason": "unknown_post"})
+        if repost:   # [08/12] הבוט פרסם שוב בקבוצות — הבקשה הפתוחה לנכס נסגרת
+            _fb_repost_close(pk, fb_url)
         now = time.time()
         if mp_url:   # קישור המרקטפלייס לכרטיס "הנכסים שלי" — נשמר גם כשאין פוש
             def _mp(d):
