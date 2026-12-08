@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>יומן — כרטיס קומפקטי</title>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--cream:#F2EFE7;--navy:#1E3A5F;--blue:#2E6BD6;--gold:#C29435;--green:#157A43;--red:#C24040;--m:#5B6472;--bd:#E9E4D8;--bd2:#DCD6C8}
+*{box-sizing:border-box}body{margin:0;background:#E6E1D5;font-family:Heebo,sans-serif;color:var(--navy);padding:24px 16px}
+h1{text-align:center;font-size:22px;margin:0 0 4px}.sub{text-align:center;color:var(--m);margin:0 0 22px;font-size:14px}
+.row{display:flex;gap:28px;justify-content:center;flex-wrap:wrap;align-items:flex-start}
+.col{width:375px}.cap{font-weight:800;font-size:17px;margin:0 0 2px;text-align:center}.capd{font-size:13px;color:var(--m);text-align:center;margin:0 0 10px;min-height:38px}
+.phone{background:var(--cream);border-radius:34px;box-shadow:0 10px 40px rgba(30,58,95,.18);overflow:hidden;border:8px solid #11233b;padding-bottom:10px}
+.hd{padding:16px 16px 6px;font-size:19px;font-weight:800}
+.seg{display:flex;margin:6px 14px 12px;background:#fff;border:1px solid var(--bd2);border-radius:14px;padding:4px}
+.seg div{flex:1;text-align:center;padding:9px 0;border-radius:11px;font-weight:700;font-size:14px;color:var(--m)}.seg .on{background:var(--navy);color:#fff}.seg b{margin-inline-start:4px}
+.sec{display:flex;justify-content:space-between;padding:2px 18px;font-size:13px;font-weight:700;color:var(--m)}.sec.red{color:var(--red)}
+.box{background:#fff;margin:6px 12px 12px;border-radius:20px;box-shadow:0 6px 20px rgba(30,58,95,.06);overflow:hidden}.box.late{background:#FBEDED}
+.card{padding:11px 14px;border-bottom:1px solid var(--bd)}.box.late .card{border-color:rgba(194,64,64,.14)}.card:last-child{border-bottom:0}
+.t{display:flex;gap:8px;align-items:center}.ad{flex:1;font-weight:800;font-size:15px;line-height:1.3;min-width:0}
+.ad.lnk{color:var(--navy);text-decoration:underline;text-decoration-color:#C9B98F;text-underline-offset:3px}
+.time{background:#F6EEDB;color:#7A5E1C;font-weight:700;font-size:12.5px;border-radius:9px;padding:2px 8px;white-space:nowrap}.late .time{background:#fff;color:var(--red)}
+.dt{font-size:12.5px;color:#33404f;margin-top:2px;font-weight:600}.dt span{color:var(--m);font-weight:500}
+.meta{font-size:12px;color:var(--m);margin-top:1px}
+.acts{display:flex;gap:5px;margin-top:8px;align-items:center}
+.b{height:40px;min-width:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;gap:5px;font-weight:700;font-size:13px;padding:0 11px;white-space:nowrap}
+.b{flex-shrink:0}.no{padding:0 8px}.ok{padding:0 10px}
+.ok{background:var(--green);color:#fff}.no{background:#fff;border:1px solid var(--bd2);color:var(--m)}
+.ic{width:36px;padding:0;background:#fff;border:1px solid var(--bd2);color:var(--m)}
+.ic.wa{border-color:#BFE3CD;background:#E7F7EE;color:var(--green)}.ic.gold{border-color:#E7D6AE;background:#F6EEDB;color:#7A5E1C}
+.sp{flex:1}
+.pill{height:34px;border-radius:999px;padding:0 12px;display:flex;align-items:center;gap:5px;font-size:12.5px;font-weight:700;background:#F0EDE3;color:var(--m);white-space:nowrap}
+.pill.wa{background:#E7F7EE;color:var(--green)}.pill.gold{background:#F6EEDB;color:#7A5E1C}.pill.ok{background:var(--green);color:#fff}
+.pills{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+svg{width:17px;height:17px}
+.legend{max-width:1180px;margin:26px auto 0;background:#fff;border-radius:20px;padding:16px 22px;font-size:14px;line-height:1.7}
+</style></head><body>
+<h1>יומן ופולו-אפ — 3 כרטיסים קומפקטיים</h1>
+<p class="sub">בלי תמונה. פרטי הנכס בשורה אחת. נתוני דוגמה.</p>
+
+<svg style="display:none"><symbol id="wa" viewBox="0 0 16 16"><path d="M13.5 8A5.5 5.5 0 1 1 8 2.5c3 0 5.5 2.5 5.5 5.5zM8 13.5L5.5 14l.5-2.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="home" viewBox="0 0 16 16"><path d="M2 8L8 3l6 5v5a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H2.8A.8.8 0 0 1 2 13z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+<symbol id="note" viewBox="0 0 16 16"><path d="M3 2.5h10v11H3zM5.5 6h5M5.5 8.5h5M5.5 11h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+<symbol id="ext" viewBox="0 0 16 16"><path d="M9 2.5h4.5V7M13.5 2.5L7 9M11.5 9.5v4h-9v-9h4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="call" viewBox="0 0 22 22"><path d="M5 3.5C4 4.5 3.5 6 4 7.5c1.2 4 5.5 8.5 9.5 10 1.5.6 3 .1 4-1l-2.6-2.9-2.2 1c-1.8-1-3.8-3-4.8-4.8l1-2.2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+<symbol id="ok" viewBox="0 0 16 16"><path d="M2.5 8.5l3.5 3.5 7-8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol></svg>
+
+<div class="row">
+
+<!-- ===== ד ===== -->
+<div class="col"><p class="cap">ד · שורת אייקונים</p><p class="capd">פרטי הנכס בשורה. כפתור "ביקרתי" ואחריו אייקונים קטנים: וואטסאפ · תיק הנכס · הערות · עוד.</p>
+<div class="phone"><div class="hd">יומן ופולו-אפ</div>
+<div class="seg"><div class="on">פגישות<b>14</b></div><div>פולו-אפ<b>31</b></div><div>ביקרתי<b>22</b></div></div>
+<div class="sec red"><span>באיחור — לסמן אם התקיימה</span><span>3</span></div>
+<div class="box late">
+ <div class="card"><div class="t"><div class="ad">מנחם בגין 28, קרית מוצקין</div><span class="time">8/12 · 09:00</span></div>
+  <div class="dt">1,890,000 ₪ <span>· 4 חד' · 105 מ"ר · קומה 3</span></div>
+  <div class="meta">דורית · לסוכן: רויטל גל</div>
+  <div class="acts"><div class="b ok"><svg><use href="#ok"/></svg>ביקרתי</div><div class="b no">לא התקיימה</div><div class="sp"></div>
+   <div class="b ic wa"><svg><use href="#wa"/></svg></div><div class="b ic gold"><svg><use href="#home"/></svg></div><div class="b ic">⋯</div></div></div>
+ <div class="card"><div class="t"><div class="ad">הרצל 12, קרית ביאליק</div><span class="time">7/12 · 17:30</span></div>
+  <div class="dt">1,450,000 ₪ <span>· 3 חד' · 78 מ"ר · קומה 1</span></div>
+  <div class="meta">משה · לסוכן: עוז דנילוב</div>
+  <div class="acts"><div class="b ok"><svg><use href="#ok"/></svg>ביקרתי</div><div class="b no">לא התקיימה</div><div class="sp"></div>
+   <div class="b ic wa"><svg><use href="#wa"/></svg></div><div class="b ic gold"><svg><use href="#home"/></svg></div><div class="b ic">⋯</div></div></div>
+</div>
+<div class="sec"><span>היום</span><span>2</span></div>
+<div class="box">
+ <div class="card"><div class="t"><div class="ad">עפרה חזה 4, קרית מוצקין</div><span class="time">11:00</span></div>
+  <div class="dt">2,150,000 ₪ <span>· 5 חד' · 130 מ"ר · קומה 6</span></div>
+  <div class="meta">קורל · לסוכן: חי חיים אלבז</div>
+  <div class="acts"><div class="b ok"><svg><use href="#ok"/></svg>ביקרתי</div><div class="sp"></div>
+   <div class="b ic wa"><svg><use href="#wa"/></svg></div><div class="b ic"><svg><use href="#call"/></svg></div><div class="b ic gold"><svg><use href="#home"/></svg></div><div class="b ic"><svg><use href="#note"/></svg></div><div class="b ic">⋯</div></div></div>
+</div>
+</div></div>
+
+<!-- ===== ה ===== -->
+<div class="col"><p class="cap">ה · הכתובת היא הקישור</p><p class="capd">לחיצה על הכתובת (עם קו תחתון) פותחת את תיק הנכס. פחות כפתורים: ביקרתי · וואטסאפ · הערות · עוד. המודעה בתוך תיק הנכס.</p>
+<div class="phone"><div class="hd">יומן ופולו-אפ</div>
+<div class="seg"><div class="on">פגישות<b>14</b></div><div>פולו-אפ<b>31</b></div><div>ביקרתי<b>22</b></div></div>
+<div class="sec red"><span>באיחור — לסמן אם התקיימה</span><span>3</span></div>
+<div class="box late">
+ <div class="card"><div class="t"><a class="ad lnk">מנחם בגין 28, קרית מוצקין</a><span class="time">8/12 · 09:00</span></div>
+  <div class="dt">1,890,000 ₪ <span>· 4 חד' · 105 מ"ר · דורית · רויטל גל</span></div>
+  <div class="acts"><div class="b ok"><svg><use href="#ok"/></svg>ביקרתי</div><div class="b no">לא התקיימה</div><div class="sp"></div>
+   <div class="b ic wa"><svg><use href="#wa"/></svg></div><div class="b ic"><svg><use href="#note"/></svg></div><div class="b ic">⋯</div></div></div>
+ <div class="card"><div class="t"><a class="ad lnk">הרצל 12, קרית ביאליק</a><span class="time">7/12 · 17:30</span></div>
+  <div class="dt">1,450,000 ₪ <span>· 3 חד' · 78 מ"ר · משה · עוז דנילוב</span></div>
+  <div class="acts"><div class="b ok"><svg><use href="#ok"/></svg>ביקרתי</div><div class="b no">לא התקיימה</div><div class="sp"></div>
+   <div class="b ic wa"><svg><use href="#wa"/></svg></div><div class="b ic"><svg><use href="#note"/></svg></div><div class="b ic">⋯</div></div></div>
+</div>
+<div class="sec"><span>היום</span><span>2</span></div>
+<div class="box">
+ <div class="card"><div class="t"><a class="ad lnk">עפרה חזה 4, קרית מוצקין</a><span class="time">11:00</span></div>
+  <div class="dt">2,150,000 ₪ <span>· 5 חד' · 130 מ"ר · קורל · חי חיים אלבז</span></div>
+  <div class="acts"><div class="b ok"><svg><use href="#ok"/></svg>ביקרתי</div><div class="sp"></div>
+   <div class="b ic wa"><svg><use href="#wa"/></svg></div><div class="b ic"><svg><use href="#call"/></svg></div><div class="b ic"><svg><use href="#note"/></svg></div><div class="b ic">⋯</div></div></div>
+ <div class="card"><div class="t"><div class="ad">פגישה ידנית: יקינטון 18</div><span class="time">15:00</span></div>
+  <div class="dt"><span>רינה · אלי שמול</span></div>
+  <div class="acts"><div class="b ok"><svg><use href="#ok"/></svg>ביקרתי</div><div class="sp"></div>
+   <div class="b ic wa"><svg><use href="#wa"/></svg></div><div class="b ic"><svg><use href="#note"/></svg></div><div class="b ic">⋯</div></div></div>
+</div>
+</div></div>
+
+<!-- ===== ו ===== -->
+<div class="col"><p class="cap">ו · כפתורים עם שם</p><p class="capd">כפתורים קטנים ועגולים, לכל אחד יש שם: ברור מה כל אחד עושה, בלי לנחש אייקונים.</p>
+<div class="phone"><div class="hd">יומן ופולו-אפ</div>
+<div class="seg"><div class="on">פגישות<b>14</b></div><div>פולו-אפ<b>31</b></div><div>ביקרתי<b>22</b></div></div>
+<div class="sec red"><span>באיחור — לסמן אם התקיימה</span><span>3</span></div>
+<div class="box late">
+ <div class="card"><div class="t"><div class="ad">מנחם בגין 28, קרית מוצקין</div><span class="time">8/12 · 09:00</span></div>
+  <div class="dt">1,890,000 ₪ <span>· 4 חד' · 105 מ"ר · דורית · רויטל גל</span></div>
+  <div class="pills"><div class="pill ok"><svg><use href="#ok"/></svg>ביקרתי</div><div class="pill">לא התקיימה</div><div class="pill wa"><svg><use href="#wa"/></svg>וואטסאפ</div><div class="pill gold"><svg><use href="#home"/></svg>תיק הנכס</div><div class="pill"><svg><use href="#note"/></svg>הערות</div><div class="pill">⋯</div></div></div>
+ <div class="card"><div class="t"><div class="ad">הרצל 12, קרית ביאליק</div><span class="time">7/12 · 17:30</span></div>
+  <div class="dt">1,450,000 ₪ <span>· 3 חד' · 78 מ"ר · משה · עוז דנילוב</span></div>
+  <div class="pills"><div class="pill ok"><svg><use href="#ok"/></svg>ביקרתי</div><div class="pill">לא התקיימה</div><div class="pill wa"><svg><use href="#wa"/></svg>וואטסאפ</div><div class="pill gold"><svg><use href="#home"/></svg>תיק הנכס</div><div class="pill"><svg><use href="#note"/></svg>הערות</div><div class="pill">⋯</div></div></div>
+</div>
+<div class="sec"><span>היום</span><span>2</span></div>
+<div class="box">
+ <div class="card"><div class="t"><div class="ad">עפרה חזה 4, קרית מוצקין</div><span class="time">11:00</span></div>
+  <div class="dt">2,150,000 ₪ <span>· 5 חד' · 130 מ"ר · קורל · חי חיים אלבז</span></div>
+  <div class="pills"><div class="pill ok"><svg><use href="#ok"/></svg>ביקרתי בנכס</div><div class="pill wa"><svg><use href="#wa"/></svg>וואטסאפ</div><div class="pill"><svg><use href="#call"/></svg>חייג</div><div class="pill gold"><svg><use href="#home"/></svg>תיק הנכס</div><div class="pill"><svg><use href="#note"/></svg>הערות</div><div class="pill">⋯</div></div></div>
+</div>
+</div></div>
+</div>
+
+<div class="legend"><b>מהירות:</b> בשלושתם אין טעינה נוספת. פרטי הנכס (מחיר, חדרים, מ"ר) מגיעים באותה בקשה שכבר טוענת את היומן, וההערות נפתחות בתוך הכרטיס בלי לחכות לשרת. רק "תיק הנכס" עובר למסך נכס נולד.<br>
+<b>בכולם:</b> פגישה ידנית בלי שורת נכס ובלי "תיק הנכס". בפולו-אפ "דיברתי איתו" במקום "ביקרתי" + סינון לפני/אחרי פגישה. טאב "ביקרתי" באותו עיצוב עם "החזר לפעיל".<br>
+<b>ההמלצה שלי: ו'</b> — הכי קומפקטי שעדיין ברור לכל סוכן, כי לכל כפתור יש שם.</div>
+</body></html>

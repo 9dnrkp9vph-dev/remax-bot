@@ -12723,6 +12723,28 @@ V2_MEETS_HTML = r"""<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset
   .bt.sec{background:#fff;border:1.5px solid #DCD6C8;color:#1E3A5F}
   .bt.more{background:#fff;border:1.5px solid #DCD6C8;color:#5B6472}
   .moreL{text-align:center;font-size:13px;font-weight:700;color:#C24040;padding:8px 0 10px;cursor:pointer}
+  /* [MEETS-SPLIT 09/12 אייל: כיוון ו'] טאבים, תגיות, כפתורי גלולה עם שם, פרטי הנכס, הערות */
+  .mtabs{display:flex;background:#fff;border:1px solid #DCD6C8;border-radius:14px;padding:4px;gap:4px}
+  .mtabs div{flex:1;text-align:center;padding:9px 0;min-height:40px;border-radius:11px;font-size:14px;font-weight:700;color:#5B6472;cursor:pointer}
+  .mtabs div.on{background:#1E3A5F;color:#fff}
+  .mtabs b{margin-inline-start:4px;font-weight:800;opacity:.85}
+  .tagF{display:flex;gap:6px;flex-wrap:wrap}
+  .tagF div{min-height:36px;display:flex;align-items:center;padding:0 13px;border-radius:999px;background:#fff;border:1px solid #DCD6C8;font-size:13px;font-weight:700;color:#5B6472;cursor:pointer}
+  .tagF div.on{background:#EAF0FA;border-color:#2E6BD6;color:#2E6BD6}
+  .tagF b{margin-inline-start:4px;font-weight:800}
+  .facts{font-size:12.5px;color:#33404f;font-weight:600;margin-top:2px}
+  .facts span{color:#6B7280;font-weight:500}
+  .pills{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .pill{min-height:38px;border-radius:999px;padding:0 12px;display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:700;
+      background:#F0EDE3;color:#5B6472;border:0;cursor:pointer;font-family:inherit;text-decoration:none;white-space:nowrap}
+  .pill.ok{background:#157A43;color:#fff}
+  .pill.wa{background:#E7F7EE;color:#157A43}
+  .pill.call{background:#EAF0FA;color:#2E6BD6}
+  .pill.gold{background:#F6EEDB;color:#7A5E1C}
+  .pill.no{background:#fff;border:1.5px solid #DCD6C8;color:#5B6472}
+  .late .pill.no{background:#fff}
+  .nts{margin-top:8px;background:#F7F4EC;border:1px solid #E9E4D8;border-radius:12px;padding:9px 12px;font-size:13px;line-height:1.55;color:#33404f;white-space:pre-wrap}
+  .nts b{display:block;font-size:12px;color:#7A5E1C;font-weight:800}
   .doneL{text-align:center;font-size:14px;font-weight:700;color:#2E6BD6;padding:10px 0;cursor:pointer}
   .mAct{display:flex;align-items:center;gap:11px;background:#fff;border:1.5px solid #E3DFD2;border-radius:14px;padding:12px 14px;font-size:14.5px;font-weight:700;cursor:pointer;min-height:48px}
   .empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:30px 18px;
@@ -12795,6 +12817,7 @@ V2_MEETS_HTML = r"""<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset
 
     <div class="sync"><i></i><span>כל פגישה שנקבעת נרשמת גם ביומן Google של הסוכן</span></div>
 
+    <div id="tabs"></div>
     <div id="list"></div>
   </main>
 
@@ -12893,37 +12916,54 @@ function itemRow(m, i){
     : dd === 0 ? (w.time || 'היום') : dd === 1 ? ('מחר' + (w.time ? ' ' + w.time : ''))
     : w.d ? (('0' + w.d.getDate()).slice(-2) + '/' + ('0' + (w.d.getMonth() + 1)).slice(-2) + (w.time ? ' ' + w.time : '')) : '';
   var who = whoLine(m);
-  var sb = late ? ([whenTx, m.owner ? ('בעל הנכס: ' + m.owner) : '', who].filter(Boolean).join(' · '))
-    : m.done ? ([whenTx, m.owner ? ('בעל הנכס: ' + m.owner) : '', who].filter(Boolean).join(' · '))
-    : [m.owner ? ('בעל הנכס: ' + m.owner) : '', who].filter(Boolean).join(' · ');
-  // [MEETS-NOW 01/12] שני כפתורים גלויים (חייג · בוצע), 'דחה למחר' במה שבאיחור, והשאר תחת 'עוד'
-  var CALL_I = '<svg width="13" height="13" viewBox="0 0 22 22"><path d="M5 3.5C4 4.5 3.5 6 4 7.5c1.2 4 5.5 8.5 9.5 10 1.5.6 3 .1 4-1l-2.6-2.9-2.2 1c-1.8-1-3.8-3-4.8-4.8l1-2.2z" fill="none" stroke="#fff" stroke-width="1.9" stroke-linejoin="round"/></svg>';
+  // [MEETS-SPLIT 09/12 כיוון ו'] שורת הנכס: מחיר · פרטים · בעל הנכס · סוכן (פגישה ידנית — רק בעל הנכס והסוכן)
+  var rest = [m.facts || '', m.owner ? ('בעל הנכס: ' + m.owner) : '', who].filter(Boolean).join(' · ');
+  var facts = '<div class="facts">' + (m.price ? esc(m.price) + (rest ? ' ' : '') : '') + '<span>' + (m.price && rest ? '· ' : '') + esc(rest) + '</span></div>';
   var OK_I = '<svg width="13" height="13" viewBox="0 0 16 16"><path d="M2.5 8.5l3.5 3.5 7-8" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  var acts = '<div class="acts" style="flex-wrap:wrap">' +
-    (m.done
-      ? '<button class="bt sec" onclick="undoneMeet(' + i + ')">החזר לפעיל</button>'
-      : ((m.ophone && !late ? '<button class="bt call" onclick="location.href=\'tel:' + esc(m.ophone) + '\'">' + CALL_I + 'חייג</button>' : '') +
-         '<button class="bt ok" onclick="doneMeet(' + i + ')">' + OK_I + 'בוצע</button>' +
-         (late ? '<button class="bt sec" onclick="postponeMeet(' + i + ')">דחה למחר</button>' : ''))) +
-    '<button class="bt more" onclick="moreMeet(' + i + ')" aria-label="עוד פעולות">עוד ⋯</button>' +
-    '</div>';
+  var WA_I = '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M13.5 8A5.5 5.5 0 1 1 8 2.5c3 0 5.5 2.5 5.5 5.5zM8 13.5L5.5 14l.5-2.3" fill="none" stroke="#157A43" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var CALL_I = '<svg width="13" height="13" viewBox="0 0 22 22"><path d="M5 3.5C4 4.5 3.5 6 4 7.5c1.2 4 5.5 8.5 9.5 10 1.5.6 3 .1 4-1l-2.6-2.9-2.2 1c-1.8-1-3.8-3-4.8-4.8l1-2.2z" fill="none" stroke="#2E6BD6" stroke-width="1.9" stroke-linejoin="round"/></svg>';
+  var HOME_I = '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M2 8L8 3l6 5v5a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H2.8A.8.8 0 0 1 2 13z" fill="none" stroke="#7A5E1C" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+  var NOTE_I = '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M3 2.5h10v11H3zM5.5 6h5M5.5 8.5h5M5.5 11h3" fill="none" stroke="#5B6472" stroke-width="1.5" stroke-linecap="round"/></svg>';
+  var main = m.done
+    ? '<button class="pill no" onclick="undoneMeet(' + i + ')">החזר לפעיל</button>'
+    : meet
+      ? '<button class="pill ok" onclick="doneMeet(' + i + ',\'visited\')">' + OK_I + (late ? 'ביקרתי' : 'ביקרתי בנכס') + '</button>' +
+        (late ? '<button class="pill no" onclick="doneMeet(' + i + ',\'no_show\')">לא התקיימה</button>' : '')
+      : '<button class="pill ok" onclick="doneMeet(' + i + ',\'talked\')">' + OK_I + 'דיברתי איתו</button>' +
+        (late ? '<button class="pill no" onclick="postponeMeet(' + i + ')">דחה למחר</button>' : '');
+  var hasNotes = String(m.note || '').trim() || String(m.onotes || '').trim();
+  var acts = '<div class="pills">' + main +
+    (m.wa ? '<a class="pill wa" href="https://wa.me/' + esc(m.wa) + '" target="_blank" rel="noopener">' + WA_I + 'וואטסאפ</a>' : '') +
+    (m.ophone && !late && !m.done ? '<a class="pill call" href="tel:' + esc(m.ophone) + '">' + CALL_I + 'חייג</a>' : '') +
+    (m.pk ? '<a class="pill gold" href="/v2/newborn?k=' + encodeURIComponent(m.pk) + '">' + HOME_I + 'תיק הנכס</a>' : '') +
+    (hasNotes ? '<button class="pill" onclick="toggleNotes(' + i + ')">' + NOTE_I + 'הערות</button>' : '') +
+    '<button class="pill" onclick="moreMeet(' + i + ')" aria-label="עוד פעולות">⋯</button></div>';
+  var nts = '';
+  if (hasNotes && NOTES_OPEN[m.skey]){
+    var on = String(m.onotes || '').trim(), mn = String(m.note || '').trim();
+    nts = '<div class="nts">' + (mn ? '<b>הערה</b>' + esc(mn) : '') +
+      (on && on !== mn ? (mn ? '<br>' : '') + '<b>מהמודעה</b>' + esc(on) : '') + '</div>';
+  }
   // תגית לפני/אחרי פגישה — צ'יפ קטן על הפולו-אפ
   var tagChip = (!meet && m.tag)
     ? '<span style="display:inline-block;font-size:12px;font-weight:800;padding:2px 8px;border-radius:999px;margin-inline-start:6px;' +
       (m.tag === 'before' ? 'background:#EAF0FA;color:#2E6BD6">לפני פגישה' : 'background:#F6EEDB;color:#7A5E1C">אחרי פגישה') + '</span>'
     : '';
-  return '<div class="mt"' + (m.done ? ' style="opacity:.72"' : '') + '>' +
-    '<div class="tile" style="background:' + (m.done ? '#EFF6F0' : late ? '#fff' : meet ? '#EAF0FA' : '#F6EEDB') + '">' +
-    (m.done ? '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M2.5 8.5l3.5 3.5 7-8" fill="none" stroke="#1FAF5E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' : late ? LATE_SVG : meet ? CAL_SVG : FU_SVG) + '</div>' +
-    '<div style="flex:1;min-width:0"><div class="tt">' + esc((m.label || (meet ? 'פגישה' : 'פולו-אפ')) + ': ' + (m.addr || '')) + tagChip + '</div>' +
-    '<div class="sb">' + esc(sb) + '</div>' + acts + '</div>' +
-    (whenTx && !late ? '<div class="when" style="' + (meet ? 'color:#2E6BD6;background:#EAF0FA' : 'color:#7A5E1C;background:#F6EEDB') + '">' + esc(whenTx) + '</div>' : '') +
-    '</div>';
+  var doneChip = m.done
+    ? '<div class="when" style="color:#157A43;background:#E7F7EE">' + esc((m.outcome === 'no_show' ? 'לא התקיימה' : meet ? 'ביקרתי' : 'בוצע') + (whenTx ? ' · ' + whenTx : '')) + '</div>'
+    : (whenTx ? '<div class="when" style="' + (late ? 'color:#C24040;background:#fff' : meet ? 'color:#2E6BD6;background:#EAF0FA' : 'color:#7A5E1C;background:#F6EEDB') + '">' + esc(whenTx) + '</div>' : '');
+  return '<div class="mt" style="align-items:flex-start' + (m.done ? ';opacity:.85' : '') + '">' +
+    '<div style="flex:1;min-width:0"><div style="display:flex;gap:8px;align-items:flex-start"><div class="tt" style="flex:1;min-width:0">' + esc(m.addr || (meet ? 'פגישה' : 'פולו-אפ')) + tagChip + '</div>' + doneChip + '</div>' +
+    facts + acts + nts + '</div></div>';
 }
 /* [MEETS-NOW 01/12 אייל: 'תבנה את ג''] בלי טאבים — באיחור (צריך לסגור) / היום / בהמשך לפי יום, מתקפל.
    'בוצעו' בקישור בתחתית; מנהל ומתאמת — בורר סוכן; חיפוש — בכל הרשומות כמו קודם. */
 var AGENT_F = '', SHOW_DONE = false, LATE_ALL = false, FOLD_OPEN = {};
 try{ AGENT_F = localStorage.getItem('v2st:meetsAg') || ''; }catch(e){}
+/* [MEETS-SPLIT 09/12] טאב: meet / fu / visit · תגית פולו-אפ: '' / before / after · הערות פתוחות לפי skey */
+var TAB = 'meet', TAGF = '', NOTES_OPEN = {};
+try{ TAB = localStorage.getItem('v2st:meetsTab') || 'meet'; TAGF = localStorage.getItem('v2st:meetsTag') || ''; }catch(e){}
+if (['meet', 'fu', 'visit'].indexOf(TAB) < 0) TAB = 'meet';
 var WD = ['א\'', 'ב\'', 'ג\'', 'ד\'', 'ה\'', 'ו\'', 'שבת'];
 function dLabel(d, dd){
   var dm = ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2);
@@ -12947,6 +12987,22 @@ function setAgent(v){
   render();
 }
 function rowsHtml(xs){ return xs.map(function(x){ return itemRow(x.m, x.i); }).join(''); }
+function isVisited(m){ return m.status === 'meeting' && !!m.done && m.outcome !== 'no_show'; }   // בוצע ישן = ביקרתי
+function setTab(t){
+  TAB = t; SHOW_DONE = false; LATE_ALL = false;
+  try{ localStorage.setItem('v2st:meetsTab', t); }catch(e){}
+  render();
+}
+function setTag(t){
+  TAGF = t || '';
+  try{ localStorage.setItem('v2st:meetsTag', TAGF); }catch(e){}
+  render();
+}
+function toggleNotes(i){
+  var m = MEETS[i]; if (!m) return;
+  NOTES_OPEN[m.skey] = !NOTES_OPEN[m.skey];
+  render();
+}
 function render(){
   var q = '';
   try{ q = (el('mq').value || '').trim(); }catch(e){}
@@ -12955,7 +13011,9 @@ function render(){
     return {m: m, i: i, d: w.d, dd: w.d ? dayDiff(w.d) : 99};
   }).filter(function(x){ return agentOk(x.m); });
   var h = '';
-  if (q){   // חיפוש: כל הרשומות, גם בוצע
+  var tabsEl = el('tabs');
+  if (q){   // חיפוש: כל הרשומות, בכל הטאבים, גם בוצע
+    if (tabsEl) tabsEl.innerHTML = '';
     var hits = all.filter(function(x){ return meetMatches(x.m, q); })
       .sort(function(a, b){ return (a.d || 0) - (b.d || 0); });
     el('cnt').textContent = hits.length + ' תוצאות';
@@ -12965,32 +13023,58 @@ function render(){
         '<div class="s">לא נמצאו פגישות או פולו-אפ עבור "' + esc(q) + '" — נסה מילה אחרת או נקה את החיפוש</div></div>';
     return;
   }
-  var done = all.filter(function(x){ return x.m.done; });
-  if (SHOW_DONE){
-    done.sort(function(a, b){ return (b.d || 0) - (a.d || 0); });
-    el('cnt').textContent = done.length + ' בוצעו';
-    h += '<div class="doneL" onclick="SHOW_DONE=false;render()">→ חזרה ליומן</div>';
-    h += done.length ? '<div class="card">' + rowsHtml(done) + '</div>'
-      : '<div class="empty"><div class="t">עוד לא סומן דבר כבוצע</div></div>';
+  var isMeet = function(x){ return x.m.status === 'meeting'; };
+  var openMeet = all.filter(function(x){ return isMeet(x) && !x.m.done; });
+  var openFu = all.filter(function(x){ return !isMeet(x) && !x.m.done; });
+  var visited = all.filter(function(x){ return isVisited(x.m); });
+  var tabs = '<div class="mtabs">' + [['meet', 'פגישות', openMeet.length], ['fu', 'פולו-אפ', openFu.length], ['visit', 'ביקרתי', visited.length]].map(function(t){
+    return '<div class="' + (TAB === t[0] ? 'on' : '') + '" onclick="setTab(\'' + t[0] + '\')">' + t[1] + '<b>' + t[2] + '</b></div>'; }).join('') + '</div>';
+  if (TAB === 'fu'){
+    var cb = openFu.filter(function(x){ return x.m.tag === 'before'; }).length, ca = openFu.filter(function(x){ return x.m.tag === 'after'; }).length;
+    tabs += '<div class="tagF" style="margin-top:8px">' + [['', 'הכל', openFu.length], ['before', 'לפני פגישה', cb], ['after', 'אחרי פגישה', ca]].map(function(t){
+      return '<div class="' + (TAGF === t[0] ? 'on' : '') + '" onclick="setTag(\'' + t[0] + '\')">' + t[1] + '<b>' + t[2] + '</b></div>'; }).join('') + '</div>';
+  }
+  if (tabsEl){ tabsEl.innerHTML = tabs; } else { h += tabs; }
+  if (TAB === 'visit'){   // [MEETS-SPLIT] כל הנכסים שביקרו בהם — מהחדש לישן
+    visited.sort(function(a, b){ return (b.d || 0) - (a.d || 0); });
+    el('cnt').textContent = visited.length + ' ביקורים';
+    h += visited.length ? '<div class="card">' + rowsHtml(visited) + '</div>'
+      : '<div class="empty"><div class="ic"><svg width="26" height="26" viewBox="0 0 16 16"><path d="M2 8L8 3l6 5v5a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H2.8A.8.8 0 0 1 2 13z" fill="none" stroke="#C29435" stroke-width="1.6" stroke-linejoin="round"/></svg></div>' +
+        '<div class="t">עוד לא סומן ביקור</div><div class="s">אחרי פגישה לוחצים "ביקרתי בנכס" — והנכס יופיע כאן</div></div>';
     el('list').innerHTML = h;
     return;
   }
-  var act = all.filter(function(x){ return !x.m.done; });
+  var mine = TAB === 'fu'
+    ? all.filter(function(x){ return !isMeet(x) && (!TAGF || x.m.tag === TAGF); })
+    : all.filter(isMeet);
+  var done = TAB === 'fu' ? mine.filter(function(x){ return x.m.done; })
+    : mine.filter(function(x){ return x.m.done && x.m.outcome === 'no_show'; });
+  var doneT = TAB === 'fu' ? 'בוצעו' : 'לא התקיימו';
+  if (SHOW_DONE){
+    done.sort(function(a, b){ return (b.d || 0) - (a.d || 0); });
+    el('cnt').textContent = done.length + ' ' + doneT;
+    h += '<div class="doneL" onclick="SHOW_DONE=false;render()">→ חזרה ליומן</div>';
+    h += done.length ? '<div class="card">' + rowsHtml(done) + '</div>'
+      : '<div class="empty"><div class="t">' + (TAB === 'fu' ? 'עוד לא סומן פולו-אפ כבוצע' : 'אין פגישות שסומנו "לא התקיימה"') + '</div></div>';
+    el('list').innerHTML = h;
+    return;
+  }
+  var act = mine.filter(function(x){ return !x.m.done; });
   var late = act.filter(function(x){ return x.d && x.dd < 0; }).sort(function(a, b){ return (b.d || 0) - (a.d || 0); });
   var today = act.filter(function(x){ return x.d && x.dd === 0; }).sort(function(a, b){ return a.d - b.d || String(parseWhen(a.m.date).time).localeCompare(parseWhen(b.m.date).time); });
   var later = act.filter(function(x){ return !x.d || x.dd > 0; });
   el('cnt').textContent = today.length + ' היום';
   if (late.length){
     var shownLate = LATE_ALL ? late : late.slice(0, 3);
-    h += '<div class="late"><div class="secH red"><span>באיחור — צריך לסגור</span><span>' + late.length + '</span></div>' +
+    h += '<div class="late"><div class="secH red"><span>' + (TAB === 'fu' ? 'באיחור — צריך לסגור' : 'באיחור — לסמן אם התקיימה') + '</span><span>' + late.length + '</span></div>' +
       rowsHtml(shownLate) +
       (late.length > 3 ? '<div class="moreL" onclick="LATE_ALL=!LATE_ALL;render()">' +
         (LATE_ALL ? 'הצג פחות ▴' : 'עוד ' + (late.length - 3) + ' באיחור ▾') + '</div>' : '') + '</div>';
   }
   h += '<div class="sec2"><div class="secH"><span>היום</span><span>' + today.length + '</span></div>' +
     (today.length ? '<div class="card">' + rowsHtml(today) + '</div>'
-      : '<div class="card" style="padding:14px 15px;font-size:13.5px;color:#6B7280">אין פגישות או פולו-אפ להיום</div>') + '</div>';
-  if (DRAFTS.length && !AGENT_F){
+      : '<div class="card" style="padding:14px 15px;font-size:13.5px;color:#6B7280">' + (TAB === 'fu' ? 'אין פולו-אפ להיום' : 'אין פגישות להיום') + '</div>') + '</div>';
+  if (TAB === 'meet' && DRAFTS.length && !AGENT_F){
     h += '<div class="sec2"><div class="secH"><span>טיוטות להחתמה</span><span>' + DRAFTS.length + '</span></div>' +
       '<div class="card">' + DRAFTS.map(function(d, di){ return draftRow(d, di); }).join('') + '</div></div>';
   }
@@ -13009,7 +13093,7 @@ function render(){
           (open ? '<div class="fb">' + rowsHtml(g.xs) + '</div>' : '') + '</div>';
       }).join('') + '</div>';
   }
-  h += '<div class="doneL" onclick="SHOW_DONE=true;render()">בוצעו (' + done.length + ') ←</div>';
+  h += '<div class="doneL" onclick="SHOW_DONE=true;render()">' + doneT + ' (' + done.length + ') ←</div>';
   el('list').innerHTML = h;
 }
 function postponeMeet(i){   // דחייה למחר — אותה שעה; מעדכן גם את יומן Google (אותו מסלול כמו עריכה)
@@ -13030,6 +13114,9 @@ function moreMeet(i){   // 'עוד ⋯' — חיוג, וואטסאפ, עריכה
   openSheet('<h3 style="margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(m.addr || '') + '</h3>' +
     (m.ophone ? it('location.href=\'tel:' + esc(m.ophone) + '\'', '<svg width="16" height="16" viewBox="0 0 22 22"><path d="M5 3.5C4 4.5 3.5 6 4 7.5c1.2 4 5.5 8.5 9.5 10 1.5.6 3 .1 4-1l-2.6-2.9-2.2 1c-1.8-1-3.8-3-4.8-4.8l1-2.2z" fill="none" stroke="#2E6BD6" stroke-width="1.7" stroke-linejoin="round"/></svg>', 'חיוג לבעל הנכס') : '') +
     (m.wa ? it('window.open(\'https://wa.me/' + esc(m.wa) + '\',\'_blank\')', '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M13.5 8A5.5 5.5 0 1 1 8 2.5c3 0 5.5 2.5 5.5 5.5zM8 13.5L5.5 14l.5-2.3" fill="none" stroke="#157A43" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>', 'וואטסאפ') : '') +
+    (m.link ? it('window.open(\'' + esc(m.link) + '\',\'_blank\')', '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M9 2.5h4.5V7M13.5 2.5L7 9M11.5 9.5v4h-9v-9h4" fill="none" stroke="#2E6BD6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>', 'צפייה במודעה') : '') +
+    (!m.done && m.status === 'meeting' && (function(){ var w = parseWhen(m.date); return w.d && dayDiff(w.d) < 0; })()
+      ? it('postponeMeet(' + i + ')', '<svg width="15" height="15" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="#5B6472" stroke-width="1.5"/><path d="M2 6.5h12" stroke="#5B6472" stroke-width="1.5"/></svg>', 'דחה למחר') : '') +
     it('editMeet(' + i + ')', '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M10.5 2.5l3 3L6 13l-3.7.7L3 10z" fill="none" stroke="#5B6472" stroke-width="1.6" stroke-linejoin="round"/></svg>', 'עריכה (מועד, סוכן, הערה)') +
     (String(m.skey || '').indexOf('manual:') !== 0
       ? it('kitFromMeet(' + i + ')', '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M4 1.5h5.5L12.5 4.5v10h-8.5z" fill="none" stroke="#7A5E1C" stroke-width="1.5" stroke-linejoin="round"/><path d="M6.5 8h4M6.5 11h4" stroke="#7A5E1C" stroke-width="1.5" stroke-linecap="round"/></svg>', 'תיק לפני פגישה') : '') +
@@ -13188,11 +13275,11 @@ function saveMeet(i){
     closeSheet(); toast('עודכן' + (j.calendar === false ? '' : ' + היומן')); load();
   });
 }
-function doneMeet(i){
+function doneMeet(i, outcome){   // [MEETS-SPLIT 09/12] visited / no_show / talked
   var m = MEETS[i]; if (!m) return;
-  POST('/api/newborn/status/done', {skey: m.skey || '', done: true}).then(function(j){
+  POST('/api/newborn/status/done', {skey: m.skey || '', done: true, outcome: outcome || ''}).then(function(j){
     if (!j.ok){ toast(j.reason === 'forbidden' ? 'אין הרשאה' : 'שגיאה'); return; }
-    toast('סומן כבוצע'); load();
+    toast({visited: 'סומן: ביקרתי בנכס', no_show: 'סומן: הפגישה לא התקיימה', talked: 'סומן: דיברתי איתו'}[outcome] || 'סומן כבוצע'); load();
   });
 }
 function delMeet(i){   // [MEET-DEL] מחיקה לצמיתות — השרת מוחק גם את האירוע ביומן Google
@@ -17644,7 +17731,11 @@ def crm_meeting_records(statuses, name_of=None):
                     "agent": agent, "by": by or agent, "source": "ידני" if pk.startswith("manual:") else "נכס נולד",
                     "address": str(st.get("addr") or "").strip(), "owner": str(st.get("owner") or "").strip(),
                     "phone": str(st.get("ophone") or "").strip(), "tag": _CRM_MEET_TAG.get(st.get("tag") or "", ""),
-                    "state": "בוצע" if st.get("done") else "פתוח", "note": str(st.get("note") or "").strip(),
+                    "state": "בוצע" if st.get("done") else "פתוח",
+                    # [MEETS-SPLIT 09/12 אייל: 'כמה פגישות התקיימו וכמה לא'] פגישה שבוצעה בלי outcome (לפני השינוי) = התקיימה
+                    "outcome": ("לא התקיימה" if st.get("outcome") == "no_show" else "התקיימה")
+                               if (st.get("status") == "meeting" and st.get("done")) else "",
+                    "note": str(st.get("note") or "").strip(),
                     "created": float(st.get("meeting_at") or st.get("ts") or 0) or 0})   # [06/12] נקבעה = חותמת הקביעה, לא השמירה האחרונה
     return out
 
@@ -18020,12 +18111,13 @@ CRM_MODULES = {
         "title": "פגישות",
         "columns": [("date", "מועד", "date"), ("kind", "סוג", "text"), ("agent", "לסוכן", "text"), ("by", "תיאם", "text"),
                     ("source", "דרך", "text"), ("address", "כתובת", "text"), ("owner", "בעל הנכס", "text"), ("phone", "טלפון", "phone"),
-                    ("tag", "תגית", "text"), ("state", "מצב", "status"), ("note", "הערה", "long"), ("created", "נקבע ב", "date")],
-        "default_cols": ["date", "kind", "agent", "by", "source", "address", "owner", "phone", "state"],
+                    ("tag", "תגית", "text"), ("state", "מצב", "status"), ("outcome", "התקיימה?", "status"), ("note", "הערה", "long"),
+                    ("created", "נקבע ב", "date")],
+        "default_cols": ["date", "kind", "agent", "by", "source", "address", "owner", "phone", "state", "outcome"],
         "editable": [],
         "views": [("all", "כל הפגישות והפולו-אפ"), ("today", "היום"), ("upcoming", "קרובות (מהיום)"), ("meetings", "פגישות"),
                   ("followups", "פולו-אפ"), ("newborn", "מנכס נולד"), ("manual", "נקבעו ידנית"), ("coordinated", "תואמו ע\"י אחר"),
-                  ("done", "בוצעו")],
+                  ("done", "בוצעו"), ("visited", "התקיימו"), ("no_show", "לא התקיימו")],
     },
     "kits": {   # [03/12 אייל: 'טאב ב-CRM של התיק פרזנטציה בהתאמה מול אפי'] קריאה בלבד — הפעולות באפי
         "title": "תיקי פרזנטציה",
@@ -18448,7 +18540,9 @@ CRM_VIEWS = {
                  "newborn": lambda r, t: r.get("source") == "נכס נולד",
                  "manual": lambda r, t: r.get("source") == "ידני",
                  "coordinated": lambda r, t: bool(r.get("by")) and r.get("by") != r.get("agent"),
-                 "done": lambda r, t: r.get("state") == "בוצע"},
+                 "done": lambda r, t: r.get("state") == "בוצע",
+                 "visited": lambda r, t: r.get("outcome") == "התקיימה",
+                 "no_show": lambda r, t: r.get("outcome") == "לא התקיימה"},
     "kits": {"today": lambda r, t: _crm_day(r.get("date"), t),
              "preparing": lambda r, t: r.get("status") == "בהכנה",
              "pick": lambda r, t: r.get("status") == "לבחירת עסקאות",

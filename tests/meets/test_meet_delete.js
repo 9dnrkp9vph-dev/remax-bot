@@ -17,7 +17,7 @@ const calls = [];
 let confirmAns = true;
 const env = {
   MEETS: [{skey: 'אייל::manual:1', status: 'meeting', addr: 'נעמי שמר 18', date: '2026-10-23T10:00', agent: 'אייל'}],
-  MULTI: false,
+  MULTI: false, NOTES_OPEN: {},
   POST: (u, d) => { calls.push([u, d]); return Promise.resolve({ok: true}); },
   toast: (m) => calls.push(['toast', m]),
   load: () => calls.push(['load']),

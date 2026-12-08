@@ -32,33 +32,37 @@ const ctx = {MEETS: [
 vm.createContext(ctx);
 vm.runInContext([vr('CAL_SVG'), vr('FU_SVG'), vr('LATE_SVG'), fn('esc'), fn('parseWhen'), fn('dayDiff'), fn('whoLine'),
   fn('itemRow'), fn('meetMatches'), fn('draftRow'), blk, fn('dLabel'), fn('agentOk'), fn('fillAgents'), fn('setAgent'),
-  fn('rowsHtml'), fn('render'), fn('postponeMeet'), fn('doneMeet')].join('\n'), ctx);
+  fn('rowsHtml'), fn('isVisited'), fn('setTab'), fn('render'), fn('postponeMeet'), fn('doneMeet')].join('\n'), ctx);
 node('mq').value = '';
-vm.runInContext('render()', ctx);
+// [MEETS-SPLIT 09/12] פגישות ופולו-אפ בטאבים נפרדים — כאן טאב הפולו-אפ (רוב הנתונים), אחר כך פגישות
+vm.runInContext("setTab('fu')", ctx);
 let h = nodes.list.innerHTML;
 const pos = s => h.indexOf(s);
 assert(pos('באיחור — צריך לסגור') >= 0 && pos('באיחור — צריך לסגור') < pos('>היום<'), 'באיחור למעלה');
 assert(pos('>היום<') < pos('>בהמשך<'), 'היום לפני בהמשך');
 assert(h.includes('אחד העם 7') && h.includes('עוד 1 באיחור'), '4 באיחור: 3 מוצגים + עוד 1');
-assert(!h.includes('ארק אינשטיין'), 'מה שבוצע לא בבאיחור');
-assert(pos('הגדוד העברי 6') < pos('עוזי חיטמן 1') && pos('עוזי חיטמן 1') < pos('>בהמשך<'), 'היום לפי שעה');
-assert(h.includes('מחר · יום') && h.includes('בעוד שבוע ויותר') && !h.includes('ורד 28'), 'בהמשך מקובץ ומקופל');
-assert(h.includes('בוצעו (1)'));
-assert(nodes.cnt.textContent === '2 היום');
+assert(pos('עוזי חיטמן 1') > 0 && pos('עוזי חיטמן 1') < pos('>בהמשך<') && !h.includes('הגדוד העברי'), 'היום — רק פולו-אפ');
+assert(h.includes('מחר · יום') && !h.includes('ורד 28'), 'בהמשך מקובץ ומקופל');
+assert(h.includes('בוצעו (0)'));
+assert(nodes.cnt.textContent === '1 היום');
 assert(h.includes('postponeMeet(') && h.includes('doneMeet(') && h.includes('moreMeet('), 'כפתורים');
-assert((h.match(/>חייג</g) || []).length === 1, 'חייג רק בשל היום עם טלפון (לא בבאיחור)');
+assert((h.match(/>חייג</g) || []).length === 0, 'חייג לא בבאיחור');
 // פתיחת קבוצה
 vm.runInContext("FOLD_OPEN['d1']=true; render()", ctx); h = nodes.list.innerHTML;
 assert(h.includes('ורד 28') && h.includes('אחרי פגישה'));
-// בוצעו
-vm.runInContext('SHOW_DONE=true; render()', ctx); h = nodes.list.innerHTML;
-assert(h.includes('ארק אינשטיין') && !h.includes('באיחור') && h.includes('החזר לפעיל') && h.includes('חזרה ליומן'), 'בוצע בלי תווית באיחור');
-vm.runInContext('SHOW_DONE=false', ctx);
+// טאב פגישות: היום לפי שעה, חייג לשל היום עם טלפון, בעוד שבוע
+vm.runInContext("setTab('meet')", ctx); h = nodes.list.innerHTML;
+assert(h.includes('הגדוד העברי 6') && h.includes('בעוד שבוע ויותר') && !h.includes('ארק אינשטיין') && !h.includes('אחד העם'), 'טאב פגישות');
+assert((h.match(/>חייג</g) || []).length === 1, 'חייג רק בשל היום עם טלפון');
+// ביקרתי — פגישה ישנה שסומנה בוצע
+vm.runInContext("setTab('visit')", ctx); h = nodes.list.innerHTML;
+assert(h.includes('ארק אינשטיין') && !h.includes('באיחור') && h.includes('החזר לפעיל'), 'בוצע ישן בטאב ביקרתי בלי תווית באיחור');
+vm.runInContext("setTab('fu')", ctx);
 // בורר סוכן
 vm.runInContext('fillAgents()', ctx);
 assert(nodes.agSel.innerHTML.includes('כל הסוכנים') && nodes.agSel.innerHTML.includes('>רוני<') && nodes.agWrap.style.display === '');
 vm.runInContext("setAgent('מירי')", ctx); h = nodes.list.innerHTML;
-assert(h.includes('הגדוד העברי 6') && !h.includes('אחד העם') && !h.includes('באיחור — צריך'), 'סינון סוכן');
+assert(!h.includes('אחד העם') && !h.includes('באיחור — צריך'), 'סינון סוכן');
 vm.runInContext("setAgent('')", ctx);
 // חיפוש — גם בבוצע
 node('mq').value = 'ארק'; vm.runInContext('render()', ctx);

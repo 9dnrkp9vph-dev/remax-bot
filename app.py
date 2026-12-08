@@ -10489,6 +10489,19 @@ def _nb_owner_notes(row):
     return (m.group(2).strip() if m else dsc)[:1000]
 
 
+def _nb_meet_info(row):
+    """[MEETS-SPLIT 09/12 אייל] פרטי הנכס לכרטיס ביומן ופולו-אפ, משורת נכס נולד (בלי תמונה):
+    facts = שורת הפרטים מהמודעה ('דירה · 4 חד' · 110 מ"ר'), onotes = שאר טקסט המודעה, link = המודעה, price."""
+    row = row or {}
+    dsc = str(row.get("תיאור נכס", "") or "").strip()
+    m = re.match(r"^([^.\n]*·[^.\n]*)(?:\.\s*|\n|$)(.*)$", dsc, re.S)
+    facts = " · ".join(x.strip() for x in m.group(1).split("·") if x.strip()) if m else ""
+    link = str(row.get("קישור", "") or "").strip()
+    return {"link": link if link.startswith(("http://", "https://")) else "",
+            "price": _newborn_price(row.get("מחיר", "")) if row.get("מחיר") else "",
+            "facts": facts, "onotes": _nb_owner_notes(row) if dsc else ""}
+
+
 def _nb_cal_text(rec, row):
     """[20/10 אייל: 'שהפגישות ליומן מאפי יגיעו כמו מנדלן וואן'] → (כותרת, תיאור, מיקום).
     כותרת 'פגישה עם בעל נכס - <שם>'; המיקום = כתובת מלאה (נפתחת במפות); בתיאור: שורת הנכס
@@ -10514,6 +10527,9 @@ def _nb_cal_text(rec, row):
     lines = [kind + ": " + first + ((" " + price) if price else "")]
     if rec.get("ophone"):
         lines.append("טלפון: " + str(rec["ophone"]))
+    _lk = str(row.get("קישור", "") or "").strip()
+    if _lk.startswith(("http://", "https://")):   # [MEETS-SPLIT 09/12 אייל] 'שיהיה קישור לנכס בתוך היומן של גוגל'
+        lines.append("קישור לנכס: " + _lk)
     if rec.get("note") and str(rec["note"]).strip() != notes[:1000].strip():
         lines.append("הערה: " + str(rec["note"]))
     if notes:
@@ -11395,11 +11411,11 @@ def api_newborn_meetings():
                     "by": st.get("by", ""),   # מי תיאם את הפגישה/פולו-אפ (המתאם/מנהל שיצר)
                     "tag": st.get("tag", ""),   # 'before'/'after'/'' — קטגוריית פולו-אפ
                     "done": bool(st.get("done")),   # 'בוצע' (אחרי לחיצת וי)
+                    "outcome": st.get("outcome", ""),   # [MEETS-SPLIT 09/12] visited / no_show / talked
                     "addr": st.get("addr", ""), "skey": k,
                     "ophone": _oph, "wa": _wa, "owner": st.get("owner", ""), "note": st.get("note", "")})
         _pk = str(st.get("pkey", "") or "")
-        if not str(out[-1]["note"] or "").strip() and _pk and not _pk.startswith("manual:") and not _lite:
-            # פגישה ישנה בלי הערה — הערות בעל הנכס מהמודעה (תצוגה; נשמרות בעריכה הבאה)
+        if _pk and not _pk.startswith("manual:") and not _lite:
             if _nb_rows is None:
                 _nb_rows = {}
                 try:
@@ -11407,7 +11423,12 @@ def api_newborn_meetings():
                         _nb_rows.setdefault(_nb_key(_r), _r)
                 except Exception:
                     pass
-            out[-1]["note"] = _nb_owner_notes(_nb_rows.get(_pk))
+            _row = _nb_rows.get(_pk)
+            if _row:   # [MEETS-SPLIT 09/12] פרטי הנכס + 'תיק הנכס' (pk) — רק כשהנכס עוד בנכס נולד
+                out[-1].update(_nb_meet_info(_row), pk=_pk)
+            if not str(out[-1]["note"] or "").strip():
+                # פגישה ישנה בלי הערה — הערות בעל הנכס מהמודעה (תצוגה; נשמרות בעריכה הבאה)
+                out[-1]["note"] = _nb_owner_notes(_row)
     out.sort(key=lambda x: str(x.get("date", "")))
     return _etag_wrap({"ok": True, "results": out})
 
@@ -11557,6 +11578,8 @@ def api_newborn_status_done():
     d = request.get_json(silent=True) or {}
     skey = (d.get("skey", "") or "").strip()
     done = bool(d.get("done", True))
+    # [MEETS-SPLIT 09/12 אייל] מה קרה: ביקרתי בנכס / לא התקיימה (פגישה) / דיברתי איתו (פולו-אפ)
+    outcome = d.get("outcome") if d.get("outcome") in ("visited", "no_show", "talked") else ""
     if not skey:
         return jsonify({"ok": False, "reason": "no_key"}), 400
     m = (_load_config().get("nbStatus") or {})
@@ -11586,13 +11609,15 @@ def api_newborn_status_done():
         if not r: return
         r["done"] = done
         r["done_at"] = _sign_now_iso() if done else ""
+        r["outcome"] = outcome if done else ""
         if done: r["cal"] = []
         cfg["nbStatus"] = mm
     _config_mutate(_mut)
     _nb_result_bump()
+    _act = {"visited": "ביקרתי בנכס", "no_show": "פגישה לא התקיימה", "talked": "דיברתי עם בעל הנכס"}.get(outcome, "סימון בוצע")
     _log_activity(s.get("name", ""), s.get("role", ""), s.get("phone", ""),
-                  ("סימון בוצע" if done else "החזרה מבוצע") + " · פגישה/פולו-אפ", (rec.get("addr") or skey)[:80])
-    return jsonify({"ok": True, "done": done})
+                  (_act if done else "החזרה מבוצע") + " · פגישה/פולו-אפ", (rec.get("addr") or skey)[:80])
+    return jsonify({"ok": True, "done": done, "outcome": outcome if done else ""})
 
 # ── Exclusivity search ─────────────────────────────────────────────────────────
 def _web_num(v):
