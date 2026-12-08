@@ -1187,6 +1187,7 @@ html:not(.pwa) body:has(nav) main{ overflow:visible; overscroll-behavior:auto; }
   main:has(.briefBar) > .greet, main:has(.briefBar) > .stats,
   main:has(.briefBar) > .briefBar, main:has(.briefBar) > .care,
   main:has(.briefBar) > .gMini, main:has(.briefBar) > .hotMine{grid-column:1 / -1}
+  main:has(.briefBar) > .dcSide{display:flex}   /* [DC-SIDE 08/12] האתגר היומי בעמודה השמאלית — מחשב בלבד */
 }
 </style>"""
 
@@ -1795,6 +1796,27 @@ V2_DC_KIT = r'''<style>
 .dc .bot.done .eod{border-top-color:rgba(35,23,0,.35)}
 .dc .go{display:flex;gap:10px;align-items:center;justify-content:center;margin-top:10px}
 .dc .go .bMain{flex:1;max-width:260px;padding:12px 0}
+/* [DC-SIDE 08/12] ריבוע האתגר בבית — מחשב בלבד (מוצג רק בגריד של 1024+) */
+.dcSide{display:none;flex-direction:column;gap:7px;background:linear-gradient(165deg,#0E1D33,#1E3A5F 60%,#2C4C77);border-radius:20px;padding:14px;color:#fff;box-shadow:0 6px 20px rgba(30,58,95,.12)}
+.dcSide button{font-family:inherit;border:0;background:none;color:inherit;cursor:pointer;text-align:inherit;padding:0}
+.dcSide .sh2{display:flex;align-items:center;justify-content:space-between}
+.dcSide .k{font-size:11.5px;font-weight:700;color:#E4C56B}
+.dcSide .h{font-size:22px;font-weight:900;line-height:1.1}
+.dcSide .rg{width:52px;height:52px;position:relative;flex:none}
+.dcSide .rg svg{width:52px;height:52px;transform:rotate(-90deg)}
+.dcSide .rg b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#E4C56B;font-weight:900;font-size:14px}
+.dcSide .t{display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:6px 10px;min-height:52px}
+.dcSide .t.on{background:rgba(228,197,107,.14);border-color:rgba(228,197,107,.45)}
+.dcSide .ck{width:32px;height:32px;border-radius:10px;border:2.5px solid #E4C56B;display:flex;align-items:center;justify-content:center;flex:none;position:relative}
+.dcSide .ck::after{content:"";position:absolute;inset:-6px}
+.dcSide .ck svg{width:20px;height:20px;stroke:#231700;stroke-width:3.4;fill:none;stroke-linecap:round;stroke-linejoin:round;opacity:0}
+.dcSide .t.on .ck{background:#E4C56B}.dcSide .t.on .ck svg{opacity:1}
+.dcSide .tt{flex:1;min-width:0}
+.dcSide .tt b{display:block;font-size:14.5px;font-weight:800}
+.dcSide .t.on .tt b{color:#E4C56B}
+.dcSide .tt small{display:block;font-size:11.5px;color:#B5C5DA;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dcSide .bt{background:#2E6BD6;border-radius:13px;padding:9px;text-align:center;font-weight:800;font-size:14px}
+.dcSide .bt.done{background:linear-gradient(135deg,#C29435,#E4C56B);color:#231700}
 /* חלון הדוגמה */
 #dcOv{position:fixed;inset:0;background:rgba(5,10,20,.72);display:none;align-items:flex-end;justify-content:center;z-index:75;backdrop-filter:blur(3px)}
 #dcOv.show{display:flex}
@@ -1912,11 +1934,26 @@ function dcUpd(){
   el('dcBb').textContent = n === 5 ? 'סגרת את האתגר היומי' : left === 1 ? 'נשארה לך משימה אחת. סוגרים אותה?' : 'נשארו לך ' + wd[left] + '. יוצאים לדרך?';
   el('dcBs').textContent = n === 5 ? 'מחר מתחילים מחדש' : '';
 }
-function dcRefresh(){ if (typeof STORY !== 'undefined' && STORY.open && STORY.i === 0) dcUpd(); }
+function dcRefresh(){ if (typeof STORY !== 'undefined' && STORY.open && STORY.i === 0) dcUpd(); dcSideRender(); }
+function dcSideRender(){   // [DC-SIDE 08/12] אותם סימונים של הסטורי, בריבוע בבית (מחשב)
+  var box = el('dcSide'); if (!box) return;
+  var on = DC_IT.map(function(_, i){ return dcOn(i); }), n = on.filter(Boolean).length, left = 5 - n;
+  var wd = ['', 'משימה אחת', 'שתי משימות', 'שלוש משימות', 'ארבע משימות', 'חמש משימות'];
+  var h = '<div class="sh2"><div><div class="k">כל יום מחדש</div><div class="h">האתגר היומי</div></div>' +
+    '<div class="rg"><svg viewBox="0 0 58 58"><circle cx="29" cy="29" r="24" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="6"/>' +
+    (n ? '<circle cx="29" cy="29" r="24" fill="none" stroke="#E4C56B" stroke-width="6" stroke-linecap="round" stroke-dasharray="' + (150.8 * n / 5).toFixed(1) + ' 151"/>' : '') +
+    '</svg><b>' + n + '/5</b></div></div>';
+  DC_IT.forEach(function(it, i){
+    h += '<div class="t' + (on[i] ? ' on' : '') + '"><button class="ck" aria-label="סימון: ' + it.h + '" onclick="dcTog(' + i + ')">' + DC_CK + '</button>' +
+      '<button class="tt" onclick="dcEx(' + i + ')"><b>' + it.h + '</b><small>' + String(it.s).replace(/<[^>]+>/g, '') + '</small></button></div>';
+  });
+  h += '<div class="bt' + (n === 5 ? ' done' : '') + '">' + (n === 5 ? 'סגרת את האתגר היומי · מחר מתחילים מחדש' : left === 1 ? 'נשארה לך משימה אחת. סוגרים אותה?' : 'נשארו לך ' + wd[left] + '. יוצאים לדרך?') + '</div>';
+  box.innerHTML = h;
+}
 function dcTog(i){
   dcState();
   if (!DC_MAN[i] && dcAuto()[i]){ toast('סומן לבד לפי מה שעשית היום'); return; }
-  DC_MAN[i] = !DC_MAN[i]; dcPut('v2dc:', DC_MAN); dcUpd();
+  DC_MAN[i] = !DC_MAN[i]; dcPut('v2dc:', DC_MAN); dcUpd(); dcSideRender();
 }
 function dcFit(){   // [דרישת אייל] בלי גלילה — מקטינים כשהמסך נמוך, ומותחים את המשימות כשיש מקום
   var w = el('dcW'), b = el('storyBody'); if (!w || !b) return;
@@ -2324,6 +2361,8 @@ V2_HOME_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset=
         <div class="siteB"><button onclick="siteCopy()">העתק</button><button class="show" onclick="siteShow()">הצג</button></div>
       </div>
     </div>
+
+    <div class="dcSide" id="dcSide"></div>   <!-- [DC-SIDE 08/12 אייל: 'תבנה את א, רק בווב'] -->
 
     <span id="meetsSum" style="display:none"></span>
 
@@ -3186,6 +3225,7 @@ el('story').addEventListener('touchmove', function(e){
       try{ sessionStorage.setItem('v2BriefSess', '1'); localStorage.setItem(seenKey(), todayStr()); }catch(e){}
       openStory();   // הסטורי הוא מסך הפתיחה
     }
+    DC_MAN = null; DC_A = null; dcSideRender();   // [DC-SIDE] עכשיו ME ידוע — הסימונים של המשתמש הזה
     dcLoad();   // [DC 08/12] ספירת האתגר היומי ברקע
     loadData();   // [HOME-BUNDLE 06/11] כולל עסקאות פתוחות, נכס נולד והחייגן
   }).catch(function(){ location.replace('/v2'); });

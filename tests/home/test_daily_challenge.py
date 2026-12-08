@@ -50,6 +50,9 @@ for s in ("פניתי לנכס נולד", "שלחתי CMA ללקוח", "סימנ
           "cPLpMeM96JESguQ35ZYnbQ?me=1", "מעל 5,800 כניסות בחודש", "בוחרים נכס שירד מחיר או חדש מהיום"):
     assert s in KIT, s
 assert "המשרד מתחילת השנה" not in HOME   # הסיכום השנתי ירד מהסטורי
+# [DC-SIDE] ריבוע האתגר בבית — מחשב בלבד: מוסתר כברירת מחדל, מוצג רק בגריד של 1024+
+assert 'id="dcSide"' in HOME and ".dcSide{display:none" in KIT and "function dcSideRender()" in KIT
+assert "main:has(.briefBar) > .dcSide{display:flex}" in SRC
 
 # 3) תחביר + התנהגות ב-node על הקוד האמיתי
 html = HOME.replace("<!--DC_KIT-->", KIT).replace("<!--GOALS_KIT-->", C["V2_GOALS_KIT"])
