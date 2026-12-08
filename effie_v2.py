@@ -8033,8 +8033,9 @@ function render(){
     : ((AGE < 6 ? 'חודש ' + (AGE + 1) : '7+') + ' · ' + (BUCKETS[AGE] || 0) + ' נכסים');
   if (typeof NB_PIN !== 'undefined' && NB_PIN){   // [PUSH-OPEN] המודעה מההתראה בלבד
     var pin = ROWS.filter(function(r){ return r.key === NB_PIN; });
+    if (!pin.length && NB_PIN_ROW) pin = [NB_PIN_ROW];   // [MEETS-SPLIT 09/12] הגיעה מ-?k= לפני הרשימה (או ישנה מהחלון)
     var ph = '<div class="card" style="display:flex;align-items:center;gap:10px;padding:12px 14px">' +
-      '<div style="flex:1;font-weight:800;color:#1E3A5F">' + (pin.length ? 'המודעה מההתראה' : NB_FULL ? 'המודעה כבר לא ברשימה' : 'מחפש את המודעה…') + '</div>' +
+      '<div style="flex:1;font-weight:800;color:#1E3A5F">' + (pin.length ? 'המודעה מההתראה' : (NB_FULL || NB_PIN_GONE) ? 'המודעה כבר לא ברשימה' : 'מחפש את המודעה…') + '</div>' +
       '<button onclick="nbUnpin()" style="min-height:44px;padding:0 14px;border-radius:12px;border:1.5px solid #DCD6C8;background:#fff;font:inherit;font-weight:700;color:#1E3A5F;cursor:pointer">הצג את כל הנכסים</button></div>';
     pin.forEach(function(r, i){ try{ ph += nbCard(r, i); }catch(e){} });
     el('list').innerHTML = ph;
@@ -8089,6 +8090,7 @@ var NBF = 'drops';
 var NB_PIN = (function(){ try{ return new URLSearchParams(location.search).get('k') || ''; }catch(e){ return ''; } })();
 (function(){ try{ var f = new URLSearchParams(location.search).get('f');
   if (f === 'new' || f === 'all' || f === 'drops' || f === 'gone') NBF = f; }catch(e){} })();
+var NB_PIN_ROW = null, NB_PIN_GONE = false;
 function nbUnpin(){
   NB_PIN = ''; NB_SHOWN = 40;
   try{ history.replaceState(null, '', location.pathname); }catch(e){}
@@ -8200,6 +8202,12 @@ render = function(){
   }).catch(function(){ location.replace('/v2'); });
   fetch('/v2/api/office').then(function(r){ return r.json(); }).then(function(o){
     document.title = 'נכס נולד · ' + (o.name || '');
+  }).catch(function(){});
+  /* [MEETS-SPLIT 09/12 אייל: 'לוקח המון זמן למצוא את התיק נכס'] ?k= — המודעה לבד מהשרת, מיד, בלי לחכות לכל הרשימה */
+  if (NB_PIN) GET('/api/newborn?k=' + encodeURIComponent(NB_PIN) + _dealQs('&')).then(function(j){
+    var rs = (j && j.results) || [];
+    if (rs.length) NB_PIN_ROW = rs[0]; else if (j && j.ok) NB_PIN_GONE = true;
+    if (NB_PIN) render();
   }).catch(function(){});
   load();
   setInterval(load, 60000);   // מונה חי — Realtime מלא כשעוברים ל-Supabase

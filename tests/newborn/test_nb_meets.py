@@ -31,7 +31,7 @@ MGR = true;  (function(){ var contacted=''; %s out.mgr = contacted; })();
 console.log(JSON.stringify(out));""" % (blk, blk)
 o = json.loads(subprocess.run(["node", "-e", "var MGR;" + js], capture_output=True, text=True).stdout)
 check("תואמה פגישה · 16/11 09:00 · לסוכן רויטל גל" in o["mgr"], "מנהל/מתאמת — המועד ולמי תואמה")
-check('if ctx.get("mgr") else []' in src and src.count('"mgr": _nb_meet_scope(s)') == 2,
+check('if ctx.get("mgr") else []' in src and src.count('"mgr": _nb_meet_scope(s)') == 3,   # רשימה, חיפוש, ותיק בודד (?k=, 09/12)
       "סוכן רגיל — השרת לא שולח פגישות של אחרים (גם בחיפוש)")
 fv = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "nb_meet_visible")
 ns2 = {"_canon_key": lambda x: " ".join(str(x or "").split())}; exec(ast.get_source_segment(src, fv), ns2)

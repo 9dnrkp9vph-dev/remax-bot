@@ -11004,6 +11004,28 @@ def _nb_cache_put(key, val):
     _cache_put(key, val)
 _NB_BUCKETS = [(0, 30), (30, 60), (60, 90), (90, 120), (120, 150), (150, 180), (180, 10**9)]   # דליי ותק לפי חודשים — חייב להתאים ל-NB_AGE_BUCKETS בפרונט
 
+def _nb_pin_result(k, s, eff_name, rent_ok):
+    """[MEETS-SPLIT 09/12 אייל: 'לוקח המון זמן למצוא את התיק נכס'] /api/newborn?k= — רק המודעה הזו.
+    עד היום 'תיק הנכס' מהיומן (וקישור מפוש) חיכה לכל הרשימה (~2MB) עד שהמודעה נמצאה. מחפש במכירה,
+    ובהשכרה רק עם הרשאת השכרה; גם מודעה ישנה מחלון נכס נולד (הפגישה עליה עדיין קיימת)."""
+    rows = list(fetch_newborn() or [])
+    if rent_ok:
+        rows += list(fetch_newborn_rent() or [])
+    r = next((x for x in rows if _nb_key(x) == k), None)
+    if not r:
+        return {"ok": True, "results": [], "pin": k, "rentAllowed": rent_ok}
+    created = _newborn_created_epoch(r) or time.time()
+    ad = max(0, int((time.time() - created) / 86400))
+    pd_map = _price_dropped_map()
+    ctx = {"contacts": _fetch_newborn_contacts(), "statuses": _nb_statuses(), "fam_list": _famexcl_addr_list(),
+           "pd_map": pd_map, "pd_ts": _price_drop_ts_map(), "eff_name": eff_name, "phone9": _last9(s.get("phone", "")),
+           "notes_admin": (s["role"] == "admin" or _is_dev(s.get("phone", ""))), "mgr": _nb_meet_scope(s)}
+    out = _nb_row_out(r, ad, _nb_clean(r.get("עיר", "") or r.get("עיר / ישוב", "")),
+                      _nb_clean(r.get("רחוב1", "") or r.get("רחוב", "")), _nb_clean(r.get("שם בעל הנכס", "")),
+                      _nb_clean(r.get("משתמש", "") or r.get("סוכן 1", "")), _nb_price_key(r) in pd_map, ctx)
+    return {"ok": True, "results": [out], "pin": k, "rentAllowed": rent_ok}
+
+
 @app.route("/api/newborn", methods=["GET", "POST"])
 def api_newborn():
     s = _web_auth()
@@ -11034,6 +11056,9 @@ def api_newborn():
         if _deal and not _rent_ok:
             return jsonify({"ok": True, "count": 0, "results": [], "bucketCounts": [], "total": 0,
                             "rentAllowed": False, "deal": "rent"})
+        _pin_k = (request.args.get("k", "") or "").strip()
+        if _pin_k:   # [MEETS-SPLIT 09/12] 'תיק הנכס' — רק המודעה הזו, מיד
+            return jsonify(_nb_pin_result(_pin_k, s, eff_name, _rent_ok))
         _nbkey = "nbres:%d:%s:%s:%s:%s:%s:%s:%s" % (_NB_RESULT_VER[0], _last9(s.get("phone", "")), as_name, q, min_days, max_days, _lim, _deal)
         _nbc = _cache_get(_nbkey, _src_ttl(NEWBORN_SOURCE, 90, 12))
         if _nbc is not None:
