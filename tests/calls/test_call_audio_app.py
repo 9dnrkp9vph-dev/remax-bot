@@ -9,17 +9,34 @@ m = importlib.import_module("a" + "pp")
 c = m.app.test_client()
 assert c.get("/v2/api/calls/audio?id=x").status_code == 401          # בלי כניסה
 rows = [{"agent_phone": "0501112222", "event_id": "e1"}, {"agent_phone": "0509999999", "event_id": "e2"}]
-m._coord_ids = lambda: ({"507777777"}, set())
 agent = {"role": "agent", "name": "א", "phone": "501112222"}
 assert [r["event_id"] for r in m._calls_for_session(agent, rows)] == ["e1"]          # סוכן — רק שלו
 m._team_for = lambda n: ({"509999999"}, set())
 assert [r["event_id"] for r in m._calls_for_session(agent, rows)] == ["e1"]          # גם בצוות — לא של השותף
 assert len(m._calls_for_session({"role": "admin"}, rows)) == 2                        # מנהל — הכל
-assert m._calls_for_session({"role": "coordinator", "agents": ["509999999"]}, rows) == []   # מתאמת — כלום
-assert m._calls_for_session({"role": "agent", "phone": "507777777"}, rows) == []      # מתאמת לפי שיוך
+# מתאמת — רק השיחות שלה (לא של הסוכנים המשויכים)
+assert m._calls_for_session({"role": "coordinator", "phone": "509999999", "agents": ["501112222"]}, rows) == [rows[1]]
+assert m._calls_for_session({"role": "coordinator", "phone": "507777777", "agents": ["501112222"]}, rows) == []
 # ההרשאה בראוט: G['_calls_for_session'] (נבדק למעלה) — שיחה שלא ברשימה מחזירה 404
 src0 = open('effie_v2.py', encoding='utf-8').read()
 assert 'G["_calls_for_session"](s, G["web_fetch_raw"]("שיחות")' in src0
 src = open("effie_v2.py", encoding="utf-8").read()
 assert "playRec(' + i + ', this)" in src and "/v2/api/calls/audio?id=" in src
 print("ok")
+
+# [08/12] מסך השיחות של מתאמת: השיחות שלה (חייגן — על הטלפון שלה) + של הסוכנים המשויכים (טלפון או שם)
+calls = [{"agent_phone": "0526188660", "agent": "רוני", "event_id": "own", "received_at": "2026-12-07T12:00:00Z"},
+         {"agent_phone": "0544342829", "agent": "יאיר חנוכאייב", "event_id": "ag", "received_at": "2026-12-07T11:00:00Z"},
+         {"agent_phone": "", "agent": "עוז דנילוב", "event_id": "byname", "received_at": "2026-12-07T10:00:00Z"},
+         {"agent_phone": "0509999999", "agent": "אחר", "event_id": "other", "received_at": "2026-12-07T09:00:00Z"}]
+m._web_auth = lambda: {"role": "coordinator", "name": "רוני אלייב", "phone": "526188660",
+                       "agents": ["544342829"], "agent_names": ["עוז דנילוב"]}
+m.web_fetch_raw = lambda tab: calls if tab == "שיחות" else []
+m.get_signings = lambda: []
+m._fetch_hidden_calls = lambda: set()
+m._phones_for_name = lambda n: []
+j = c.get("/api/history").get_json()
+ids = sorted(x.get("id") for x in (j.get("calls") or []))
+want = sorted(m._call_uid(x) for x in calls[:3])
+assert ids == want, (ids, want)
+print("ok coord")
