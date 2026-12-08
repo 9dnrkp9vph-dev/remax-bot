@@ -226,19 +226,31 @@ class Store:
         return self._mutate(lambda d: self._end(d, pk, "cancelled", ts, cancelled_by=_s(by, 80),
                                                 cancelled_ts=float(ts)), ts)
 
-    def close(self, property_key, ts):
-        """done עם repost=true לנכס — הבקשה הפתוחה נסגרת. אין פתוחה → None."""
-        pk = key(property_key)
-        return self._mutate(lambda d: self._end(d, pk, "done", ts, closed_ts=float(ts)), ts)
+    @staticmethod
+    def _older(r, before):
+        """[ביקורת 08/12] done סוגר רק בקשה שנוצרה לפני שה-done הגיע לשרת (לבוט אין זמן משלו ב-done)."""
+        return before is None or float(r.get("ts") or 0) < float(before)
 
-    def close_by_url(self, fb_url, ts):
+    def close(self, property_key, ts, before=None):
+        """done עם repost=true לנכס — הבקשה הפתוחה נסגרת (רק אם נוצרה לפני before). אין כזו → None."""
+        pk = key(property_key)
+
+        def _f(d):
+            r = d["requests"].get(pk)
+            if not isinstance(r, dict) or not self._older(r, before):
+                return None
+            return self._end(d, pk, "done", ts, closed_ts=float(ts))
+        return self._mutate(_f, ts)
+
+    def close_by_url(self, fb_url, ts, before=None):
         """גיבוי: done על פוסט שהמפתח שלו לא נפתר — סגירה לפי הקישור ששמור בבקשה."""
         u = clean_url(fb_url)
         if not u:
             return []
 
         def _f(d):
-            pks = [pk for pk, r in d["requests"].items() if isinstance(r, dict) and clean_url(r.get("fb_url")) == u]
+            pks = [pk for pk, r in d["requests"].items()
+                   if isinstance(r, dict) and clean_url(r.get("fb_url")) == u and self._older(r, before)]
             return [self._end(d, pk, "done", ts, closed_ts=float(ts)) for pk in pks]
         return self._mutate(_f, ts)
 

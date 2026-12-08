@@ -134,6 +134,14 @@ S2.set_queue([{"property_key": "A"}], T0 + R.CLOSE_DAYS * 86400 + 1)
 ck(S2.get("B") is None and S2.get("C") is None and S2.get("A") is not None, S2.open_requests())
 ck(sorted(h["status"] for h in S2.history()) == ["expired", "expired"], S2.history())
 
+# --- [ביקורת] done סוגר רק בקשה שנוצרה לפני שה-done הגיע (before) ---
+S3 = R.Store(os.path.join(TMP, "c.json"))
+S3.set_queue([{"property_key": "A", "fb_url": "https://www.facebook.com/p/a"}], T0)
+S3.request("A", "eli", "queue", "x", "", T0 + 100)
+ck(S3.close("A", T0 + 101, before=T0 + 50) is None and S3.get("A"), "newer request survives close")
+ck(S3.close_by_url("https://www.facebook.com/p/a", T0 + 101, before=T0 + 50) == [] and S3.get("A"), "newer survives url close")
+ck(S3.close("A", T0 + 102, before=T0 + 101)["status"] == "done" and S3.get("A") is None, "older request closed")
+
 # --- קובץ פגום → StoreError, עותק .bad, ולא נדרס ---
 BAD = '{"queue": {"ts": 1, "items": ['
 open(path, "w").write(BAD)

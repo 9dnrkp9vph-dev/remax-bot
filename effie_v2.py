@@ -24990,13 +24990,14 @@ def register(app, G):
         if log: log.error(f"fb repost store unreadable: {e}")
         return jsonify({"ok": False, "reason": "store"}), 503
 
-    def _fb_repost_close(pk, fb_url):
-        """done עם repost=true → הבקשה הפתוחה נסגרת. כשל בקובץ לא מפיל את done (הפוש לסוכן חשוב יותר)."""
+    def _fb_repost_close(pk, fb_url, recv):
+        """done עם repost=true → הבקשה הפתוחה נסגרת — רק אם נוצרה לפני ש-done הגיע (recv).
+        כשל בקובץ לא מפיל את done (הפוש לסוכן חשוב יותר)."""
         try:
             st, now = G["_fb_repost_store"](), time.time()
-            if pk and st.close(pk, now):
+            if pk and st.close(pk, now, before=recv):
                 return
-            st.close_by_url(fb_url, now)
+            st.close_by_url(fb_url, now, before=recv)
         except Exception as e:
             if log: log.warning(f"fb repost close: {type(e).__name__}")
 
@@ -25201,6 +25202,7 @@ def register(app, G):
     @app.route("/v2/api/fbbot/done", methods=["POST"])
     def v2_api_fbbot_done():
         """גוף: {fb_url, account, groups, marketplace_url?, repost?}. תשובה: {ok, pushed, agent, reason?, dup?}."""
+        recv = time.time()   # [08/12] זמן ההגעה — done לא סוגר בקשת פרסום חוזר שנוצרה אחריו
         if not _fb_bot_ok():
             return _fb_bot_deny()
         G["_fb_tick"]()
@@ -25222,10 +25224,10 @@ def register(app, G):
             if errs:   # לא הצלחנו לבדוק — הבוט ינסה שוב (unknown_post = לא לנסות שוב)
                 return jsonify({"ok": False, "reason": "temporary"}), 503
             if repost:   # [08/12] פוסט ישן שהמפתח שלו לא נפתר — סגירת בקשת הפרסום החוזר לפי הקישור
-                _fb_repost_close(None, fb_url)
+                _fb_repost_close(None, fb_url, recv)
             return jsonify({"ok": False, "pushed": False, "reason": "unknown_post"})
         if repost:   # [08/12] הבוט פרסם שוב בקבוצות — הבקשה הפתוחה לנכס נסגרת
-            _fb_repost_close(pk, fb_url)
+            _fb_repost_close(pk, fb_url, recv)
         now = time.time()
         if mp_url:   # קישור המרקטפלייס לכרטיס "הנכסים שלי" — נשמר גם כשאין פוש
             def _mp(d):

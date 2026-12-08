@@ -34,6 +34,8 @@ class FakeDB:
     def enabled(self): return True
     def social_recent(self, days):
         if BROKEN.get("social"): raise RuntimeError("timeout")
+        if BROKEN.get("race"):   # בקשה חדשה שנוצרת בזמן שה-done כבר בטיפול (אחרי שהגיע)
+            BROKEN.pop("race"); A._fb_repost_store().request("K2", "eli", "now", "אייל", "", time.time())
         return [{"property_key": "K1", "fb_status": "ok", "fb_permalink": "https://www.facebook.com/remaxfamily1/posts/pfbidK1", "created_at": iso(NOW - 3600)},
                 {"property_key": "K2", "fb_status": "ok", "fb_permalink": "https://www.facebook.com/remaxfamily1/posts/pfbidK2", "created_at": iso(NOW - 3600)}]
     def video_recent(self, days): return []
@@ -77,8 +79,8 @@ c.post("/v2/api/fbbot/queue", json={"items": ITEMS}, headers=H)
 # --- approved: הבקשות הפתוחות ---
 r = c.get("/v2/api/fbbot/approved?date=2026-12-08", headers=H)
 ck(r.status_code == 200 and r.json == {"ok": True, "approved": []}, r.json)
-ST.request("K1", "Nadav", "now", "אייל", "0500000000", NOW)
-ST.request("K2", "eli", "queue", "נדב", "0541111111", NOW + 1)
+ST.request("K1", "Nadav", "now", "אייל", "0500000000", NOW - 30)
+ST.request("K2", "eli", "queue", "נדב", "0541111111", NOW - 20)
 ap = c.get("/v2/api/fbbot/approved", headers=H).json["approved"]
 ck([a["property_key"] for a in ap] == ["K1", "K2"], ap)
 ck(set(ap[0]) == {"property_key", "fb_url", "account", "mode", "approved_by", "approved_at"}, sorted(ap[0]))
@@ -110,7 +112,7 @@ ck([a["property_key"] for a in c.get("/v2/api/fbbot/approved", headers=H).json["
 # done על פוסט לא מוכר (מעבר ל-90 יום) — סגירה לפי הקישור ששמור בבקשה
 OLD = "https://www.facebook.com/remaxfamily1/posts/pfbidOLD"
 c.post("/v2/api/fbbot/queue", json={"items": [{"property_key": "K7", "fb_url": OLD}]}, headers=H)
-ST.request("K7", "eli", "queue", "נדב", "", NOW + 2)
+ST.request("K7", "eli", "queue", "נדב", "", NOW - 10)
 r = c.post("/v2/api/fbbot/done", json={"fb_url": OLD, "account": "eli", "groups": 2, "repost": True}, headers=H).json
 ck(r.get("reason") == "unknown_post", r)
 ck(ST.get("K7") is None, "closed by url")
@@ -121,6 +123,15 @@ ck(r.status_code == 503 and ST.get("K2") is not None, "temporary keeps request")
 BROKEN.clear()
 r = c.post("/v2/api/fbbot/done", json={"fb_url": U2, "account": "eli", "groups": 2, "repost": "true"}, headers=H).json
 ck(r.get("ok") and ST.get("K2") is None, ("closed K2", r))
+
+# --- [ביקורת] done שהגיע לפני שהבקשה נוצרה לא סוגר אותה ---
+c.post("/v2/api/fbbot/queue", json={"items": ITEMS}, headers=H)
+BROKEN["race"] = True
+r = c.post("/v2/api/fbbot/done", json={"fb_url": U2, "account": "eli", "groups": 2, "repost": True}, headers=H).json
+ck(r.get("ok") and ST.get("K2") is not None and ST.get("K2")["mode"] == "now", ("request created after done survives", r))
+time.sleep(0.01)
+c.post("/v2/api/fbbot/done", json={"fb_url": U2, "account": "eli", "groups": 2, "repost": True}, headers=H)
+ck(ST.get("K2") is None, "next done closes it")
 
 # --- קובץ פגום → 503 store בנתיבי הבוט, done ממשיך לעבוד ---
 open(os.path.join(TMP, "fb_repost.json"), "w").write("{bad")
