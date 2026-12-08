@@ -3,7 +3,7 @@
 // @namespace    eyal-yad2-sync
 // @updateURL    https://script.google.com/macros/s/AKfycbxNnLyvMp2YicxUnRhQvcL2R2RC9pQ8L-XnvAL-2LM0BZT8CNEfCgakCHE4dcaxClnW/exec?key=crm-MuB-0WpGaAQ0m8l8T_f4&script=1
 // @downloadURL  https://script.google.com/macros/s/AKfycbxNnLyvMp2YicxUnRhQvcL2R2RC9pQ8L-XnvAL-2LM0BZT8CNEfCgakCHE4dcaxClnW/exec?key=crm-MuB-0WpGaAQ0m8l8T_f4&script=1
-// @version      16.2
+// @version      16.3
 // @description  Auto-scrape 07:00-23:00 (random edges) + Secretary panel + network JSON recorder + סורק בלעדיות משרדים (2×יום).
 // @match        https://plus.yad2.co.il/*
 // @match        https://www.yad2.co.il/realestate/*
@@ -53,7 +53,7 @@ const SECRET='yad2-d8DTagQ78wnBzt83xX-AZ3Pa';
 const MIN_DELAY_MIN=8, MAX_DELAY_MIN=30, CHECK_MIN=25; // ריענון אוטומטי נדיר יותר = טביעת רגל נמוכה יותר
 const FETCH_TIMEOUT_MS=25000;   // בקשה שלא חוזרת (חיבור תקוע) — נכשלת במקום להקפיא את הסריקה
 const SCAN_MAX_MIN=20;   // גדל עם תקציב הפגינציה — אחרת שומר-הראש מרענן סריקה תקינה          // סריקה שנמשכת יותר מזה = תקועה → ריענון דף (מנקה הכול ומתחיל מחדש)
-var VER='16.2'; // מוצג בפאנל ונשלח בסימן-החיים — כדי לדעת מרחוק איזו גרסה באמת רצה
+var VER='16.3'; // מוצג בפאנל ונשלח בסימן-החיים — כדי לדעת מרחוק איזו גרסה באמת רצה
 var POST_RETRY_WAITS=[20000,45000]; // שמירה שנפלה על תקלת-גוגל רגעית: שני ניסיונות נוספים
 // v13.15: שמירה של ~1,800 שורות לוקחת לשרת יותר מ-60ש׳ (קריאת גיליון + כתיבות תא-תא + העברה לאפליקציה).
 // ב-60ש׳ הסורק התייאש, שלח שוב את כל השורות (פעמיים) — כל סריקה נשמרה 2-3 פעמים והפאנל דיווח
@@ -3322,6 +3322,16 @@ try{window.__ysExclSchedule=exclSchedule;window.__ysExclDue=exclDue;window.__ysE
 // ===== סימן-חיים + התאוששות SMS אוטומטית =====
 var LOGIN_PHONE='0505709865';  // הנייד שממלאים אוטומטית בכניסה מחדש
 var HB_MIN=10, lastHB=0, lastFill=0;
+// v16.3 (08/12, צילום אייל): עמוד 'Are you for real?' (hCaptcha של יד2) נפתח בטאב עצמו אחרי ריענון/טאב חדש.
+// הסורק המשיך לדווח 'ok' והכל עמד בשקט שעות. עכשיו: מזהים את העמוד, מדווחים 'captcha' (מייל לאייל)
+// ולא נוגעים בדף — לא מרעננים ולא סורקים עד שאדם מסמן 'אני לא רובוט' ולוחץ Submit.
+var captchaSince=0;
+function looksCaptchaPage(){
+  try{
+    var t=(document.title||'')+' '+((document.body&&document.body.innerText)||'').slice(0,4000);
+    return /Are you for real|Captcha Digest/i.test(t);
+  }catch(e){ return false; }
+}
 // זהות מכונה קצרה (מק/ווינדוס + 4 תווים אקראיים, נשמרת מקומית). נוסעת בסימן-החיים
 // כדי שאפשר יהיה לראות מרחוק איזו מכונה סורקת — ואם שתיים סורקות במקביל, זה יתגלה מיד.
 function machineId(){
@@ -3347,6 +3357,7 @@ function scanOwnerMsg(){
   return 'סריקה מושבתת במכונה הזו'+(o?(' — הבעלות על '+o):'')+'. אפשר להעביר אותה מה-CRM';
 }
 function postHB(status){
+  try{ if((status||'ok')==='ok' && looksCaptchaPage()) status='captcha'; }catch(e){}
   // last = תמצית מצב הסריקה (נקרא מרחוק ב-?health=1) כדי שנדע אם היא רצה/נתקעה בלי גישה למכשיר
   // הגרסה נוסעת עם סימן-החיים: ?health=1 מגלה מרחוק איזו גרסה רצה על כל מכונה
   var last='v'+VER+' '+machineId()+' · '+(scanStart?'סורק כרגע · ':'')+(lastScanMsg||'');
@@ -3396,6 +3407,13 @@ function tryAutoLogin(){
   pollCode(); // בכל מקרה — אם הקוד כבר הוזן בטופס, נכניס אותו
 }
 function healthTick(){
+  if(looksCaptchaPage()){ // v16.3: עמוד אימות פתוח — לא מרעננים (ריענון רק יקפיץ אותו שוב), רק מדווחים
+    var nc=Date.now();
+    if(!captchaSince){ captchaSince=nc; log('🛑 יד2 מציג "אני לא רובוט" — הסריקה עומדת עד שמסמנים ולוחצים Submit'); lastHB=0; }
+    if(nc-lastHB>HB_MIN*60000){ lastHB=nc; postHB('captcha'); }
+    return;
+  }
+  if(captchaSince){ captchaSince=0; lastHB=0; }
   if(scanWatchdog())return; // סריקה תקועה → ריענון; אין טעם להמשיך את הבדיקות
   var lo=looksLoggedOut()||!!npAuthLost, now=Date.now();
   if(now-lastHB>HB_MIN*60000 || lo){ lastHB=now; postHB(lo?'logged_out':'ok'); }
