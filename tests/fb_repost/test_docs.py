@@ -33,4 +33,7 @@ ck("`date` מתקבל לידיעה בלבד" not in doc, "old date wording remov
 ck("בקשה חדשה נדחית" not in doc, "old blocked wording removed")
 ck(any(l.startswith("- 08/12:") and "first_time" in l and "לא לפני" in l and "/v2/fbrepost" in l
        for l in cl.splitlines()), "CLAUDE.md decision line (all properties)")
+# [ביקורת C1] נכס לא פעיל לא יוצא גם כשהוא ברשימת הבוט; גיליון שלא נקרא → רשימה ריקה עם note
+for t in ('"note": "office_unavailable"', "גם אם הוא עדיין ברשימה", "property_key` של הפריטים", "כבר לא פעיל"):
+    ck(t in a, ("approved doc missing (C1)", t))
 print("OK", n)

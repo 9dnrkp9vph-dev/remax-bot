@@ -114,22 +114,22 @@ ck(all(i["can_now"] is False for i in j["items"]) and j["can_now"] is False, "ag
 ck(m["K1"]["can_queue"] and m["K7"]["can_queue"] and m["K2"]["can_queue"], "agent queue (blocked too)")
 j = L(COORD)
 m = by(j)
-ck(set(m) == {"K3", "K4", "K6", "K9"}, sorted(m))                # K9 — רק ברשימת הבוט (שם הסוכן מהבוט)
-ck(m["K3"]["status"] == "b" and m["K3"]["fb_url"] == U("K3") and m["K4"]["status"] == "c" and m["K9"]["status"] == "a", m)
+ck(set(m) == {"K3", "K4", "K6"}, sorted(m))                      # [C1] K9 — ברשימת הבוט אבל לא בגיליון → לא פעיל, מוסתר
+ck(m["K3"]["status"] == "b" and m["K3"]["fb_url"] == U("K3") and m["K4"]["status"] == "c", m)
 ck(m["K4"]["fb_url"] == "" and m["K4"]["can_now"] is False and m["K4"]["can_queue"] is False, m["K4"])   # פוסט שנכשל לא נחשב
 ck(m["K4"]["link_props"] == {"m": "mine", "q": "<b>האלה</b> 2"}, m["K4"]["link_props"])
 ck(m["K3"]["link_props"] is None and m["K3"]["can_now"] and m["K3"]["can_queue"], m["K3"])
 ck(sorted(j["agents"]) == ["גל", "רפי"], j["agents"])
 j = L(ADMIN)
 m = by(j)
-ck(set(m) == {"K1", "K2", "K3", "K4", "K6", "K7", "K9"}, sorted(m))
+ck(set(m) == {"K1", "K2", "K3", "K4", "K6", "K7"}, sorted(m))
 ck(m["K2"]["can_now"] is False and m["K2"]["can_queue"] is True, "blocked: queue only")
 ck(m["K2"]["recent"] is True and m["K1"]["recent"] is False and m["K3"]["recent"] is False, "recent = published this week")
 ck(m["K4"]["link_props"]["m"] == "office", m["K4"]["link_props"])
 ck(m["K2"]["agents"] == ["דנה", "נדב"], m["K2"])
 # מיון: לא פורסם (b, ואז c) ← פורסם, מהסבב הישן לחדש
 ks = [i["property_key"] for i in j["items"]]
-ck(ks[:3] == ["K3", "K6", "K7"] and ks[3] == "K4" and ks[4:] == ["K1", "K9", "K2"], ks)
+ck(ks[:3] == ["K3", "K6", "K7"] and ks[3] == "K4" and ks[4:] == ["K1", "K2"], ks)
 
 # --- בקשה: אין פוסט בדף → no_page_post; ירד מפרסום → not_found; לא שלו → 403 ---
 r = REQ(COORD, "K4", "eli", "queue")
@@ -138,6 +138,8 @@ r = REQ(ADMIN, "K5", "eli", "queue")
 ck(r.status_code == 404 and r.json["reason"] == "not_found", r.json)
 r = REQ(AGENT, "K3", "eli", "queue")
 ck(r.status_code == 403 and r.json["reason"] == "forbidden", r.json)
+r = REQ(ADMIN, "K9", "eli", "queue")   # [C1] ברשימת הבוט, לא בגיליון
+ck(r.status_code == 404 and r.json["reason"] == "not_found", r.json)
 # --- חלון "לא לפני": היום עד +60 ---
 for bad in (day(-1), day(61), "junk", "08/12/2026"):
     r = REQ(COORD, "K3", "eli", "queue", bad)
@@ -188,8 +190,14 @@ ROWS[6].pop("ירד מפרסום")
 
 # --- גיליון הנכסים לא נקרא: הבוט לא מקבל נכסים שלא פורסמו (לא ידוע אם פעילים); רשימת הבוט ממשיכה ---
 OFF["fail"] = True
-a = AP()
-ck("K6" not in a and "K2" in a, a)
+SESS["v"] = None
+A._fbr_page_cache["map"] = None
+j = c.get("/v2/api/fbbot/approved", headers=BOT).json
+ck(j == {"ok": True, "approved": [], "note": "office_unavailable"}, j)   # [C1] לא מסתכנים בנכס שנמכר
+j = L(ADMIN)
+ck("office_rows" in j["errors"] and j["items"] and all(not i["can_queue"] and not i["can_now"] for i in j["items"]), j)
+r = REQ(ADMIN, "K1", "eli", "queue")
+ck(r.status_code == 503 and r.json["reason"] == "temporary", r.json)
 OFF["fail"] = False
 # --- מקור הפוסטים בדף נפל: המסך מסמן, ובקשה לנכס שלא בתור → 503 temporary ---
 BROKEN["social"] = True
@@ -198,4 +206,23 @@ ck(j["errors"] and by(j)["K1"]["status"] == "a", j.get("errors"))
 r = REQ(ADMIN, "K3", "eli", "queue")
 ck(r.status_code == 503 and r.json["reason"] == "temporary", r.json)
 BROKEN.clear()
+
+# --- [C1] נכס ברשימת הבוט עם בקשה פתוחה שנמכר / ירד מפרסום: לא לבוט, לא לבקשה חדשה, במסך "לא פעיל" + ביטול ---
+r = REQ(ADMIN, "K1", "eli", "queue", day(3))
+ck(r.status_code == 200, r.json)
+ck("K1" in AP("?date=" + day(3)), "active → sent")
+ROWS[0]["ירד מפרסום"] = "ירד"
+ck("K1" not in AP("?date=" + day(3)), "sold, still in bot queue → not sent")
+it = by(L(ADMIN))["K1"]
+ck(it["gone"] is True and it["request"]["held"] == "gone" and not it["can_queue"] and not it["can_now"], it)
+r = REQ(ADMIN, "K1", "eli", "now")
+ck(r.status_code == 404 and r.json["reason"] == "not_found", r.json)
+del ROWS[0]   # אחרי 3 ימים השורה יוצאת מהמקור — עדיין לא פעיל
+ck("K1" not in AP("?date=" + day(3)), "gone from office rows → not sent")
+it = by(L(ADMIN))["K1"]
+ck(it["gone"] is True and it["status"] == "a" and it["request"]["held"] == "gone", it)
+ck(REQ(ADMIN, "K1", "eli", "queue").status_code == 404, "not requestable")
+SESS["v"] = ADMIN
+ck(c.post("/v2/api/fbrepost/cancel", json={"property_key": "K1"}).status_code == 200, "cancel")
+ck("K1" not in by(L(ADMIN)), "no request → hidden")
 print("OK", n)

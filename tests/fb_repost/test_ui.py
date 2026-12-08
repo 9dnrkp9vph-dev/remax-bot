@@ -118,7 +118,7 @@ ck("עוד לא פורסם בקבוצות" in card(a, "K7"), card(a, "K7"))
 k8 = card(a, "K8")
 ck("אין פוסט בדף העסקי" in k8 and ">לפרסום בדף ›<" in k8 and "להכניס לתור" not in k8 and "<select" not in k8, k8)
 ck('data-act="props" data-m="mine" data-q="&lt;b&gt;האלה&lt;/b&gt; 2"' in k8, k8)
-ck("כבר לא ברשימה" in card(a, "K6") and "<select" not in card(a, "K6"), card(a, "K6"))
+ck("כבר לא פעיל" in card(a, "K6") and "<select" not in card(a, "K6"), card(a, "K6"))
 # בריחה
 ck("&lt;img src=x onerror=alert(1)&gt; 5" in a and "<img src=x" not in a, "street escaped")
 ck("דנה &lt;b&gt;" in a and "&lt;i&gt;החשבון מושהה&lt;/i&gt;" in a and "אייל &quot;ה&quot;" in a, "escaped fields")
@@ -132,7 +132,7 @@ ck("ממתין — ייצא אחרי שהחסימה תסתיים" in card(a, "K1
 # "עכשיו" על נכס שנחסם אחרי הבקשה — נשאר עם הסיבה
 ck("לא נשלחת לבוט: &lt;i&gt;החשבון מושהה&lt;/i&gt;" in card(a, "K3"), card(a, "K3"))
 ck("לא נשלחת לבוט: פג תוקף" in card(a, "K5") and ">בטל<" in card(a, "K5"), card(a, "K5"))
-ck("לא נשלחת לבוט: כבר לא ברשימה" in card(a, "K6"), card(a, "K6"))
+ck("לא נשלחת לבוט: הנכס כבר לא פעיל" in card(a, "K6"), card(a, "K6"))
 ck("לא נשלחת לבוט" not in card(a, "K2"), "active request has no held note")
 # בחירת חשבון: ברירת המחדל = suggested_account כשהוא ברשימה; סוכן — רק המוצע + שלו
 ck('<option value="eli" selected>' in k1 and 'value="yarin"' in k1, k1)

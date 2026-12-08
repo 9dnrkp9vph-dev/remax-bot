@@ -141,8 +141,11 @@ def _iso(ts):
 
 def held(rec, queue, now, today=None, active=None):
     """למה בקשה פתוחה לא נשלחת לבוט: "" (נשלחת) · "future" (לא לפני — עוד לא הגיע) · "expired" (14 יום מ-not_before)
-    · "blocked" (ברשימת הבוט וחסום) · "gone" (לא ברשימת הבוט ולא בנכסים הפעילים; active=None — לא ידוע → gone)
+    · "blocked" (ברשימת הבוט וחסום) · "gone" (לא פעיל במשרד כש-active ידוע — גם אם עדיין ברשימת הבוט;
+      לא ברשימת הבוט ו-active=None (לא ידוע) → gone)
     · "no_post" (לא ברשימת הבוט ואין קישור לפוסט בדף). today — "היום" בישראל (ברירת מחדל: מ-now)."""
+    if active is not None and rec.get("property_key") not in active:
+        return "gone"   # [ביקורת C1] לא פעיל במשרד — גובר על כל סיבה אחרת (גם אם עדיין ברשימת הבוט)
     if not_before_of(rec) > (today or il_date(now)):
         return "future"
     if now - _start(rec) >= EXPIRE_DAYS * 86400:
@@ -150,8 +153,8 @@ def held(rec, queue, now, today=None, active=None):
     item = next((i for i in (queue or {}).get("items") or [] if i.get("property_key") == rec.get("property_key")), None)
     if item is not None:
         return "blocked" if item.get("blocked_reason") else ""
-    if active is None or rec.get("property_key") not in active:
-        return "gone"
+    if active is None:
+        return "gone"   # לא ברשימת הבוט ולא ידוע אם פעיל
     return "" if rec.get("fb_url") else "no_post"
 
 

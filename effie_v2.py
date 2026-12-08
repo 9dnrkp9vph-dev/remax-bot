@@ -13862,7 +13862,7 @@ function fbrMatch(it, q, f, ag){
 }
 function fbrGroups(n){ n = Number(n || 0); return n === 1 ? 'קבוצה אחת' : n + ' קבוצות'; }
 function fbrStatus(it){
-  if (it.gone) return '<div class="st c">כבר לא ברשימה</div>';
+  if (it.gone) return '<div class="st c">כבר לא פעיל</div>';
   if (it.status === 'a'){
     var d = fbrDM(it.last_round_at);
     return '<div class="st a">פורסם בקבוצות' + (d ? ' ' + d : '') + ' · ' + esc(fbrGroups(it.last_round_groups)) + '</div>';
@@ -13887,7 +13887,7 @@ function fbrRowHtml(it, j){
     h += '<div class="rq">' + fbrChip(r) +
       '<span class="who">' + esc(r.account_label || r.account) + ' · ביקש/ה: ' + esc(r.approved_by || '') + '</span>' +
       '<button class="b sec sm" data-act="cancel" data-k="' + k + '">בטל</button></div>';
-    var why = r.held === 'expired' ? 'פג תוקף' : r.held === 'gone' ? 'כבר לא ברשימה'
+    var why = r.held === 'expired' ? 'פג תוקף' : r.held === 'gone' ? 'הנכס כבר לא פעיל'
       : r.held === 'no_post' ? 'אין פוסט בדף העסקי'
       : (r.held === 'blocked' && r.mode !== 'queue') ? (bl || 'הנכס חסום כרגע') : '';
     if (why) h += '<div class="lr">לא נשלחת לבוט: ' + esc(why) + '</div>';
@@ -25130,14 +25130,19 @@ def register(app, G):
         """[08/12 אייל] בקשות פתוחות שמוכנות לבוט: "לא לפני" <= היום (date של הבוט, אם נשלח, הוא "היום"),
         לא פגו (14 יום מ-not_before), והנכס — ברשימת הבוט ולא חסום, או לא ברשימה אבל פעיל במשרד ויש לו פוסט בדף
         (first_time=true — הבוט עוד לא פרסם אותו בקבוצות). החשבון שנבחר גובר על החשבון של הפוסט.
-        גיליון הנכסים לא נקרא → נכסים שלא ברשימת הבוט לא יוצאים (לא ידוע אם עדיין פעילים)."""
+        [ביקורת C1] נכס שלא פעיל במשרד (נמכר / ירד מפרסום / לא בגיליון) לא יוצא גם אם עדיין ברשימת הבוט.
+        גיליון הנכסים לא נקרא → רשימה ריקה עם note=office_unavailable (לא ידוע מה פעיל)."""
         if not _fb_bot_ok():
             return _fb_bot_deny()
         now = time.time()
         today = str(request.args.get("date") or "").strip()
         if not _fbr._day(today):
             today = _fbr.il_date(now)
-        act = {pk for pk, (_row, on) in _fbr_office(label="fbbot approved").items() if on}
+        oerr = []
+        office = _fbr_office(label="fbbot approved", errors=oerr)
+        if oerr:   # [ביקורת C1] לא ידוע מה פעיל — לא מסתכנים בנכס שנמכר; הבוט ינסה בסבב הבא
+            return jsonify({"ok": True, "approved": [], "note": "office_unavailable"})
+        act = {pk for pk, (_row, on) in office.items() if on}
         out = []
         for r in G["_fb_repost_store"]().eligible(now, today=today, active=act):
             o = {k: r.get(k) or "" for k in ("property_key", "fb_url", "account", "mode", "approved_by", "approved_at",
@@ -25329,7 +25334,7 @@ def register(app, G):
             bl = it.get("blocked_reason") or ""
             lr = it.get("last_round_at") or ""
             lr_ts = _fb_parse_since(lr) if lr else None
-            ok = status in ("a", "b") and not gone
+            ok = status in ("a", "b") and not gone and "office_rows" not in errors   # גיליון לא נקרא → בלי בקשות
             return {"property_key": pk, "street": street, "number": number, "city": city,
                     "agent": " · ".join(agents), "agents": agents, "status": status, "fb_url": fb_url,
                     "last_round_at": lr, "last_round_groups": it.get("last_round_groups") or 0,
@@ -25349,11 +25354,15 @@ def register(app, G):
                 continue
             seen.add(pk)
             items.append(row_out(pk, row, it, reqs.get(pk), not on))   # לא פעיל = רק כשיש בקשה פתוחה
-        for pk, it in qmap.items():   # ברשימת הבוט אבל לא בגיליון (או שהגיליון לא נקרא) — לפי שם הסוכן מהבוט
+        office_ok = "office_rows" not in errors
+        for pk, it in qmap.items():   # ברשימת הבוט אבל לא בגיליון — לפי שם הסוכן מהבוט
             if pk in seen or pk in office or not owns(pk, it.get("agent")):
                 continue
+            # [ביקורת C1] הגיליון נקרא והנכס לא בו → לא פעיל: מוצג רק עם בקשה פתוחה ("כבר לא פעיל" + ביטול)
+            if office_ok and pk not in reqs:
+                continue
             seen.add(pk)
-            items.append(row_out(pk, None, it, reqs.get(pk), False))
+            items.append(row_out(pk, None, it, reqs.get(pk), office_ok))
         for pk, r in reqs.items():   # בקשה פתוחה לנכס שכבר לא ברשימה — מוצגת, ניתנת לביטול
             if pk in seen or not owns(pk, r.get("agent")):
                 continue
@@ -25403,9 +25412,9 @@ def register(app, G):
         item = next((i for i in st.queue()["items"] if i.get("property_key") == pk), None)
         row, on = office.get(pk, (None, False))
         extra = None
+        if errors:   # [ביקורת C1] לא ידוע אם הנכס עדיין פעיל
+            return jsonify({"ok": False, "reason": "temporary"}), 503
         if item is None:
-            if errors:
-                return jsonify({"ok": False, "reason": "temporary"}), 503
             if row is None or not on:
                 return jsonify({"ok": False, "reason": "not_found"}), 404
             if not owns(pk, ""):
@@ -25421,7 +25430,7 @@ def register(app, G):
                      "city": str(row.get("עיר / ישוב") or "").strip(),
                      "agent": " · ".join(_fbr_agents(row)), "fb_url": url}
         else:
-            if row is not None and not on:   # ירד מפרסום / נמכר — לא מבקשים גם אם עדיין ברשימת הבוט
+            if not on:   # [ביקורת C1] ירד מפרסום / נמכר / לא בגיליון — לא מבקשים גם אם עדיין ברשימת הבוט
                 return jsonify({"ok": False, "reason": "not_found"}), 404
             if not owns(pk, item.get("agent")):
                 return jsonify({"ok": False, "reason": "forbidden"}), 403

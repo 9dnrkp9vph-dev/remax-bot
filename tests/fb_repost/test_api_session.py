@@ -34,7 +34,8 @@ A._phones_for_name = lambda name: []
 SP.soc_office_rows = lambda G: [
     {"מספר מודעה": "K1", "סוכן 1": "נדב", "סוכן 2": ""},
     {"מספר מודעה": "K2", "סוכן 1": "דנה", "סוכן 2": "נדב"},
-    {"מספר מודעה": "K3", "סוכן 1": "רפי", "סוכן 2": ""}]
+    {"מספר מודעה": "K3", "סוכן 1": "רפי", "סוכן 2": ""},
+    {"מספר מודעה": "K4", "סוכן 1": "גל", "סוכן 2": ""}]   # [ביקורת C1] נכס שלא בגיליון = לא פעיל (נבדק ב-test_all_props)
 
 AGENT = {"phone": "0541111111", "name": "נדב", "role": "agent"}
 DANA = {"phone": "0542222222", "name": "דנה", "role": "agent"}
@@ -84,7 +85,7 @@ j = L(AGENT)
 ck(j["ok"] and keys(j) == ["K1", "K2"] and j["can_now"] is False, j)   # K2 — סוכן 2 בגיליון
 ck(keys(L(DANA)) == ["K2"] and L(DANA)["can_now"] is False)
 j = L(COORD)
-ck(keys(j) == ["K3", "K4"] and j["can_now"] is True, j)                 # K4 — לפי שם הסוכן מהבוט (לא בגיליון)
+ck(keys(j) == ["K3", "K4"] and j["can_now"] is True, j)
 ck(keys(L(ADMIN)) == ["K1", "K2", "K3", "K4"] and L(ADMIN)["can_now"] is True)
 ck(keys(L(DEV)) == ["K1", "K2", "K3", "K4"] and L(DEV)["can_now"] is True)
 acc = L(ADMIN)["accounts"]
