@@ -969,6 +969,24 @@ def register_site(app, G, store=None):
         G["_log_activity"](s.get("name", ""), s.get("role", ""), s.get("phone", ""), what, (where + " · " + key).strip(" ·"))
         return jsonify({"ok": True, field: new_val})
 
+    def site_unsold(key, who=""):
+        """[08/12 אייל — עוז, מנחם בגין] סוכן שמסמן נכס חם אומר שהנכס בשיווק: מבטל 'נמכר' באתר אם סומן.
+        מחזיר True אם בוטל סימון."""
+        key = str(key or "").strip()[:80]
+        if not key:
+            return False
+        rows = st().all()
+        cur = next((dict(r.get("data") or {}) for r in rows if r.get("kind") == "prop" and str(r.get("key")) == key), None)
+        if not cur or not cur.get("sold"):
+            return False
+        cur["sold"] = False
+        cur.pop("sold_row", None)
+        return bool(st().put("prop", key, cur, who))
+    try:
+        G["_site_unsold"] = site_unsold
+    except Exception:
+        pass
+
     # ---- המלצות לקוחות (מסך 'המלצות' באפי; האתר קורא מאותה טבלה) ----
     def _rv_sess():
         s = G["_web_auth"]()

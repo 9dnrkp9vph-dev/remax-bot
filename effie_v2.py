@@ -20726,6 +20726,12 @@ def register(app, G):
                                      # [08/12 אייל] סימון מחדש של אותו נכס = הסימון האחרון (האתר והסטורי לפי created_at)
                                      "created_at": _dt.datetime.now(_dt.timezone.utc).isoformat()}, timeout=10)
             r.raise_for_status()
+            try:   # נכס חם = בשיווק — 'נמכר' שסומן בטעות באתר מתבטל (08/12)
+                _uns = G.get("_site_unsold")
+                if _uns and _uns(key, s.get("name", "")):
+                    _log_activity(s.get("name", ""), s.get("role", ""), s.get("phone", ""), "אתר — ביטול נמכר", key + " (סומן כנכס חם)")
+            except Exception as _ue:
+                if log: log.warning(f"effie hot unsold: {_ue}")
             _log_activity(s.get("name", ""), s.get("role", ""), s.get("phone", ""), "סימון נכס חם",
                           key + ((" (החליף: " + ", ".join(replaced) + ")") if replaced else ""))
             return jsonify({"ok": True, "on": True, "replaced": replaced})
