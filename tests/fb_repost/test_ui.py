@@ -82,6 +82,8 @@ out.week = fbrListHtml(J({}), '', 'week', '');
 out.req = fbrListHtml(J({}), '', 'req', '');
 out.ag = fbrListHtml(J({}), '', 'all', 'גל');
 out.agOpts = fbrAgOpts(J({}));
+out.noAcc = fbrRowHtml(items[0], J({accounts:[]}));
+out.notMine = fbrRowHtml(items[6], J({can_now:false, own_accounts:[]}));
 out.agOptsNone = fbrAgOpts(J({agents:[]}));
 out.empty = fbrListHtml(J({items:[]}), '', 'all', '');
 out.noMatch = fbrListHtml(J({}), 'zzz', 'all', '');
@@ -146,6 +148,9 @@ ck(keys(o["week"]) == ["K1", "K&#39;4"], keys(o["week"]))
 ck(keys(o["req"]) == ["K2", "K3", "K5", "K6", "K9", "K10"], keys(o["req"]))
 ck(keys(o["ag"]) == ["K&#39;4", "K5", "K6"], keys(o["ag"]))
 ck(keys(o["search"]) == ["K2"] and keys(o["searchAgent"]) == ["K2"], (keys(o["search"]), keys(o["searchAgent"])))
+# [ביקורת I2] הודעה כשאין חשבון בבחירה: אין חשבונות מחוברים בכלל / אין חשבון שלך או של הנכס
+ck("אין עדיין חשבון פייסבוק מחובר לבוט" in o["noAcc"] and "disabled" in o["noAcc"], o["noAcc"])
+ck("אין חשבון פייסבוק מחובר שלך או של הנכס" in o["notMine"] and "אין עדיין" not in o["notMine"], o["notMine"])
 ck('<option value="">כל הסוכנים</option>' in o["agOpts"] and o["agOptsNone"] == "", o["agOpts"])
 # ~500 שורות: מציגים 60 בכל פעם + "הצג עוד"
 ck(len(keys(o["big"])) == 60 and 'data-act="more">הצג עוד 90<' in o["big"], o["big"][-200:])

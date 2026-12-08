@@ -13907,7 +13907,8 @@ function fbrRowHtml(it, j){
       '<div class="btns">' +
       (j.can_now ? '<button class="b pri" data-act="now" data-k="' + k + '"' + (it.can_now ? off : ' disabled') + '>לפרסם עכשיו</button>' : '') +
       '<button class="b sec" data-act="queue" data-k="' + k + '"' + off + '>להכניס לתור</button></div>' +
-      (acc.length ? '' : '<div class="lr">אין עדיין חשבון פייסבוק מחובר לבוט</div>') + '</div>';
+      (acc.length ? '' : '<div class="lr">' + ((j.accounts || []).length ? 'אין חשבון פייסבוק מחובר שלך או של הנכס'
+        : 'אין עדיין חשבון פייסבוק מחובר לבוט') + '</div>') + '</div>';
   }
   return h + '</div>';
 }
@@ -25310,6 +25311,28 @@ def register(app, G):
         except Exception:
             pass
 
+    def _fbr_suggester():
+        """[ביקורת I2] → fn(row) של החשבון המוצע לנכס שלא ברשימת הבוט: אותה החלטה של GET fbbot/posts
+        (decide_account על סוכן 1/2 של השורה, רשומות פעילות, גיבוי). רשומות נטענות פעם אחת לקריאה."""
+        def _canon(n):
+            try:
+                return G["_canon_key"](n)
+            except Exception:
+                return " ".join(str(n or "").split())
+        try:
+            recs = [r for r in G["_fb_store"]().all().values() if isinstance(r, dict) and _fba.is_active(r)]
+        except Exception as e:
+            if log: log.warning(f"fbrepost suggest: {type(e).__name__}")
+            recs = []
+        fb = _fb_fallback_acc()
+
+        def sug(row):
+            try:
+                return str(_fba.decide_account(_fb_row_agents(row), recs, fb, _canon) or "").lower()
+            except Exception:
+                return ""
+        return sug
+
     def _fbr_agents(row):
         out = []
         for a in _fb_row_agents(row):
@@ -25345,6 +25368,7 @@ def register(app, G):
         labels = {a["account"]: a["label"] for a in accounts}
         me9 = _last9(s.get("phone") or "")
         week = now - 7 * 86400
+        suggest = _fbr_suggester()
 
         def row_out(pk, row, it, r, gone):
             row = row or {}
@@ -25365,7 +25389,8 @@ def register(app, G):
                     "agent": " · ".join(agents), "agents": agents, "status": status, "fb_url": fb_url,
                     "last_round_at": lr, "last_round_groups": it.get("last_round_groups") or 0,
                     "recent": bool(lr_ts and lr_ts >= week), "blocked_reason": bl,
-                    "suggested_account": it.get("suggested_account") or "", "gone": bool(gone),
+                    "suggested_account": it.get("suggested_account") or (suggest(row) if row and status == "b" else ""),
+                    "gone": bool(gone),
                     "request": _fbr_req_view(r, labels, me9, q, now, active) if r else None,
                     "can_now": bool(can_now and ok and not bl), "can_queue": bool(ok),
                     "link_props": ({"m": "office" if allv else "mine", "q": " ".join(x for x in (street, number) if x)}
@@ -25451,6 +25476,7 @@ def register(app, G):
                 return jsonify({"ok": False, "reason": "temporary"}), 503
             if not url:
                 return jsonify({"ok": False, "reason": "no_page_post"}), 400
+            sug = _fbr_suggester()(row)
             extra = {"street": " ".join(x for x in (str(row.get("כתובת") or "").strip(),
                                                     str(row.get("מספר בית") or "").strip()) if x),
                      "city": str(row.get("עיר / ישוב") or "").strip(),
@@ -25462,11 +25488,11 @@ def register(app, G):
                 return jsonify({"ok": False, "reason": "forbidden"}), 403
             if item.get("blocked_reason") and mode == "now":
                 return jsonify({"ok": False, "reason": "blocked"}), 400
+            sug = item.get("suggested_account")
         accounts = _fbr_accounts()
         acc = str(b.get("account") or "").strip().lower()
         if acc not in {a["account"] for a in accounts}:
             return jsonify({"ok": False, "reason": "bad_account"}), 400
-        sug = (item or {}).get("suggested_account")
         if not can_now and acc != sug and acc not in _fbr_own_accounts(s):
             return jsonify({"ok": False, "reason": "bad_account"}), 400   # סוכן: רק המוצע לנכס או החשבון שלו
         try:   # בקשה פתוחה אחת לנכס: מנהל/מתאמת מחליפים חשבון/מצב; סוכן — 409
