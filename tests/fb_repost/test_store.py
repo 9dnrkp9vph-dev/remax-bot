@@ -112,6 +112,28 @@ ck([x["status"] for x in h] == ["cancelled", "done", "done"], h)
 S.set_queue([], T0 + R.HISTORY_DAYS * 86400 + 100)
 ck(S.history() == [], S.history())
 
+# --- [I1] הבוט מקבל רק בקשות שהנכס שלהן ברשימה הנוכחית, לא חסום ולא פג (14 יום) ---
+S2 = R.Store(os.path.join(TMP, "b.json"))
+S2.set_queue([{"property_key": "A"}, {"property_key": "B"}, {"property_key": "C"}], T0)
+for pk in ("A", "B", "C"):
+    S2.request(pk, "eli", "queue", "x", "", T0)
+S2.set_queue([{"property_key": "A"}, {"property_key": "B", "blocked_reason": "פורסם השבוע"}], T0 + 10)   # C ירד, B חסום
+ck([r["property_key"] for r in S2.eligible(T0 + 20)] == ["A"], S2.eligible(T0 + 20))
+q2 = S2.queue()
+ck(R.held(S2.get("A"), q2, T0 + 20) == "" and R.held(S2.get("B"), q2, T0 + 20) == "blocked"
+   and R.held(S2.get("C"), q2, T0 + 20) == "gone", "held reasons")
+EXP = T0 + R.EXPIRE_DAYS * 86400
+ck(S2.eligible(EXP - 1) and S2.eligible(EXP) == [], "expires at 14 days")
+ck(R.held(S2.get("A"), q2, EXP) == "expired" and R.held(S2.get("C"), q2, EXP) == "expired", "expired wins")
+ck(len(S2.open_requests()) == 3, "expired still open (shown on screen, cancellable)")
+# בקשה חדשה על בקשה שפגה — מותרת גם בלי replace (גם לסוכן)
+r3 = S2.request("A", "eli", "now", "y", "", EXP + 5, replace=False)
+ck(r3["approved_by"] == "y" and [r["property_key"] for r in S2.eligible(EXP + 6)] == ["A"], r3)
+# אחרי 30 יום מהיצירה — נסגרת לבד להיסטוריה כ-expired
+S2.set_queue([{"property_key": "A"}], T0 + R.CLOSE_DAYS * 86400 + 1)
+ck(S2.get("B") is None and S2.get("C") is None and S2.get("A") is not None, S2.open_requests())
+ck(sorted(h["status"] for h in S2.history()) == ["expired", "expired"], S2.history())
+
 # --- קובץ פגום → StoreError, עותק .bad, ולא נדרס ---
 BAD = '{"queue": {"ts": 1, "items": ['
 open(path, "w").write(BAD)

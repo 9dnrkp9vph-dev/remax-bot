@@ -13817,6 +13817,9 @@ function fbrRowHtml(it, j){
     h += '<div class="rq"><span class="chip ' + (r.mode === 'now' ? 'n">עכשיו' : 'q">בתור') + '</span>' +
       '<span class="who">' + esc(r.account_label || r.account) + ' · ביקש/ה: ' + esc(r.approved_by || '') + '</span>' +
       '<button class="b sec sm" data-k="' + k + '" onclick="fbrCancel(this)">בטל</button></div>';
+    var why = r.held === 'expired' ? 'פג תוקף' : r.held === 'gone' ? 'כבר לא ברשימה של הבוט'
+      : r.held === 'blocked' ? (bl || 'הנכס חסום כרגע') : '';
+    if (why) h += '<div class="lr">לא נשלחת לבוט: ' + esc(why) + '</div>';
   } else {
     var sel = acc.some(function(a){ return a.account === it.suggested_account; }) ? it.suggested_account : '';
     var opts = (sel ? '' : '<option value="">בחר חשבון</option>') + acc.map(function(a){
@@ -25007,11 +25010,12 @@ def register(app, G):
 
     @app.route("/v2/api/fbbot/approved", methods=["GET"])
     def v2_api_fbbot_approved():
-        """כל הבקשות הפתוחות (date — לידיעה בלבד). החשבון שנבחר גובר על החשבון של הפוסט."""
+        """הבקשות הפתוחות שהנכס שלהן ברשימה הנוכחית של הבוט, לא חסום ולא פג (14 יום). date — לידיעה בלבד.
+        החשבון שנבחר גובר על החשבון של הפוסט."""
         if not _fb_bot_ok():
             return _fb_bot_deny()
         out = [{k: r.get(k) or "" for k in ("property_key", "fb_url", "account", "mode", "approved_by", "approved_at")}
-               for r in G["_fb_repost_store"]().open_requests()]
+               for r in G["_fb_repost_store"]().eligible(time.time())]
         return jsonify({"ok": True, "approved": out})
 
     # ── מסך /v2/fbrepost: מנהל/מפתח — כל המשרד; מתאמת — הסוכנים שלה; סוכן — רק שלו, ובלי "לפרסם עכשיו" ──
@@ -25060,8 +25064,10 @@ def register(app, G):
             out.append({"account": acc, "label": label})
         return out
 
-    def _fbr_req_view(r, labels, me9):
+    def _fbr_req_view(r, labels, me9, q=None, now=None):
+        """held — למה הבקשה לא נשלחת לבוט כרגע: "" / expired / gone / blocked (המסך מציג את הסיבה)."""
         return {"mode": r.get("mode") or "", "account": r.get("account") or "",
+                "held": _fbr.held(r, q if q is not None else G["_fb_repost_store"]().queue(), now or time.time()),
                 "account_label": labels.get(r.get("account") or "") or r.get("account") or "",
                 "approved_by": r.get("approved_by") or "", "approved_at": r.get("approved_at") or "",
                 "mine": bool(me9) and _last9(r.get("approved_by_phone") or "") == me9}
@@ -25092,14 +25098,14 @@ def register(app, G):
             if not owns(pk, it.get("agent")):
                 continue
             r = reqs.get(pk)
-            items.append(dict(it, request=_fbr_req_view(r, labels, me9) if r else None))
+            items.append(dict(it, request=_fbr_req_view(r, labels, me9, q) if r else None))
         for pk, r in reqs.items():   # בקשה פתוחה לנכס שכבר לא ברשימה של הבוט — מוצגת, ניתנת לביטול
             if pk in seen or not owns(pk, r.get("agent")):
                 continue
             items.append({"property_key": pk, "fb_url": r.get("fb_url") or "", "suggested_account": "",
                           "street": r.get("street") or "", "city": r.get("city") or "", "agent": r.get("agent") or "",
                           "last_round_at": "", "last_round_groups": 0, "blocked_reason": "", "gone": True,
-                          "request": _fbr_req_view(r, labels, me9)})
+                          "request": _fbr_req_view(r, labels, me9, q)})
         ts = q.get("ts")
         return jsonify({"ok": True, "can_now": can_now, "all": allv, "accounts": accounts, "items": items,
                         "queue_ts": ts, "stale": bool(ts) and time.time() - float(ts) > _FBR_STALE})

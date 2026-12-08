@@ -18,6 +18,8 @@ from fb_posts import clean_url, web_url
 
 QUEUE_CAP = 2000
 HISTORY_DAYS = 30
+EXPIRE_DAYS = 14   # [08/12 ביקורת] בקשה פגה 14 יום אחרי שנוצרה — לא נשלחת יותר לבוט (נשארת במסך עם "פג תוקף" וביטול)
+CLOSE_DAYS = 30    # ...ואחרי 30 יום מהיצירה נסגרת לבד להיסטוריה כ-expired
 MODES = ("now", "queue")
 FIELDS = ("property_key", "fb_url", "suggested_account", "street", "city", "agent",
           "last_round_at", "last_round_groups", "blocked_reason")
@@ -81,7 +83,23 @@ def _iso(ts):
     return _dt.datetime.fromtimestamp(ts, _dt.timezone.utc).replace(microsecond=0).isoformat()
 
 
+def held(rec, queue, now):
+    """למה בקשה פתוחה לא נשלחת לבוט: "" (נשלחת) · "expired" (14 יום) · "gone" (לא ברשימה הנוכחית) · "blocked"."""
+    if now - float(rec.get("ts") or 0) >= EXPIRE_DAYS * 86400:
+        return "expired"
+    item = next((i for i in (queue or {}).get("items") or [] if i.get("property_key") == rec.get("property_key")), None)
+    if item is None:
+        return "gone"
+    return "blocked" if item.get("blocked_reason") else ""
+
+
 def _prune(d, now):
+    old = [pk for pk, r in d["requests"].items()
+           if not isinstance(r, dict) or now - float(r.get("ts") or 0) >= CLOSE_DAYS * 86400]
+    for pk in old:
+        r = d["requests"].pop(pk)
+        if isinstance(r, dict):
+            d["history"].append(dict(r, status="expired", closed_ts=float(now)))
     cut = now - HISTORY_DAYS * 86400
     d["history"] = [h for h in d.get("history") or []
                     if isinstance(h, dict) and float(h.get("closed_ts") or h.get("cancelled_ts") or 0) >= cut]
@@ -167,7 +185,8 @@ class Store:
                 raise NotFound(pk)
             if item.get("blocked_reason"):
                 raise Blocked(item["blocked_reason"])
-            if pk in d["requests"] and not replace:
+            cur = d["requests"].get(pk)
+            if cur is not None and not replace and held(cur, d["queue"], ts) != "expired":
                 raise Exists(pk)
             rec = {"property_key": pk, "fb_url": item.get("fb_url") or "", "street": item.get("street") or "",
                    "city": item.get("city") or "", "agent": item.get("agent") or "",
@@ -184,6 +203,13 @@ class Store:
 
     def open_requests(self):
         rs = [dict(r) for r in self._read()["requests"].values() if isinstance(r, dict)]
+        rs.sort(key=lambda r: float(r.get("ts") or 0))
+        return rs
+
+    def eligible(self, now):
+        """מה שהבוט מקבל ב-approved: בקשות פתוחות שהנכס ברשימה הנוכחית, לא חסום ולא פג."""
+        d = self._read()
+        rs = [dict(r) for r in d["requests"].values() if isinstance(r, dict) and not held(r, d["queue"], now)]
         rs.sort(key=lambda r: float(r.get("ts") or 0))
         return rs
 

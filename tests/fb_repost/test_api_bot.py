@@ -85,6 +85,18 @@ ck(set(ap[0]) == {"property_key", "fb_url", "account", "mode", "approved_by", "a
 ck(ap[0]["fb_url"] == U1 and ap[0]["account"] == "nadav" and ap[0]["mode"] == "now" and ap[0]["approved_by"] == "אייל", ap[0])
 ck(ap[1]["mode"] == "queue" and ap[1]["account"] == "eli", ap[1])
 ck(c.get("/v2/api/fbbot/approved?date=junk", headers=H).json["ok"] is True, "date informational")
+# [I1] רק נכסים שברשימה הנוכחית ולא חסומים; בקשה שפגה (14 יום) לא נשלחת
+apk = lambda: [a["property_key"] for a in c.get("/v2/api/fbbot/approved", headers=H).json["approved"]]
+c.post("/v2/api/fbbot/queue", json={"items": [ITEMS[0]]}, headers=H)
+ck(apk() == ["K1"], "K2 gone from bot list → not approved")
+c.post("/v2/api/fbbot/queue", json={"items": [ITEMS[0], dict(ITEMS[1], blocked_reason="נמכר")]}, headers=H)
+ck(apk() == ["K1"], "K2 blocked → not approved")
+c.post("/v2/api/fbbot/queue", json={"items": ITEMS}, headers=H)
+ck(apk() == ["K1", "K2"], "back")
+c.post("/v2/api/fbbot/queue", json={"items": ITEMS + [{"property_key": "K8"}]}, headers=H)
+ST.request("K8", "eli", "queue", "נדב", "", NOW - 15 * 86400)
+ck(apk() == ["K1", "K2"] and ST.get("K8") is not None, "expired K8 not sent, still open")
+ST.cancel("K8", "x", NOW)
 
 # --- done: repost=false לא סוגר; repost=true סוגר רק את הנכס שלו ---
 r = c.post("/v2/api/fbbot/done", json={"fb_url": U1, "account": "nadav", "groups": 3}, headers=H).json

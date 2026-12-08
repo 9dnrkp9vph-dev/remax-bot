@@ -113,6 +113,7 @@ ck(any(a[3].startswith("פרסום חוזר") for a in acts), acts)
 r = REQ(AGENT, "K1", "a541111111", "queue")
 ck(r.status_code == 409 and r.json["reason"] == "exists", r.json)
 it = L(AGENT)["items"][0]
+ck(it["request"]["held"] == "", it)
 ck(it["request"]["mode"] == "queue" and it["request"]["account_label"] == "דנה" and it["request"]["approved_by"] == "נדב"
    and it["request"]["mine"] is True, it)
 ck("approved_by_phone" not in it["request"], "phone not exposed")
@@ -150,6 +151,7 @@ ck(L(ADMIN)["items"][0]["request"] is None, "cancelled")
 ITEMS[3]["blocked_reason"] = "פורסם השבוע"
 c.post("/v2/api/fbbot/queue", json={"items": ITEMS}, headers=BOT)
 ck(L(COORD)["items"][1]["request"]["mode"] == "now", "request still shown on blocked")
+ck(L(COORD)["items"][1]["request"]["held"] == "blocked", "held blocked")
 r = CAN(COORD, "K4")
 ck(r.status_code == 200 and r.json["ok"], r.json)
 # בקשה פתוחה לנכס שיצא מהרשימה — עדיין מוצגת וניתנת לביטול
@@ -159,8 +161,18 @@ REQ(AGENT, "K2", "eli", "queue")
 c.post("/v2/api/fbbot/queue", json={"items": ITEMS[:1]}, headers=BOT)
 j = L(AGENT)
 ck(keys(j) == ["K1", "K2"] and j["items"][1]["request"]["mode"] == "queue" and j["items"][1].get("gone") is True, j)
+ck(j["items"][1]["request"]["held"] == "gone" and j["items"][0]["request"] is None, j)
 ck(keys(L(DANA)) == ["K2"], "dana sees gone K2")
 ck(CAN(AGENT, "K2").status_code == 200, "cancel gone")
+
+# --- [I1] בקשה שפגה (14 יום): מוצגת עם held=expired, וסוכן יכול לבקש מחדש בלי 409 ---
+c.post("/v2/api/fbbot/queue", json={"items": ITEMS}, headers=BOT)
+A._fb_repost_store().request("K1", "eli", "queue", "נדב", "0541111111", time.time() - 15 * 86400)
+it = L(AGENT)["items"][0]
+ck(it["request"]["held"] == "expired", it)
+r = REQ(AGENT, "K1", "eli", "queue")
+ck(r.status_code == 200 and r.json["request"]["held"] == "", r.json)
+CAN(AGENT, "K1")
 
 # --- רשימה ישנה (יותר מיומיים) → stale ---
 A._fb_repost_store().set_queue(ITEMS, time.time() - 3 * 86400)

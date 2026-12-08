@@ -47,9 +47,15 @@ ITEMS = [
      {"mode": "queue", "account": "eli", "account_label": "דנה <b>", "approved_by": "אייל \"ה\"", "approved_at": "", "mine": False}},
     {"property_key": "K3", "fb_url": "", "suggested_account": "", "street": "הגפן 1", "city": "", "agent": "רפי",
      "last_round_at": "", "last_round_groups": 0, "blocked_reason": "<i>החשבון מושהה</i>", "request":
-     {"mode": "now", "account": "eli", "account_label": "דנה", "approved_by": "מיכל", "approved_at": "", "mine": False}},
+     {"mode": "now", "account": "eli", "account_label": "דנה", "approved_by": "מיכל", "approved_at": "", "mine": False, "held": "blocked"}},
     {"property_key": "K'4", "fb_url": "", "suggested_account": "", "street": "רחוב", "city": "עיר", "agent": "גל",
-     "last_round_at": "", "last_round_groups": 1, "blocked_reason": "פורסם השבוע", "request": None}]
+     "last_round_at": "", "last_round_groups": 1, "blocked_reason": "פורסם השבוע", "request": None},
+    {"property_key": "K5", "fb_url": "", "suggested_account": "", "street": "פג 1", "city": "", "agent": "גל", "last_round_at": "",
+     "last_round_groups": 0, "blocked_reason": "", "request": {"mode": "queue", "account": "eli", "account_label": "דנה",
+     "approved_by": "גל", "approved_at": "", "mine": True, "held": "expired"}},
+    {"property_key": "K6", "fb_url": "", "suggested_account": "", "street": "ירד 2", "city": "", "agent": "גל", "last_round_at": "",
+     "last_round_groups": 0, "blocked_reason": "", "gone": True, "request": {"mode": "queue", "account": "eli", "account_label": "דנה",
+     "approved_by": "גל", "approved_at": "", "mine": True, "held": "gone"}}]
 ACC = [{"account": "a541111111", "label": "נדב"}, {"account": "eli", "label": "דנה"}]
 prog = m.group(1) + r"""
 var out = {};
@@ -80,7 +86,14 @@ ck("K&#39;4" in a and "K'4" not in a, "key escaped in attributes")
 # שורת פרסום אחרון, עיר · סוכן
 ck("פורסם לאחרונה 01/12 · 7 קבוצות" in a and "חיפה · נדב" in a, a)
 # בקשה פתוחה: צ'יפ + חשבון + מי ביקש + בטל
-ck("בתור" in a and "עכשיו" in a and "ביקש/ה: מיכל" in a and a.count(">בטל<") == 2, a)
+ck("בתור" in a and "עכשיו" in a and "ביקש/ה: מיכל" in a and a.count(">בטל<") == 4, a)
+# [I1] סיבה שהבקשה לא נשלחת לבוט: פג / ירד מהרשימה / חסום — והביטול נשאר
+k5 = a[a.index("פג 1"):a.index("ירד 2")]
+ck("לא נשלחת לבוט: פג תוקף" in k5 and ">בטל<" in k5, k5)
+ck("לא נשלחת לבוט: כבר לא ברשימה של הבוט" in a[a.index("ירד 2"):], a)
+ck("לא נשלחת לבוט: &lt;i&gt;החשבון מושהה&lt;/i&gt;" in a, "blocked held")
+k2 = a[a.index("K2"):a.index("K3")]
+ck("לא נשלחת לבוט" not in k2, "active request has no held note")
 # חסום: מעומעם, כפתורים מושבתים, הסיבה מוצגת; ביטול בקשה קיימת עדיין אפשרי
 ck("פורסם השבוע" in a and "disabled" in a and "fbr dim" in a, a)
 k4 = a[a.index("K&#39;4"):]
