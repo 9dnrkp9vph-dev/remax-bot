@@ -20722,7 +20722,9 @@ def register(app, G):
                                      "agent_name": s.get("name", ""), "property_key": key,
                                      "title": (b.get("title") or "")[:200], "details": (b.get("details") or "")[:200],
                                      "price": (b.get("price") or "")[:40],
-                                     "description": (b.get("description") or "")[:600], "active": True}, timeout=10)
+                                     "description": (b.get("description") or "")[:600], "active": True,
+                                     # [08/12 אייל] סימון מחדש של אותו נכס = הסימון האחרון (האתר והסטורי לפי created_at)
+                                     "created_at": _dt.datetime.now(_dt.timezone.utc).isoformat()}, timeout=10)
             r.raise_for_status()
             _log_activity(s.get("name", ""), s.get("role", ""), s.get("phone", ""), "סימון נכס חם",
                           key + ((" (החליף: " + ", ".join(replaced) + ")") if replaced else ""))
