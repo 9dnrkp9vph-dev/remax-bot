@@ -37,6 +37,12 @@ SP.soc_office_rows = lambda G: [
     {"מספר מודעה": "K3", "סוכן 1": "רפי", "סוכן 2": ""},
     {"מספר מודעה": "K4", "סוכן 1": "גל", "סוכן 2": ""}]   # [ביקורת C1] נכס שלא בגיליון = לא פעיל (נבדק ב-test_all_props)
 
+# [08/12 אייל] לקבוצות רק עם 2+ תמונות אמיתיות — כאן לכל שורה שתי תמונות "אמיתיות" (הכלל נבדק ב-test_images_rule)
+_IMGS2 = "https://img.test/1,https://img.test/2"
+_rows_noimg = SP.soc_office_rows
+SP.soc_office_rows = lambda G: [r if "תמונות" in r else dict(r, **{"תמונות": _IMGS2}) for r in _rows_noimg(G)]
+SP.soc_real_images = lambda http, images: (list(images), 0)
+
 AGENT = {"phone": "0541111111", "name": "נדב", "role": "agent"}
 DANA = {"phone": "0542222222", "name": "דנה", "role": "agent"}
 COORD = {"phone": "0545555555", "name": "מיכל", "role": "coordinator", "agents": [], "agent_names": ["רפי", "גל"]}

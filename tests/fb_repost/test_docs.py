@@ -38,4 +38,8 @@ for t in ('"note": "office_unavailable"', "גם אם הוא עדיין ברשי�
     ck(t in a, ("approved doc missing (C1)", t))
 for t in ("blocked_seen", "השעון עומד"):   # [ביקורת I3]
     ck(t in doc, ("doc missing (I3)", t))
+# [08/12 אייל] לא פחות מ-2 תמונות אמיתיות
+for t in ("2 תמונות אמיתיות", "few_images", "תמונות בקרוב"):
+    ck(t in a, ("approved doc missing (images)", t))
+ck(any(l.startswith("- 08/12:") and "כל הנכסים הפעילים" in l and "2+ תמונות אמיתיות" in l for l in cl.splitlines()), "CLAUDE images")
 print("OK", n)

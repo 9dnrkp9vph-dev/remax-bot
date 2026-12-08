@@ -13821,6 +13821,7 @@ var FBR_WHY = {blocked: 'הנכס חסום כרגע — אפשר רק להכני
   exists: 'כבר יש בקשה פתוחה לנכס הזה', forbidden: 'אין לך הרשאה לנכס הזה', not_found: 'הנכס כבר לא ברשימה — רענן',
   bad_date: 'תאריך לא תקין — מהיום ועד 60 יום קדימה', no_page_post: 'לנכס אין פוסט בדף העסקי — פרסם אותו קודם בדף',
   temporary: 'לא הצלחנו לבדוק את הנכס — נסה שוב בעוד רגע',
+  few_images: 'לנכס יש פחות מ-2 תמונות אמיתיות — אי אפשר לפרסם בקבוצות',
   bad_request: 'בקשה לא תקינה', store: 'תקלה זמנית — נסה שוב בעוד רגע', auth: 'צריך להתחבר מחדש'};
 var FBR_PAGE = 60;
 function fbrWhy(r){ return FBR_WHY[r] || 'שגיאה — נסה שוב'; }
@@ -13883,6 +13884,7 @@ function fbrRowHtml(it, j){
   var h = '<div class="card fbr" data-k="' + k + '"><div class="info">' +
     '<div class="tt">' + esc(fbrAddr(it) || it.property_key) + '</div>' +
     '<div class="sb">' + esc([it.city, it.agent].filter(Boolean).join(' · ')) + '</div>' + fbrStatus(it) +
+    (it.few_images ? '<div class="st c">פחות מ-2 תמונות</div>' : '') +
     (bl ? '<div style="margin-top:6px"><span class="chip g">' + esc(bl) + '</span></div>' : '') + '</div>';
   if (r){
     h += '<div class="rq">' + fbrChip(r) +
@@ -25182,6 +25184,9 @@ def register(app, G):
         act = {pk for pk, (_row, on) in office.items() if on}
         out = []
         for r in G["_fb_repost_store"]().eligible(now, today=today, active=act):
+            # [08/12 אייל] גם בקשה ישנה — רק עם 2+ תמונות אמיתיות; לא ידוע (הורדה נכשלה) → לא בסבב הזה
+            if _fbr_images(r.get("property_key"), (office.get(r.get("property_key")) or (None,))[0], True) is not True:
+                continue
             o = {k: r.get(k) or "" for k in ("property_key", "fb_url", "account", "mode", "approved_by", "approved_at",
                                             "not_before")}
             o["first_time"] = bool(r.get("first_time"))
@@ -25312,6 +25317,34 @@ def register(app, G):
         except Exception:
             pass
 
+    # [08/12 אייל] לקבוצות (ראשון וחוזר) רק נכס עם 2+ תמונות אמיתיות — הכלל של social_publish (soc_groups_images).
+    # המסך: רק ספירת הכתובות מהשורה (בלי הורדות) + תוצאה שכבר נבדקה; בקשה ו-approved — בדיקה מלאה (הורדה),
+    # נשמרת לכל נכס לפי רשימת התמונות (תמונות שהתחלפו → נבדק מחדש).
+    _fbr_img = {}
+
+    def _fbr_images(pk, row, download):
+        """→ True (2+ אמיתיות) · False (פחות) · None (לא ידוע: לא נבדק עדיין / ההורדות נכשלו)."""
+        import social_publish as _sp
+        imgs = tuple(_sp.soc_images(row or {}))
+        if len(imgs) < _sp.MIN_IMAGES:
+            return False
+        v = _fbr_img.get(pk)
+        if v and v[0] == imgs:
+            return v[1]
+        if not download:
+            return None
+        try:
+            import requests as _rq
+            ok, _why = _sp.soc_groups_images(row, _rq)
+        except Exception as e:
+            if log: log.warning(f"fbrepost images: {type(e).__name__}")
+            ok = None
+        if ok is not None:
+            if len(_fbr_img) > 5000:
+                _fbr_img.clear()
+            _fbr_img[pk] = (imgs, ok)
+        return ok
+
     def _fbr_suggester():
         """[ביקורת I2] → fn(row) של החשבון המוצע לנכס שלא ברשימת הבוט: אותה החלטה של GET fbbot/posts
         (decide_account על סוכן 1/2 של השורה, רשומות פעילות, גיבוי). רשומות נטענות פעם אחת לקריאה."""
@@ -25385,13 +25418,14 @@ def register(app, G):
             bl = it.get("blocked_reason") or ""
             lr = it.get("last_round_at") or ""
             lr_ts = _fb_parse_since(lr) if lr else None
-            ok = status in ("a", "b") and not gone and "office_rows" not in errors   # גיליון לא נקרא → בלי בקשות
+            few = bool(row) and _fbr_images(pk, row, False) is False   # [08/12] פחות מ-2 תמונות — בלי בקשות
+            ok = status in ("a", "b") and not gone and not few and "office_rows" not in errors   # גיליון לא נקרא → בלי בקשות
             return {"property_key": pk, "street": street, "number": number, "city": city,
                     "agent": " · ".join(agents), "agents": agents, "status": status, "fb_url": fb_url,
                     "last_round_at": lr, "last_round_groups": it.get("last_round_groups") or 0,
                     "recent": bool(lr_ts and lr_ts >= week), "blocked_reason": bl,
                     "suggested_account": it.get("suggested_account") or (suggest(row) if row and status == "b" else ""),
-                    "gone": bool(gone),
+                    "gone": bool(gone), "few_images": few,
                     "request": _fbr_req_view(r, labels, me9, q, now, active) if r else None,
                     "can_now": bool(can_now and ok and not bl), "can_queue": bool(ok),
                     "link_props": ({"m": "office" if allv else "mine", "q": " ".join(x for x in (street, number) if x)}
@@ -25490,6 +25524,11 @@ def register(app, G):
             if item.get("blocked_reason") and mode == "now":
                 return jsonify({"ok": False, "reason": "blocked"}), 400
             sug = item.get("suggested_account")
+        imgs_ok = _fbr_images(pk, row, True)   # [08/12 אייל] 2+ תמונות אמיתיות
+        if imgs_ok is False:
+            return jsonify({"ok": False, "reason": "few_images"}), 400
+        if imgs_ok is None:
+            return jsonify({"ok": False, "reason": "temporary"}), 503
         accounts = _fbr_accounts()
         acc = str(b.get("account") or "").strip().lower()
         if acc not in {a["account"] for a in accounts}:

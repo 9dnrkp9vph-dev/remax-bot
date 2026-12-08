@@ -41,6 +41,12 @@ SP.soc_office_rows = lambda G: [
     {"מספר מודעה": "P1", "סוכן 1": "דנה", "סוכן 2": "יהודית"},    # דנה מחוברת (eli)
     {"מספר מודעה": "P2", "סוכן 1": "רון", "סוכן 2": ""},            # רון בגיבוי → eyal
     {"מספר מודעה": "P3", "סוכן 1": "יהודית", "סוכן 2": ""}]         # בלי חשבון → אין מוצע
+
+# [08/12 אייל] לקבוצות רק עם 2+ תמונות אמיתיות — כאן לכל שורה שתי תמונות "אמיתיות" (הכלל נבדק ב-test_images_rule)
+_IMGS2 = "https://img.test/1,https://img.test/2"
+_rows_noimg = SP.soc_office_rows
+SP.soc_office_rows = lambda G: [r if "תמונות" in r else dict(r, **{"תמונות": _IMGS2}) for r in _rows_noimg(G)]
+SP.soc_real_images = lambda http, images: (list(images), 0)
 A._fb_store().mutate(lambda d: d.update({
     "542222222": {"agent9": "542222222", "agent": "דנה", "account": "eli", "status": "connected"},
     "543333333": {"agent9": "543333333", "agent": "רון", "account": "ron", "status": "error", "fallback": True},
