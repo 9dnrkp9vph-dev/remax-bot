@@ -96,3 +96,7 @@ vm.runInContext('moreMeet(0)', ctx);
 const sh = calls.filter(c => c[0] === 'sheet').pop()[1];
 assert(sh.includes('https://y/item/1') && sh.includes('מודעה') && sh.includes('postponeMeet(0)'), 'עוד: מודעה + דחה למחר לפגישה באיחור');
 console.log('ok meets split');
+// [09/12] פח מחיקה בכרטיס (אייקון על #FBEDED)
+vm.runInContext("setTab('meet')", ctx); h = node('tabs').innerHTML + nodes.list.innerHTML;
+assert(h.includes('class="pill del" onclick="delMeet(0)"') && h.includes('aria-label="מחק"'), 'פח בכרטיס');
+console.log('ok meets delete pill');

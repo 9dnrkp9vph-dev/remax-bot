@@ -12750,6 +12750,7 @@ V2_MEETS_HTML = r"""<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset
   .pill.call{background:#EAF0FA;color:#2E6BD6}
   .pill.gold{background:#F6EEDB;color:#7A5E1C}
   .pill.no{background:#fff;border:1.5px solid #DCD6C8;color:#5B6472}
+  .pill.del{background:#FBEDED;width:42px;min-height:42px;padding:0;justify-content:center}
   .late .pill.no{background:#fff}
   .nts{margin-top:8px;background:#F7F4EC;border:1px solid #E9E4D8;border-radius:12px;padding:9px 12px;font-size:13px;line-height:1.55;color:#33404f;white-space:pre-wrap}
   .nts b{display:block;font-size:12px;color:#7A5E1C;font-weight:800}
@@ -12945,7 +12946,9 @@ function itemRow(m, i){
     (m.ophone && !late && !m.done ? '<a class="pill call" href="tel:' + esc(m.ophone) + '">' + CALL_I + 'חייג</a>' : '') +
     (m.pk ? '<a class="pill gold" href="/v2/newborn?k=' + encodeURIComponent(m.pk) + '">' + HOME_I + 'תיק הנכס</a>' : '') +
     (hasNotes ? '<button class="pill" onclick="toggleNotes(' + i + ')">' + NOTE_I + 'הערות</button>' : '') +
-    '<button class="pill" onclick="moreMeet(' + i + ')" aria-label="עוד פעולות">⋯</button></div>';
+    '<button class="pill" onclick="moreMeet(' + i + ')" aria-label="עוד פעולות">⋯</button>' +
+    // [09/12 אייל: 'מחק מתחת לוואטסאפ'] פח בכרטיס — לפי כללי העיצוב: אייקון על #FBEDED, לא כפתור מלא
+    '<button class="pill del" onclick="delMeet(' + i + ')" aria-label="מחק" title="מחק"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.7 9h6.6l.7-9M6.7 7v4.5M9.3 7v4.5" fill="none" stroke="#C24040" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>';
   var nts = '';
   if (hasNotes && NOTES_OPEN[m.skey]){
     var on = String(m.onotes || '').trim(), mn = String(m.note || '').trim();
