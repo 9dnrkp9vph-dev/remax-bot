@@ -24975,30 +24975,65 @@ def register(app, G):
         a = " ".join(x for x in (str(row.get("כתובת") or "").strip(), str(row.get("מספר בית") or "").strip()) if x)
         return ", ".join(x for x in (a, str(row.get("עיר / ישוב") or "").strip()) if x)
 
-    def _fb_url_keys(days, label, errors=None):
-        """{קישור מנוקה לפוסט/לריל בדף המשרד: מפתח הנכס} מ-days הימים האחרונים (רק מה שעלה בהצלחה).
-        מקור שנפל — נרשם ב-errors (אם ניתן), כדי שהמתקשר יבדיל בין 'לא מוכר' לבין 'לא הצלחנו לבדוק'."""
+    # [08/12 ביקורת I1] מפה אחת משותפת {קישור מנוקה לפוסט/לריל בדף המשרד: מפתח הנכס} ל-done, לשיווק בכרטיס
+    # ולפרסום החוזר: עמודות צרות (social_urls_recent / video_urls_recent), חלון _FB_RESOLVE_DAYS (90 — כמו done),
+    # מטמון 120ש', בנייה אחת בכל פעם (נעילה), ובכשל — מטמון שלילי 30ש' (לא מושכים שוב בכל בקשה כשהמקור נופל).
+    _FB_URL_TTL = 120
+    _FB_URL_NEG = 30
+    _fb_url_cache = {"ts": 0.0, "map": None, "err_ts": 0.0, "errs": []}
+    G["_fb_url_cache"] = _fb_url_cache
+    import threading as _thr
+    _fb_url_lock = _thr.Lock()
+
+    def _fb_url_fetch(label):
         import fb_posts as _fp
         import social_publish as _sp
         sb = G.get("_sbdb")
-        out = {}
-        for fn, stf, urlf in (("social_recent", "fb_status", "fb_permalink"),
-                              ("video_recent", "fb_reel_status", "fb_reel_permalink")):
+        out, errs = {}, []
+        for fn, old, stf, urlf in (("social_urls_recent", "social_recent", "fb_status", "fb_permalink"),
+                                   ("video_urls_recent", "video_recent", "fb_reel_status", "fb_reel_permalink")):
             try:
-                rows = list(getattr(sb, fn)(days) or [])
+                f = getattr(sb, fn, None) or getattr(sb, old)
+                rows = [r for r in (f(_FB_RESOLVE_DAYS) or []) if isinstance(r, dict)]
             except Exception as e:
-                if log: log.warning(f"{label}: {fn}: {type(e).__name__}")
-                if errors is not None:
-                    errors.append(fn)
+                if log: log.warning(f"{label}: {old}: {type(e).__name__}")
+                errs.append(old)
                 continue
+            rows.sort(key=lambda r: str(r.get("created_at") or ""), reverse=True)   # החדש לכל קישור/נכס קודם
             for rec in rows:
-                if not isinstance(rec, dict) or rec.get(stf) != "ok":
+                if rec.get(stf) != "ok":
                     continue
                 u = _fp.clean_url(rec.get(urlf))
                 k = _sp._key(rec.get("property_key"))
                 if u and k and u not in out:
                     out[u] = k
-        return out
+        return out, errs
+
+    def _fb_url_map(label, errors=None, fresh=False):
+        """→ {קישור: מפתח נכס} (פוסטים ואז רילס, החדש קודם). מקור שנפל — נרשם ב-errors (כדי שהמתקשר יבדיל בין
+        'לא מוכר' לבין 'לא הצלחנו לבדוק'). fresh=True — בונה מחדש גם אם יש מטמון (done על קישור שלא במפה)."""
+        c = _fb_url_cache
+        t0 = time.time()
+        if not fresh:
+            if c["map"] is not None and t0 - c["ts"] < _FB_URL_TTL:
+                return c["map"]
+            if c["errs"] and t0 - c["err_ts"] < _FB_URL_NEG:
+                if errors is not None:
+                    errors.extend(c["errs"])
+                return c["map"] or {}
+        with _fb_url_lock:
+            now = time.time()
+            if c["map"] is not None and (c["ts"] >= t0 or (not fresh and now - c["ts"] < _FB_URL_TTL)):
+                return c["map"]   # מישהו אחר בנה בזמן שחיכינו
+            m, errs = _fb_url_fetch(label)
+            if errs:
+                c.update(err_ts=now, errs=list(errs))
+                if errors is not None:
+                    errors.extend(errs)
+                return m
+            c.update(ts=now, map=m, errs=[])
+            return m
+    G["_fb_url_map"] = _fb_url_map
 
     @app.route("/v2/api/fbbot/posts", methods=["GET"])
     def v2_api_fbbot_posts():
@@ -25181,27 +25216,18 @@ def register(app, G):
             return {}
         return out
 
-    _fbr_page_cache = {"ts": 0.0, "map": None}
-    G["_fbr_page_cache"] = _fbr_page_cache
-    _FBR_PAGE_TTL = 120
-    _FBR_PAGE_DAYS = 365
+    _fbr_page_state = {"src": None, "map": {}}
 
     def _fbr_page_urls(errors=None):
-        """{מפתח נכס: קישור לפוסט בדף העסקי} — אותו מיפוי של fbbot/posts (פוסט/ריל שעלו בהצלחה), החדש לכל נכס,
-        פוסט קודם לריל. שאילתה אחת ל-Supabase, מטמון 120 שניות (לא לכל שורה). מקור שנפל → errors, בלי מטמון."""
-        now = time.time()
-        if _fbr_page_cache["map"] is not None and now - _fbr_page_cache["ts"] < _FBR_PAGE_TTL:
-            return _fbr_page_cache["map"]
-        errs = []
-        m = {}
-        for u, k in _fb_url_keys(_FBR_PAGE_DAYS, "fbrepost page", errs).items():
-            m.setdefault(k, u)
-        if errs:
-            if errors is not None:
-                errors.extend(errs)
-        else:
-            _fbr_page_cache.update(ts=now, map=m)
-        return m
+        """{מפתח נכס: קישור לפוסט בדף העסקי} — נגזר מהמפה המשותפת (_fb_url_map, 90 יום — אותו חלון של done),
+        החדש לכל נכס, פוסט קודם לריל. נגזר מחדש רק כשהמפה התחלפה."""
+        m = _fb_url_map("fbrepost page", errors)
+        if _fbr_page_state["src"] is not m:
+            out = {}
+            for u, k in m.items():
+                out.setdefault(k, u)
+            _fbr_page_state.update(src=m, map=out)
+        return _fbr_page_state["map"]
 
     def _fbr_ctx(s, rows=None):
         """→ (הכל, מותר 'עכשיו', owns(pk, agent)). בעלות כמו "הנכסים שלי" (_scope_keys_phones/_row_owned):
@@ -25502,7 +25528,10 @@ def register(app, G):
         mp_url = _fp.web_url(b.get("marketplace_url"))
         repost = b.get("repost") is True or str(b.get("repost") or "").lower() in ("1", "true")
         errs = []
-        pk = _fb_url_keys(_FB_RESOLVE_DAYS, "fbbot done", errs).get(fb_url)
+        pk = _fb_url_map("fbbot done", errs).get(fb_url)
+        if not pk:   # לא במטמון — בונים מחדש פעם אחת (פוסט שעלה בדקות האחרונות) לפני unknown_post
+            errs = []
+            pk = _fb_url_map("fbbot done", errs, fresh=True).get(fb_url)
         if not pk:
             if errs:   # לא הצלחנו לבדוק — הבוט ינסה שוב (unknown_post = לא לנסות שוב)
                 return jsonify({"ok": False, "reason": "temporary"}), 503
@@ -25597,7 +25626,7 @@ def register(app, G):
         except Exception as e:
             if log: log.warning(f"props fbreach: fb_posts: {type(e).__name__}")
             rows = []
-        urls = _fb_url_keys(_FB_RESOLVE_DAYS, "props fbreach") if rows else {}
+        urls = _fb_url_map("props fbreach") if rows else {}
         R = _fp.reach(rows, urls.get, now - 7 * 86400, now)
         GL = _fp.group_list(rows, urls.get, now - 7 * 86400, now)   # [07/12] רשימת הקבוצות לכרטיס ("שיווק")
         try:

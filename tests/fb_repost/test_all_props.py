@@ -90,7 +90,7 @@ ck(c.post("/v2/api/fbbot/queue", json={"items": ITEMS}, headers=BOT).json["count
 
 def L(sess):
     SESS["v"] = sess
-    A._fbr_page_cache["map"] = None
+    A._fb_url_cache.update(map=None, errs=[])
     return c.get("/v2/api/fbrepost/list").json
 def REQ(sess, pk, acc, mode, nb=None):
     SESS["v"] = sess
@@ -99,7 +99,7 @@ def REQ(sess, pk, acc, mode, nb=None):
         b["not_before"] = nb
     return c.post("/v2/api/fbrepost/request", json=b)
 def AP(q=""):
-    A._fbr_page_cache["map"] = None
+    A._fb_url_cache.update(map=None, errs=[])
     return {a["property_key"]: a for a in c.get("/v2/api/fbbot/approved" + q, headers=BOT).json["approved"]}
 by = lambda j: {i["property_key"]: i for i in j["items"]}
 
@@ -191,7 +191,7 @@ ROWS[6].pop("ירד מפרסום")
 # --- גיליון הנכסים לא נקרא: הבוט לא מקבל נכסים שלא פורסמו (לא ידוע אם פעילים); רשימת הבוט ממשיכה ---
 OFF["fail"] = True
 SESS["v"] = None
-A._fbr_page_cache["map"] = None
+A._fb_url_cache.update(map=None, errs=[])
 j = c.get("/v2/api/fbbot/approved", headers=BOT).json
 ck(j == {"ok": True, "approved": [], "note": "office_unavailable"}, j)   # [C1] לא מסתכנים בנכס שנמכר
 j = L(ADMIN)

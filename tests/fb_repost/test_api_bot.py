@@ -125,6 +125,7 @@ r = c.post("/v2/api/fbbot/done", json={"fb_url": OLD, "account": "eli", "groups"
 ck(r.get("reason") == "unknown_post", r)
 ck(ST.get("K7") is None, "closed by url")
 # מקור זמני שנפל — לא סוגרים (הבוט ינסה שוב)
+A._fb_url_cache.update(map=None, errs=[])   # [I1] מטמון קר — הזיהוי רץ עכשיו
 BROKEN["social"] = True
 r = c.post("/v2/api/fbbot/done", json={"fb_url": U2, "account": "eli", "groups": 2, "repost": True}, headers=H)
 ck(r.status_code == 503 and ST.get("K2") is not None, "temporary keeps request")
@@ -134,6 +135,7 @@ ck(r.get("ok") and ST.get("K2") is None, ("closed K2", r))
 
 # --- [ביקורת] done שהגיע לפני שהבקשה נוצרה לא סוגר אותה ---
 c.post("/v2/api/fbbot/queue", json={"items": ITEMS}, headers=H)
+A._fb_url_cache.update(map=None, errs=[])   # [I1] מטמון קר — הזיהוי רץ עכשיו
 BROKEN["race"] = True
 r = c.post("/v2/api/fbbot/done", json={"fb_url": U2, "account": "eli", "groups": 2, "repost": True}, headers=H).json
 ck(r.get("ok") and ST.get("K2") is not None and ST.get("K2")["mode"] == "now", ("request created after done survives", r))

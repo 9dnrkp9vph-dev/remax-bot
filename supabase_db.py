@@ -1827,6 +1827,21 @@ def video_get(vid):
         return None
 
 
+def social_urls_recent(days):
+    """[08/12 ביקורת I1] רק מה שצריך לזיהוי פוסט→נכס (fbbot done / שיווק / פרסום חוזר): פוסטים שעלו לפייסבוק,
+    עמודות צרות (בלי גוף/תמונות). דפדוף לפי id (יציב)."""
+    since = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=int(days))).isoformat()
+    return _get_all("social_posts", "property_key,fb_status,fb_permalink,created_at",
+                    {"created_at": "gte." + since, "fb_status": "eq.ok"})
+
+
+def video_urls_recent(days):
+    """[08/12 ביקורת I1] כמו social_urls_recent — רילס שעלו לפייסבוק, עמודות צרות."""
+    since = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=int(days))).isoformat()
+    return _get_all("social_videos", "property_key,fb_reel_status,fb_reel_permalink,created_at",
+                    {"created_at": "gte." + since, "fb_reel_status": "eq.ok"})
+
+
 def video_recent(days):
     """כל הסרטונים של המשרד מ-days הימים האחרונים, החדש קודם."""
     since = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=int(days))).isoformat()
