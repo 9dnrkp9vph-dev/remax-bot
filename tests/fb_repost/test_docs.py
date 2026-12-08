@@ -25,4 +25,12 @@ ck(not re.search(r"[A-Za-z0-9+/]{40,}={0,2}", doc), "looks like a real key")
 cl = open(os.path.join(ROOT, "CLAUDE.md"), encoding="utf-8").read()
 ck(any(l.startswith("- 08/12:") and "/v2/fbrepost" in l and "fbbot/queue" in l and "fbbot/approved" in l
        for l in cl.splitlines()), "CLAUDE.md decision line")
+# [08/12 אייל] כל הנכסים הפעילים: first_time, not_before, הבוט בלי לוגיקת תאריכים, מרקטפלייס לפי כלל הבוט
+for t in ('"first_time": true', '"not_before"', "first_time", "לא לפני", "מרקטפלייס", "date",
+          "לא צריך לבדוק תאריכים", "פוסט בדף העסקי", "14 יום מ-`not_before`"):
+    ck(t in a, ("approved doc missing (08/12)", t))
+ck("`date` מתקבל לידיעה בלבד" not in doc, "old date wording removed")
+ck("בקשה חדשה נדחית" not in doc, "old blocked wording removed")
+ck(any(l.startswith("- 08/12:") and "first_time" in l and "לא לפני" in l and "/v2/fbrepost" in l
+       for l in cl.splitlines()), "CLAUDE.md decision line (all properties)")
 print("OK", n)
