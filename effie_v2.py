@@ -8216,12 +8216,10 @@ function nbUnpin(){
   render(); window.scrollTo(0, 0);
 }
 var NBF_LIST = [['drops', '↓ ירידות מחיר'], ['new', 'חדשים מהיום'], ['all', 'הכל'], ['gone', 'ירד מפרסום']];
-var NB_GONE_DAYS = 90;   // 09/12 (אייל): 'ירד מפרסום' — רק מה שירד ב-3 החודשים האחרונים
-var NBF_EMPTY = {drops: 'אין ירידות מחיר ב-7 הימים האחרונים', new: 'עוד לא נכנסו נכסים חדשים היום', gone: 'אין נכסים שירדו מפרסום ב-3 החודשים האחרונים'};
+var NBF_EMPTY = {drops: 'אין ירידות מחיר ב-7 הימים האחרונים', new: 'עוד לא נכנסו נכסים חדשים היום', gone: 'אין נכסים שירדו מפרסום'};
 function nbfKeys(r){
   var gone = !!r.delisted;
-  var recentGone = gone && !(typeof r.delistedDays === 'number' && r.delistedDays > NB_GONE_DAYS);
-  return {drops: !gone && !!r.priceDropped, new: !gone && r.ageDays === 0, all: !gone, gone: recentGone};
+  return {drops: !gone && !!r.priceDropped, new: !gone && r.ageDays === 0, all: !gone, gone: gone};
 }
 function nbfLabel(f){ for (var i = 0; i < NBF_LIST.length; i++) if (NBF_LIST[i][0] === f) return NBF_LIST[i][1].replace('↓ ', ''); return ''; }
 function setNbF(f){ NBF = f; if (f !== 'all') AGE = -1; NB_SHOWN = 40; render(); window.scrollTo(0, 0); }
