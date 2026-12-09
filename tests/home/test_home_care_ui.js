@@ -36,26 +36,24 @@ ctx.M.care = [
 ];
 const it = vm.runInContext('careItems()', ctx);
 const order = it.map(c => c.it.addr || c.it.client || c.it.name);
-check(JSON.stringify(order) === JSON.stringify(['אתמול', 'לפני יומיים', 'היום בוקר', 'היום אחה"צ', 'ישן', 'פחות ישן', 'דנה', 'יעל', 'משה', 'רון', 'טיוטא']),
-  'סדר: באיחור (האחרון ראשון) → היום לפי שעה → חתימות (הישנה ראשונה) → מתאים → התאמות → טיוטות; מחר לא מוצג — ' + order.join(' | '));
-check(it[0].ic === 'late' && /באיחור/.test(it[0].t) && it[0].btn[1] === '✓ בוצע', 'שורת איחור: אייקון אדום + בוצע');
-check(it[2].ic === 'fu' && /פולו-אפ היום/.test(it[2].t), 'פולו-אפ של היום');
-check(/9 ימים/.test(it[4].t) && it[4].btn[1] === 'תזכורת', 'חתימה: כמה ימים מחכה + תזכורת');
-check(it[6].btn[1] === 'וואטסאפ' && /סימן מתאים/.test(it[6].t), 'מתאים: וואטסאפ לקונה');
-check(/הקונה שלך יעל מפרסם נכס/.test(it[7].t) && it[7].btn[1] === 'למודעה' && it[7].it.key, 'קונה שלי מפרסם נכס: בלי טלפון → למודעה');
-check(/לקוח עבר משה מפרסם נכס/.test(it[8].t) && /עסקה: מוכר/.test(it[8].s) && it[8].btn[1] === 'וואטסאפ', 'לקוח עבר מפרסם נכס: וואטסאפ + מה היה');
-check(/3 התאמות חדשות לרון/.test(it[9].t) && it[9].btn[1] === 'לדף הקונה', 'התאמה חדשה ללקוח: לדף הקונה');
-check(it[10].btn[1] === 'המשך', 'טיוטא: המשך');
+check(JSON.stringify(order) === JSON.stringify(['ישן', 'פחות ישן', 'דנה', 'יעל', 'משה', 'רון', 'טיוטא']),
+  '[HOME-MEETS 09/12] בלי פגישות; חתימות (הישנה ראשונה) → מתאים → התאמות → טיוטות — ' + order.join(' | '));
+check(/9 ימים/.test(it[0].t) && it[0].btn[1] === 'תזכורת', 'חתימה: כמה ימים מחכה + תזכורת');
+check(it[2].btn[1] === 'וואטסאפ' && /סימן מתאים/.test(it[2].t), 'מתאים: וואטסאפ לקונה');
+check(/הקונה שלך יעל מפרסם נכס/.test(it[3].t) && it[3].btn[1] === 'למודעה' && it[3].it.key, 'קונה שלי מפרסם נכס: בלי טלפון → למודעה');
+check(/לקוח עבר משה מפרסם נכס/.test(it[4].t) && /עסקה: מוכר/.test(it[4].s) && it[4].btn[1] === 'וואטסאפ', 'לקוח עבר מפרסם נכס: וואטסאפ + מה היה');
+check(/3 התאמות חדשות לרון/.test(it[5].t) && it[5].btn[1] === 'לדף הקונה', 'התאמה חדשה ללקוח: לדף הקונה');
+check(it[6].btn[1] === 'המשך', 'טיוטא: המשך');
 
 vm.runInContext('careRender()', ctx);
 check((list.innerHTML.match(/class="row"/g) || []).length === 5, '5 שורות בבית');
-check(/עוד 6/.test(list.innerHTML) && /\/v2\/care/.test(list.innerHTML), "'עוד 6' מוביל לעמוד דורש טיפול");
-check(hd.textContent === 'דורש טיפול · 11', 'כותרת עם המונה');
-check((list.innerHTML.match(/class="cx"/g) || []).length === 1, 'בבית: כפתור הסרה לכל פריט עם מפתח');
+check(/עוד 2/.test(list.innerHTML) && /\/v2\/care/.test(list.innerHTML), "'עוד 2' מוביל לעמוד דורש טיפול");
+check(hd.textContent === 'דורש טיפול · 7', 'כותרת עם המונה');
+check((list.innerHTML.match(/class="cx"/g) || []).length === 2, 'בבית: כפתור הסרה לכל פריט עם מפתח');
 ctx.window.CARE_PAGE = true; vm.runInContext('careRender()', ctx);
-check((list.innerHTML.match(/class="row"/g) || []).length === 11, 'בעמוד: הכל');
-check(/careSec red">באיחור/.test(list.innerHTML) && /careSec">מפרסמים נכס/.test(list.innerHTML) && /careSec">טיוטות להחתמה/.test(list.innerHTML), 'בעמוד: כותרות לפי סוג');
-check((list.innerHTML.match(/class="cx"/g) || []).length === 3, 'בעמוד: כפתור הסרה לכל פריט עם מפתח');
+check((list.innerHTML.match(/class="row"/g) || []).length === 7, 'בעמוד: הכל');
+check(/careSec">מפרסמים נכס/.test(list.innerHTML) && /careSec">טיוטות להחתמה/.test(list.innerHTML), 'בעמוד: כותרות לפי סוג');
+check((list.innerHTML.match(/class="cx"/g) || []).length === 2, 'בעמוד: כפתור הסרה לכל פריט עם מפתח');
 ctx.window.CARE_PAGE = false;
 
 ctx.M.care = []; vm.runInContext('careRender()', ctx);
@@ -63,7 +61,7 @@ check(/הכל מטופל/.test(list.innerHTML) && hd.textContent === 'דורש �
 
 ctx.M.care = undefined; ctx.M.meets = [{ status: 'meeting', date: iso(yest, '10:00'), addr: 'מהיומן', skey: 'k' }];
 ctx.M.drafts = [{ id: 'd', client: 'ט' }];
-check(vm.runInContext('careItems()', ctx).length === 2, 'לפני שהשרת ענה — מהפגישות והטיוטות שכבר נטענו');
+check(vm.runInContext('careItems()', ctx).length === 1, 'לפני שהשרת ענה — רק הטיוטות (הפגישות בכרטיס היומן)');
 
 console.log(fails ? 'FAIL ' + fails : 'OK');
 process.exit(fails ? 1 : 0);

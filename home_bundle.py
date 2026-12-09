@@ -20,7 +20,8 @@ except Exception:  # pragma: no cover
 
 # החלקים של הבית: מפתח → כתובת. הסדר קובע (פגישות לפני הדוח — היומן הוא המקור המועדף).
 PARTS = (
-    ("meets", "/api/newborn/meetings?lite=1"),   # [02/12] lite — בלי טעינת כל נכס נולד להערות (רק ליומן)
+    ("meets", "/api/newborn/meetings?lite=1&mine=1"),   # [HOME-MEETS 09/12] כרטיס יומן ופולו-אפ — רק שלי
+      # [02/12] lite — בלי טעינת כל נכס נולד להערות (רק ליומן)
     ("report", "/api/report?period=week"),
     ("buyers", "/api/my/buyers"),
     ("props", "/api/my/properties"),
@@ -36,7 +37,7 @@ WARM_PATHS = ("/api/newborn/meetings", "/api/report?period=week", "/api/my/buyer
               "/api/my/properties", "/api/signatures", "/v2/api/brief")
 
 BUNDLE_TIMEOUT = 25        # חלק שלא חזר עד אז — לא נכלל; הקליינט מביא אותו לבד
-FAST_WAIT = 4              # [02/12 אייל: 'לוקח המון זמן להעלות את מסך הבית'] חלק שלא מוכן עד אז ויש לו ערך
+FAST_WAIT = 1.5   # [SPEED 09/12] היה 4 — כמעט כל פתיחה חיכתה 4ש' לחלק אחד איטי.              # [02/12 אייל: 'לוקח המון זמן להעלות את מסך הבית'] חלק שלא מוכן עד אז ויש לו ערך
                            # מהפעם הקודמת — נשלח הערך הקודם ('stale'), החלק ממשיך ברקע ומתעדכן לפעם הבאה
 WARM_EVERY = 600           # כל 10 דק'
 WARM_RECENT = 3 * 3600     # בחימום התקופתי — מי שהשתמש ב-3 השעות האחרונות

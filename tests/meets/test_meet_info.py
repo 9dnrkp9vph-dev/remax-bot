@@ -67,5 +67,18 @@ check(not res["a::id:9"].get("pk"), "נכס שכבר לא בנכס נולד — 
 ARGS["lite"] = "1"
 res = {r["skey"]: r for r in ns["api_newborn_meetings"]()["results"]}
 check(res["a::id:1"].get("outcome") == "visited" and "facts" not in res["a::id:1"], "lite (הבית) — בלי סריקת נכס נולד")
+# [HOME-MEETS 09/12] mine=1 — כרטיס היומן בבית: רק שלי או שתיאמתי, גם למנהל
+STS["b::x:1"] = {"status": "meeting", "agent": "רויטל", "addr": "של אחרת"}
+STS["b::x:2"] = {"status": "followup", "agent": "רויטל", "by": "אייל", "addr": "תיאמתי"}
+STS["b::x:3"] = {"status": "meeting", "agent": "רויטל", "by_phone": "0500000000", "addr": "תיאמתי בטלפון"}
+STS["b::x:4"] = {"status": "meeting", "agent": "אייל", "addr": "שלי"}
+ns.update(_display_name_for=lambda n, p: "אייל", _GENERIC_NAMES=("מנהל", "סוכן", ""),
+          _meet_by_me=lambda s, st: st.get("by_phone") == s.get("phone"))
+exec(code, ns)
+ARGS.clear(); ARGS["lite"] = "1"; ARGS["mine"] = "1"
+got = sorted(r["addr"] for r in ns["api_newborn_meetings"]()["results"])
+check(got == ["שלי", "תיאמתי", "תיאמתי בטלפון"], "mine=1 — רק שלי ושתיאמתי, לא של עוז/רויטל — %s" % got)
+del ARGS["mine"]
+check(len(ns["api_newborn_meetings"]()["results"]) == 6, "בלי mine — מנהל רואה הכל (מסך היומן)")
 print("FAIL" if fails else "OK")
 sys.exit(1 if fails else 0)

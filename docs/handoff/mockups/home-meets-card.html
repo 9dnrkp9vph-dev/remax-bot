@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>בית — יומן ופולו-אפ מעל דורש טיפול</title>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+  body{margin:0;background:#E9E4D8;font-family:Heebo,sans-serif;color:#1E2430;display:flex;gap:28px;justify-content:center;flex-wrap:wrap;padding:24px 12px}
+  .col{display:flex;flex-direction:column;align-items:center;gap:10px}
+  .lbl{font-weight:800;font-size:15px;color:#1E3A5F}
+  .phone{width:375px;background:#F2EFE7;border-radius:34px;box-shadow:0 10px 40px rgba(0,0,0,.15);padding:16px 14px 90px;display:flex;flex-direction:column;gap:12px;position:relative;overflow:hidden}
+  .hello{font-size:20px;font-weight:800;color:#1E3A5F;padding:4px 4px 0}
+  .ghost{background:#fff;border-radius:18px;height:58px;opacity:.55;display:flex;align-items:center;padding:0 16px;font-size:13px;color:#6B7280;font-weight:700}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .care{background:#fff;border-radius:22px;box-shadow:0 6px 20px rgba(30,58,95,.06);padding:15px 18px;display:flex;flex-direction:column;gap:11px}
+  .care.new{outline:2.5px dashed #C29435;outline-offset:3px}
+  .care .hd{display:flex;align-items:center;justify-content:space-between}
+  .care .hd .t{font-size:15.5px;font-weight:800}
+  .care .hd .all{font-size:12.5px;font-weight:700;color:#2E6BD6}
+  .care .row{display:flex;align-items:center;gap:11px;min-height:40px}
+  .care .row .ic{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+  .care .row .t{font-size:13.5px;font-weight:700}
+  .care .row .s{font-size:12px;color:#6B7280}
+  .care .row .mid{flex:1;min-width:0}
+  .care .row .mid div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sep{height:1px;background:#F0EDE3}
+  .cbt{height:36px;border-radius:11px;padding:0 11px;font-size:12.5px;font-weight:800;border:0;font-family:inherit;white-space:nowrap;flex-shrink:0}
+  .ok{background:#157A43;color:#fff}.bl{background:#2E6BD6;color:#fff}.gd{background:#C29435;color:#231700}
+  .ph{width:36px;height:36px;border-radius:11px;background:#E8F5EE;border:0;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+  .more{text-align:center;font-size:13px;font-weight:700;color:#2E6BD6;padding:4px 0}
+  .cnt{display:flex;gap:6px}
+  .chip{font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px}
+  .chip.late{color:#C24040;background:#FBEDED}.chip.today{color:#7A5E1C;background:#F6EEDB}.chip.soon{color:#5B6472;background:#F0EDE3}
+  .tag{position:absolute;top:-11px;left:14px;background:#C29435;color:#231700;font-size:11.5px;font-weight:800;padding:2px 9px;border-radius:999px}
+  .wrap{position:relative}
+  nav{position:absolute;bottom:0;left:0;right:0;background:#fff;border-top:1px solid #E9E4D8;height:62px;display:flex;justify-content:space-around;align-items:center;font-size:11.5px;color:#6E7683;font-weight:700}
+  nav b{width:46px;height:46px;border-radius:15px;background:#1E3A5F;color:#fff;display:flex;align-items:center;justify-content:center;margin-top:-22px;box-shadow:0 0 0 3px #E4C56B}
+  .note{max-width:375px;font-size:13.5px;line-height:1.6;color:#1E2430;background:#fff;border-radius:16px;padding:12px 16px}
+</style></head><body>
+
+<div class="col">
+  <div class="lbl">מסך הבית — אחרי השינוי</div>
+  <div class="phone">
+    <div class="hello">בוקר טוב, אייל</div>
+    <div class="grid"><div class="ghost">הוסף קונה</div><div class="ghost">חתימות</div><div class="ghost">הנכסים שלי</div><div class="ghost">CMA / תיק פרזנטציה</div></div>
+    <div class="ghost">אתר הנכסים שלי</div>
+
+    <!-- חדש: יומן ופולו-אפ -->
+    <div class="wrap"><span class="tag">חדש</span>
+    <div class="care new">
+      <div class="hd"><div class="t">יומן ופולו-אפ · 7</div><div class="all">הכל</div></div>
+      <div class="cnt"><span class="chip late">3 באיחור</span><span class="chip today">2 היום</span><span class="chip soon">2 מחר</span></div>
+
+      <div class="row">
+        <div class="ic" style="background:#FBEDED"><svg width="15" height="15" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="#C24040" stroke-width="1.6"/><path d="M8 4.5V8l2.5 1.5" fill="none" stroke="#C24040" stroke-width="1.6" stroke-linecap="round"/></svg></div>
+        <div class="mid"><div class="t">פגישה באיחור: אהוד מנור 13</div><div class="s">07/12 17:00 · בעל הנכס: דוד</div></div>
+        <button class="cbt ok">ביקרתי</button>
+      </div><div class="sep"></div>
+      <div class="row">
+        <div class="ic" style="background:#FBEDED"><svg width="15" height="15" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="#C24040" stroke-width="1.6"/><path d="M8 4.5V8l2.5 1.5" fill="none" stroke="#C24040" stroke-width="1.6" stroke-linecap="round"/></svg></div>
+        <div class="mid"><div class="t">פולו-אפ באיחור: הנוטר 28</div><div class="s">06/12 · בעל הנכס: מירב</div></div>
+        <button class="cbt bl">דחה למחר</button>
+      </div><div class="sep"></div>
+      <div class="row">
+        <div class="ic" style="background:#EAF0FA"><svg width="15" height="15" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="#2E6BD6" stroke-width="1.6"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="#2E6BD6" stroke-width="1.6" stroke-linecap="round"/></svg></div>
+        <div class="mid"><div class="t">פגישה היום 11:30: נעמי שמר 12</div><div class="s">בעל הנכס: רונית</div></div>
+        <button class="ph" aria-label="חייג"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M5 2l1.5 3-1.6 1.2a8 8 0 0 0 4.9 4.9L11 9.5l3 1.5-.6 2.5c-6.3.3-11.2-4.6-10.9-10.9z" fill="none" stroke="#157A43" stroke-width="1.5" stroke-linejoin="round"/></svg></button>
+        <button class="cbt ok">ביקרתי</button>
+      </div><div class="sep"></div>
+      <div class="row">
+        <div class="ic" style="background:#F6EEDB"><svg width="15" height="15" viewBox="0 0 16 16"><path d="M3 6.5a5 5 0 0 1 9-2M13 9.5a5 5 0 0 1-9 2" fill="none" stroke="#7A5E1C" stroke-width="1.6" stroke-linecap="round"/><path d="M12 1.5v3h-3M4 14.5v-3h3" fill="none" stroke="#7A5E1C" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="mid"><div class="t">פולו-אפ היום: עוזי חיטמן 3</div><div class="s">לפני פגישה · בעל הנכס: אבי</div></div>
+        <button class="ph" aria-label="חייג"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M5 2l1.5 3-1.6 1.2a8 8 0 0 0 4.9 4.9L11 9.5l3 1.5-.6 2.5c-6.3.3-11.2-4.6-10.9-10.9z" fill="none" stroke="#157A43" stroke-width="1.5" stroke-linejoin="round"/></svg></button>
+        <button class="cbt ok">דיברתי</button>
+      </div><div class="sep"></div>
+      <div class="row">
+        <div class="ic" style="background:#F0EDE3"><svg width="15" height="15" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="#5B6472" stroke-width="1.6"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="#5B6472" stroke-width="1.6" stroke-linecap="round"/></svg></div>
+        <div class="mid"><div class="t">פגישה מחר 10:00: ויצמן 40</div><div class="s">בעל הנכס: שרה</div></div>
+      </div>
+      <div class="more">עוד 2 ←</div>
+    </div></div>
+
+    <!-- דורש טיפול — בלי פגישות ופולו-אפ -->
+    <div class="care">
+      <div class="hd"><div class="t">דורש טיפול · 4</div><div class="all">הכל</div></div>
+      <div class="row">
+        <div class="ic" style="background:#F6EEDB"><svg width="15" height="15" viewBox="0 0 22 22"><path d="M14 3l4 4L8 17l-4.8 1L4 13z" fill="none" stroke="#7A5E1C" stroke-width="1.8" stroke-linejoin="round"/></svg></div>
+        <div class="mid"><div class="t">חתימה ממתינה 3 ימים: יוסי כהן</div><div class="s">מתעניין · הרקפות 2</div></div>
+        <button class="cbt ok">תזכורת</button>
+      </div><div class="sep"></div>
+      <div class="row">
+        <div class="ic" style="background:#E8F5EE"><svg width="15" height="15" viewBox="0 0 16 16"><path d="M2.5 8.5l3.5 3.5 7-8" fill="none" stroke="#157A43" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="mid"><div class="t">דנה סימנה מתאים ל-2 נכסים</div><div class="s">בדף הקונה</div></div>
+        <button class="cbt ok">וואטסאפ</button>
+      </div><div class="sep"></div>
+      <div class="row">
+        <div class="ic" style="background:#F6EEDB"><svg width="15" height="15" viewBox="0 0 16 16"><path d="M8 1.5l1.7 3.6 3.8.5-2.8 2.6.7 3.8L8 10.2 4.6 12l.7-3.8L2.5 5.6l3.8-.5z" fill="none" stroke="#7A5E1C" stroke-width="1.5" stroke-linejoin="round"/></svg></div>
+        <div class="mid"><div class="t">הקונה שלך רון מפרסם נכס</div><div class="s">4 חד' · קרית ביאליק</div></div>
+        <button class="cbt ok">וואטסאפ</button>
+      </div><div class="sep"></div>
+      <div class="row">
+        <div class="ic" style="background:#EAF0FA"><svg width="15" height="15" viewBox="0 0 16 16"><path d="M2 8L8 3l6 5v5a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H2.8A.8.8 0 0 1 2 13z" fill="none" stroke="#2E6BD6" stroke-width="1.5" stroke-linejoin="round"/></svg></div>
+        <div class="mid"><div class="t">3 התאמות חדשות למיכל</div><div class="s">נכסים שמתאימים למה שהיא מחפשת</div></div>
+        <button class="cbt bl">לדף הקונה</button>
+      </div>
+    </div>
+
+    <div class="ghost">היעדים שלי להיום</div>
+    <nav><span>שיחות</span><span>קונים</span><b>בית</b><span>חתימות</span><span>נכס נולד</span></nav>
+  </div>
+</div>
+
+<div class="col">
+  <div class="lbl">מה משתנה</div>
+  <div class="note">
+    <b>כרטיס חדש "יומן ופולו-אפ"</b> — מעל "דורש טיפול", באותו עיצוב.<br>
+    • שורת מונים: באיחור · היום · מחר.<br>
+    • עד 5 שורות: קודם מה שבאיחור (אדום), אחר כך היום לפי השעה, ואז מחר.<br>
+    • כפתור אחד בשורה: פגישה — "ביקרתי", פולו-אפ — "דיברתי", פולו-אפ באיחור — "דחה למחר". להיום יש גם כפתור חיוג ירוק.<br>
+    • "הכל" ו"עוד" פותחים את מסך היומן.<br><br>
+    <b>"דורש טיפול"</b> — בלי פגישות ופולו-אפ. נשארים: חתימות שממתינות, קונים שסימנו מתאים, מפרסמים נכס, התאמות חדשות, טיוטות.<br><br>
+    הנתונים בדוגמה מומצאים.
+  </div>
+</div>
+</body></html>

@@ -2085,6 +2085,9 @@ V2_HOME_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset=
   .careSec{font-size:13px;font-weight:800;color:#7A5E1C;padding:12px 2px 4px}
   .careSec.red{color:#C24040}
   .care .careSec:first-child{padding-top:2px}
+  /* [HOME-MEETS 09/12] כרטיס יומן ופולו-אפ */
+  .care .mcCnt{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px}
+  .care .cph{width:40px;height:36px;border-radius:11px;background:#E8F5EE;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
   .careEmpty .ic{width:56px;height:56px;border-radius:50%;background:#F6EEDB;display:flex;align-items:center;justify-content:center}
   .careEmpty .t{font-size:13.5px;font-weight:700}
   .careEmpty .s{font-size:12px;color:#6B7280}
@@ -2370,8 +2373,14 @@ V2_HOME_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset=
 
     <span id="meetsSum" style="display:none"></span>
 
+    <!-- [HOME-MEETS 09/12 אייל: 'תכניס במסך הבית את היומן והפולואפ באותו סוג מסך כמו הדורש טיפול, מעליו'] -->
+    <div class="care" id="meetsCard">
+      <div class="hd"><div class="t" id="mcHd">יומן ופולו-אפ</div><div class="all" onclick="location.href='/v2/meets'">הכל</div></div>
+      <div id="mcList"><div class="careEmpty" style="padding:6px 0"><div class="s">מתעדכן…</div></div></div>
+    </div>
+
     <div class="care">
-      <div class="hd"><div class="t">דורש טיפול</div><div class="all" onclick="location.href='/v2/care'">הכל</div></div>
+      <div class="hd"><div class="t" id="careHd">דורש טיפול</div><div class="all" onclick="location.href='/v2/care'">הכל</div></div>
       <div id="careList"><div class="careEmpty" style="padding:6px 0"><div class="s">מתעדכן…</div></div></div>
     </div>
 
@@ -2742,7 +2751,7 @@ function loadData(){
      השרת מריץ את אותם ראוטים ומחזיר רק מה שהבית צריך. חלק שחסר בתשובה (או שהבקשה כולה
      נכשלה) — נטען לבד בדיוק כמו קודם. hard = כשל מסמן ניסיון חוזר; soft = מונה/תפריט בלבד. */
   var P = {
-    meets: ['/api/newborn/meetings?lite=1', 1, function(j){
+    meets: ['/api/newborn/meetings?lite=1&mine=1', 1, function(j){   // [HOME-MEETS 09/12] רק שלי — לכרטיס היומן
       // אותו סינון של מסך היומן — לדוח יש סקופ אחר למתאמת (כל המשרד) והבריף היה מציג יותר מדי
       meetsOk = true;
       M.meets = j.results || [];
@@ -2902,8 +2911,10 @@ function renderDash(){
       ? M.listings + ' פעילים' + (M.excl ? ' · ' + M.excl + ' גויסו בבלעדיות ' + (M.repLabel || 'השבוע') : '')
       : '';
   careRender();
+  var mcOpen = meetsCardRender();
   // [CARE 02/12] המונה ליד התאריך = מה שב'דורש טיפול' (רק שלי) — היה כל הפגישות במשרד (448 למנהל)
-  var open = CARE_LIST.length;
+  // [HOME-MEETS 09/12] + פגישות ופולו-אפ באיחור ולהיום (עברו לכרטיס נפרד)
+  var open = CARE_LIST.length + mcOpen;
   el('dateTx').textContent = 'יום ' + HDAYS[new Date().getDay()] + ', ' + new Date().getDate() +
       ' ב' + HMON[new Date().getMonth()] + (open ? ' · ' + open + ' משימות פתוחות' : '');
 }
@@ -2929,6 +2940,100 @@ function siteCopy(){
   old();
 }
 /*CARE_KIT*/
+/* [HOME-MEETS 09/12 אייל: 'תוריד מהדורש טיפול את היומן והפולואפ ותכניס במסך הבית את היומן והפולואפ באותו
+   סוג מסך כמו הדורש טיפול, מעליו'] פגישות ופולו-אפ שלי: באיחור (האחרון שפוספס ראשון) → היום (לפי שעה) → מחר.
+   5 שורות, שורת מונים, כפתור אחד: פגישה 'ביקרתי', פולו-אפ 'דיברתי', פולו-אפ באיחור 'דחה למחר'; להיום גם חיוג. */
+var MC_LIST = [];
+var MC_IC = {
+  late: '<svg width="15" height="15" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="#C24040" stroke-width="1.6"/><path d="M8 4.5V8l2.5 1.5" fill="none" stroke="#C24040" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  meet: '<svg width="15" height="15" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="#2E6BD6" stroke-width="1.6"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="#2E6BD6" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  fu: '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M3 6.5a5 5 0 0 1 9-2M13 9.5a5 5 0 0 1-9 2" fill="none" stroke="#7A5E1C" stroke-width="1.6" stroke-linecap="round"/><path d="M12 1.5v3h-3M4 14.5v-3h3" fill="none" stroke="#7A5E1C" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  soon: '<svg width="15" height="15" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="#5B6472" stroke-width="1.6"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="#5B6472" stroke-width="1.6" stroke-linecap="round"/></svg>'
+};
+var MC_BG = {late: '#FBEDED', meet: '#EAF0FA', fu: '#F6EEDB', soon: '#F0EDE3'};
+function mcItems(){
+  var res = [];
+  (M.meets || []).forEach(function(m){
+    if (!m || m.done || (m.status !== 'meeting' && m.status !== 'followup')) return;
+    var d = parseDMY(m.date); if (!d) return;
+    var dd = dayDiff(d); if (dd > 1) return;
+    var tm = (/(\d{1,2}):(\d{2})/.exec(String(m.date || '')) || [])[0] || '';
+    if (tm.length === 4) tm = '0' + tm;
+    res.push({m: m, d: d, dd: dd, tm: tm, fu: m.status !== 'meeting', ord: dd < 0 ? 0 : dd + 1});
+  });
+  res.sort(function(a, b){
+    if (a.ord !== b.ord) return a.ord - b.ord;
+    if (a.ord === 0){   // באיחור — האחרון שפוספס ראשון
+      if (a.d.getTime() !== b.d.getTime()) return b.d.getTime() - a.d.getTime();
+      return (b.tm || '') < (a.tm || '') ? -1 : (b.tm || '') > (a.tm || '') ? 1 : 0;
+    }
+    var ta = a.tm || '99', tb = b.tm || '99';
+    return ta < tb ? -1 : ta > tb ? 1 : 0;
+  });
+  return res;
+}
+function mcRow(c, i){
+  var m = c.m, kind = c.dd < 0 ? 'late' : c.dd === 1 ? 'soon' : (c.fu ? 'fu' : 'meet');
+  var what = c.fu ? 'פולו-אפ' : 'פגישה';
+  var t = c.dd < 0 ? what + ' באיחור: ' + (m.addr || '')
+        : what + (c.dd === 0 ? ' היום' : ' מחר') + (c.tm ? ' ' + c.tm : '') + ': ' + (m.addr || '');
+  var tag = m.tag === 'before' ? 'לפני פגישה' : m.tag === 'after' ? 'אחרי פגישה' : '';
+  var sub = [c.dd < 0 ? (('0' + c.d.getDate()).slice(-2) + '/' + ('0' + (c.d.getMonth() + 1)).slice(-2) + (c.tm ? ' ' + c.tm : '')) : '',
+             c.fu ? tag : '', m.owner ? 'בעל הנכס: ' + m.owner : ''].filter(Boolean).join(' · ');
+  var btn = '';
+  if (c.dd <= 0){
+    btn = (c.dd < 0 && c.fu)
+      ? '<button class="cbt bl" onclick="event.stopPropagation();mcPostpone(' + i + ')">דחה למחר</button>'
+      : '<button class="cbt ok" onclick="event.stopPropagation();mcDone(' + i + ',\'' + (c.fu ? 'talked' : 'visited') + '\')">' + (c.fu ? 'דיברתי' : 'ביקרתי') + '</button>';
+  }
+  var ph = (c.dd === 0 && m.ophone)
+    ? '<a class="cph" href="tel:' + esc(m.ophone) + '" aria-label="חייג" onclick="event.stopPropagation()"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M5 2l1.5 3-1.6 1.2a8 8 0 0 0 4.9 4.9L11 9.5l3 1.5-.6 2.5c-6.3.3-11.2-4.6-10.9-10.9z" fill="none" stroke="#157A43" stroke-width="1.5" stroke-linejoin="round"/></svg></a>'
+    : '';
+  return '<div class="row" onclick="location.href=\'/v2/meets\'">' +
+    '<div class="ic" style="background:' + MC_BG[kind] + '">' + MC_IC[kind] + '</div>' +
+    '<div class="mid"><div class="t">' + esc(t) + '</div><div class="s">' + esc(sub) + '</div></div>' + ph + btn + '</div>';
+}
+function meetsCardRender(){   // מחזיר כמה באיחור + היום (למונה ליד התאריך)
+  var box = el('mcList'); if (!box) return 0;
+  MC_LIST = mcItems();
+  var late = 0, today = 0, tom = 0;
+  MC_LIST.forEach(function(c){ if (c.dd < 0) late++; else if (c.dd === 0) today++; else tom++; });
+  var hd = el('mcHd'); if (hd) hd.textContent = 'יומן ופולו-אפ' + (MC_LIST.length ? ' · ' + MC_LIST.length : '');
+  if (!MC_LIST.length){
+    box.innerHTML = '<div class="careEmpty"><div class="ic"><svg width="24" height="24" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="#C29435" stroke-width="1.4"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="#C29435" stroke-width="1.4" stroke-linecap="round"/></svg></div>' +
+      '<div class="t">היומן פנוי</div><div class="s">אין פגישות או פולו-אפ באיחור, היום או מחר</div>' +
+      '<div class="more" onclick="location.href=\'/v2/meets\'">ליומן ←</div></div>';
+    return 0;
+  }
+  var h = '<div class="mcCnt">' +
+    (late ? '<span class="chip late">' + late + ' באיחור</span>' : '') +
+    (today ? '<span class="chip today">' + today + ' היום</span>' : '') +
+    (tom ? '<span class="chip soon">' + tom + ' מחר</span>' : '') + '</div>';
+  MC_LIST.slice(0, 5).forEach(function(c, i){ h += (i ? '<div class="sep"></div>' : '') + mcRow(c, i); });
+  if (MC_LIST.length > 5) h += '<div class="more" onclick="location.href=\'/v2/meets\'">עוד ' + (MC_LIST.length - 5) + ' ←</div>';
+  box.innerHTML = h;
+  return late + today;
+}
+function mcDone(i, outcome){
+  var c = MC_LIST[i]; if (!c) return; var m = c.m;
+  POST('/api/newborn/status/done', {skey: m.skey || '', done: true, outcome: outcome || ''}).then(function(j){
+    if (!j || !j.ok){ toast(j && j.reason === 'forbidden' ? 'אין הרשאה' : 'שגיאה — נסה שוב'); return; }
+    toast(outcome === 'talked' ? 'סומן: דיברתי איתו' : 'סומן: ביקרתי בנכס');
+    M.meets = (M.meets || []).filter(function(x){ return x.skey !== m.skey; });
+    renderDash();
+  }).catch(function(){ toast('שגיאה — נסה שוב'); });
+}
+function mcPostpone(i){   // דחייה למחר — אותה שעה; מעדכן גם את יומן Google (כמו במסך היומן)
+  var c = MC_LIST[i]; if (!c) return; var m = c.m;
+  var t = new Date(); t.setDate(t.getDate() + 1);
+  var dt = t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2) + 'T' + (c.tm || '10:00');
+  POST('/api/newborn/status/edit', {skey: m.skey || '', date: dt, status: m.status, note: m.note || '',
+    agent: '', tag: m.status === 'followup' ? (m.tag || '') : ''}).then(function(j){
+    if (!j || !j.ok){ toast(j && j.reason === 'forbidden' ? 'אין הרשאה' : 'שגיאה — נסה שוב'); return; }
+    toast('נדחה למחר' + (j.calendar === false ? '' : ' + היומן'));
+    m.date = dt; renderDash();
+  }).catch(function(){ toast('שגיאה — נסה שוב'); });
+}
 function goDraft(di){   // המשך טיוטא מ"דורש טיפול" — ישר לטופס ההחתמה
   var d = (M.drafts || [])[di]; if (!d) return;
   try{ localStorage.setItem('v2signDraft', JSON.stringify(d)); }catch(e){}
@@ -7138,9 +7243,8 @@ function careWa(phone){
 function careItems(){
   var out = [];
   if (M.care === undefined){   // השרת עוד לא ענה / גרסה ישנה — מהפגישות והטיוטות שכבר נטענו
-    (M.meets || []).forEach(function(m){ out.push({kind: 'meet', status: m.status, date: m.date, addr: m.addr, owner: m.owner, tag: m.tag, skey: m.skey}); });
     (M.drafts || []).forEach(function(d){ out.push({kind: 'draft', id: d.id, client: d.client, addr: d.addr, dkind: d.kind}); });
-  } else out = M.care.slice();
+  } else out = M.care.filter(function(it){ return it.kind !== 'meet'; });   // [HOME-MEETS 09/12] היומן — בכרטיס משלו
   var now = Date.now() / 1000, res = [];
   out.forEach(function(it){
     var c = {it: it};
@@ -7214,7 +7318,7 @@ function careRender(){
     h += '<div class="more" onclick="location.href=\'/v2/care\'">' + 'עוד ' + (CARE_LIST.length - 5) + ' ←</div>';
   el('careList').innerHTML = h ||
     '<div class="careEmpty"><div class="ic"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5" fill="none" stroke="#C29435" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>' +
-    '<div class="t">הכל מטופל</div><div class="s">אין פגישות באיחור, חתימות שממתינות או קונים שמחכים לך</div></div>';
+    '<div class="t">הכל מטופל</div><div class="s">אין חתימות שממתינות או קונים שמחכים לך</div></div>';
 }
 function careHide(i){   // [CARE-DEL 02/12 אייל: 'שסוכן ינקה את הדורש טיפול'] מוריד מהרשימה בלבד — הפגישה/החתימה/הקונה עצמם לא נמחקים
   var c = CARE_LIST[i]; if (!c) return; var it = c.it;
@@ -21552,13 +21656,17 @@ def register(app, G):
         ph = {l9(p) for p in (G["_phones_for_name"](real) or []) if l9(p)}   # רק הקונים שלי — גם למתאמת
         if me9:
             ph.add(me9)
-        items = _care_collect(
-            lambda st: ck(st.get("agent", "")) in keys or ck(st.get("by", "")) in keys or
-                       bool(me9 and l9(st.get("by_phone", "")) == me9),
-            lambda ag: ck(ag) in keys,
-            lambda b: ck(b.get("agent", "")) in keys or l9(b.get("agent_phone", "")) in ph,
-            lambda ag, noag: (noag and owner) or (not noag and (ck(ag) in keys or ck(cn(ag)) in keys)),
-            lambda d: d.get("phone") == me9)
+        # [HOME-MEETS 09/12] פגישות ופולו-אפ עברו לכרטיס נפרד בבית — כבר לא חלק מ'דורש טיפול' (ה-CRM ממשיך לכלול)
+        # [SPEED 09/12] 'דורש טיפול' לקח 3-4ש' בכל פתיחת בית — עכשיו שמור לכל משתמש 60ש' ומתרענן ברקע
+        def _build():
+            return _care_collect(
+                lambda st: False,
+                lambda ag: ck(ag) in keys,
+                lambda b: ck(b.get("agent", "")) in keys or l9(b.get("agent_phone", "")) in ph,
+                lambda ag, noag: (noag and owner) or (not noag and (ck(ag) in keys or ck(cn(ag)) in keys)),
+                lambda d: d.get("phone") == me9)
+        _swr = G.get("_swr")
+        items = list((_swr("homecare:" + (me9 or real), 60, _build, 900) if _swr else _build()) or [])
         try:
             hid = ((_load_config().get("v2_care_hidden") or {}).get(me9) or {}) if me9 else {}
             if hid:

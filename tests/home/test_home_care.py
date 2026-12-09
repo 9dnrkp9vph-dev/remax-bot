@@ -75,7 +75,7 @@ for who, sess in (("סוכן", {"name": "נחמי זקס", "role": "agent", "pho
     check(j and j.get("ok"), "ok")
     its = j.get("items") or []
     meets = [i for i in its if i["kind"] == "meet"]
-    check(sorted(m["addr"] for m in meets) == ["הגפן 1", "תיאמתי"], "פגישות: שלי + שתיאמתי, בלי בוצע ובלי של אחר — %s" % [m["addr"] for m in meets])
+    check(meets == [], "[HOME-MEETS 09/12] פגישות לא ב'דורש טיפול' — עברו לכרטיס היומן — %s" % [m["addr"] for m in meets])
     sigs = [i for i in its if i["kind"] == "sig"]
     check([s["client"] for s in sigs] == ["ישן"], "חתימות: רק שלי, ממתינה יותר מיומיים — %s" % [s["client"] for s in sigs])
     check(sigs and sigs[0]["token"] == "TokOld_aaaaaaaa", "טוקן לקישור התזכורת")

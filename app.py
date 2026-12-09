@@ -11419,6 +11419,16 @@ def api_newborn_meetings():
     _cids = _coord_ids() if s["role"] == "coordinator" else (set(), set())
     _inc_done = request.args.get("done") == "1"   # מסך היומן מבקש גם 'בוצע'; הבית לא
     _lite = request.args.get("lite") == "1"   # [02/12] הבית — בלי השלמת הערות מכל נכס נולד (12ש' למנהל)
+    # [HOME-MEETS 09/12] mine=1 — כרטיס 'יומן ופולו-אפ' בבית: רק שלי (הסוכן) או שאני תיאמתי, גם למנהל ולמתאמת
+    _mine = request.args.get("mine") == "1"
+    _mine_keys = set()
+    if _mine:
+        try:
+            _real = _display_name_for(s.get("name", ""), s.get("phone", "")) or ""
+        except Exception:
+            _real = ""
+        _mine_keys = {_canon_key(x) for x in (_real, s.get("name", "")) if x and x not in _GENERIC_NAMES}
+        _mine_keys.discard("")
     _nb_rows = None   # נבנה רק אם יש פגישה מנכס נולד בלי הערה
     out = []
     for k, st in (_nb_statuses() or {}).items():
@@ -11428,6 +11438,9 @@ def api_newborn_meetings():
             continue
         if st.get("done") and not _inc_done:
             continue   # 'בוצע' — לא מוצג בתצוגות הפעילות (בית/דורש טיפול)
+        if _mine and not (_canon_key(st.get("agent", "")) in _mine_keys or _meet_by_me(s, st)
+                          or _canon_key(st.get("by", "")) in _mine_keys):
+            continue
         _oph = (st.get("ophone", "") or "").strip()
         _dig = "".join(ch for ch in _oph if ch.isdigit())
         _wa = ("" if not _dig else (_dig if _dig.startswith("972") else "972" + _dig.lstrip("0")))
