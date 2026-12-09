@@ -65,7 +65,7 @@ const kit = src.slice(kst, src.indexOf('"""', kst + 20));
 const gi = kit.indexOf('function nbGoneLabel('); let gj = kit.indexOf('{', gi), gd = 0;
 for (; gj < kit.length; gj++){ if (kit[gj] === '{') gd++; else if (kit[gj] === '}' && --gd === 0) break; }
 const L = new Function(kit.slice(gi, gj + 1) + '; return nbGoneLabel;')();
-ck(L({delisted: 'x', delistedDays: 80}) === 'ירד לפני 80 יום', '80 days label');
+ck(L({delisted: 'x', delistedDays: 80}) === 'ירד 80 יום' && L({delisted: 'x', delistedDays: 2}) === 'ירד 2 יום', '80 days label');
 ck(L({delisted: 'x', delistedDays: 0}) === 'ירד היום' && L({delisted: 'x', delistedDays: 1}) === 'ירד אתמול', 'today/yesterday');
 ck(L({delisted: '01/11'}) === 'ירד מפרסום · 01/11', 'unknown → date');
 ck(kit.indexOf('esc(nbGoneLabel(r))') > 0, 'card uses label');

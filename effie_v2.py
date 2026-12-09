@@ -7432,8 +7432,7 @@ function nbGoneLabel(r){
   if (typeof d !== 'number') return 'ירד מפרסום · ' + (r.delisted || '');
   if (d === 0) return 'ירד היום';
   if (d === 1) return 'ירד אתמול';
-  if (d === 2) return 'ירד לפני יומיים';
-  return 'ירד לפני ' + d + ' יום';
+  return 'ירד ' + d + ' יום';   // 09/12 (אייל): 'ירד 80 יום'
 }
 function nbCard(r, i){
   var NB_OPEN = nbCard._open || (nbCard._open = {});   // [CARD 26/11] 'עוד פעולות' נשאר פתוח כשהרשימה מצטיירת מחדש
