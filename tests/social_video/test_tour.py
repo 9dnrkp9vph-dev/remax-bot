@@ -60,7 +60,7 @@ ck(T.tour_photo_box(1440, 960, (0.3, 0.3, 0.7, 0.7)) is None, "centre wm → ski
 # ── תוכנית שקפים ──
 TX = V.vid_texts(ROW, ["מעלית"], "", "דנה כהן", "072-555-0101", "")
 sh = T.tour_plan(TX, [4, 1, 2, 0], {4: "נוף פתוח לים", 2: "המטבח"}, ["מעלית", "ממ\"ד"])
-ck(sh[0] == {"i": 4, "title": "נוף פתוח לים", "sub": TX["open"]["place"]}, sh[0])
+ck(sh[0] == {"i": 4, "title": "נוף פתוח לים", "sub": TX["open"]["place"], "say": ""}, sh[0])
 ck(sh[1]["title"] == "מעלית · ממ\"ד" and sh[1]["sub"] == TX["s2"]["main"], sh[1])   # בלי כיתוב → רשימת מאפיינים
 ck(sh[2]["title"] == "המטבח" and sh[3]["title"] == "", sh)
 ck(len(T.tour_plan(TX, list(range(12)), {}, [])) == T.MAX_SHOTS, "max shots")
@@ -102,7 +102,7 @@ ck(Image.open(io.BytesIO(cl[0][0])).size == (1268, 845), "clean photo: only the 
 ck(V.vid_style({}) == "tour" and V.vid_style({"SOCIAL_VIDEO_STYLE": "classic"}) == "classic", "style")
 SP.soc_hidden = lambda G: set()
 CALLS = []
-def fake_tour(photos, shots, texts, theme, music, out, logo, agent_photo=None, popen=None):
+def fake_tour(photos, shots, texts, theme, music, out, logo, agent_photo=None, popen=None, **kw):
     CALLS.append({"n": len(shots), "theme": theme, "titles": [s["title"] for s in shots]})
     open(out, "wb").write(b"MP4"); open(out.rsplit(".", 1)[0] + "-cover.jpg", "wb").write(b"J")
     return {"ok": True, "duration": T.tour_duration(len(shots)), "cover": out.rsplit(".", 1)[0] + "-cover.jpg"}

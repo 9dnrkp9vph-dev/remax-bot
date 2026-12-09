@@ -53,7 +53,8 @@ def compose(kind, a, out_path):
     if kind == "tour":
         import social_video_tour as T
         return T.vid_compose_tour(a.get("photos") or {}, a.get("shots") or [], a.get("texts") or {}, a.get("theme"),
-                                  a.get("music"), out_path, V._logo_path(), a.get("agent_photo"))
+                                  a.get("music"), out_path, V._logo_path(), a.get("agent_photo"),
+                                  voice_path=a.get("voice"), end_dur=a.get("end_dur"))
     if kind == "classic":
         tl = [tuple(x) for x in (a.get("timeline") or [])]
         slides = [(s[0], s[1]) for s in (a.get("slides") or [])]
