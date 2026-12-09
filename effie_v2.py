@@ -7293,8 +7293,9 @@ function careItems(){
       c.ord = 5; c.k = -(it.ts || 0); c.ic = 'reel';
       c.t = 'שלח סרטון ללקוח: ' + (it.addr || '');
       c.s = rd ? 'ריל עלה ' + ('0' + rd.getDate()).slice(-2) + '/' + ('0' + (rd.getMonth() + 1)).slice(-2) : '';
-      c.btn = ['ok', 'וואטסאפ'];
-      if (it.file) c.btn2 = ['bl', 'הורדה'];   // [10/12 אייל] הורדה לטלפון — לפני שהקובץ נמחק מהשרת
+      if (!it.link) c.s = [c.s, 'הריל עוד לא עלה — אפשר להוריד ולשלוח את הקובץ'].filter(Boolean).join(' · ');
+      if (it.link){ c.btn = ['ok', 'וואטסאפ']; if (it.file) c.btn2 = ['bl', 'הורדה']; }
+      else c.btn = ['bl', 'הורדה'];   // [10/12] מוכן ועוד לא פורסם — רק הורדה   // [10/12 אייל] הורדה לטלפון — לפני שהקובץ נמחק מהשרת
     } else if (it.kind === 'newmatch'){
       c.ord = 6; c.k = -(it.n || 0); c.ic = 'match';
       c.t = (it.n > 1 ? it.n + ' התאמות חדשות' : 'התאמה חדשה') + ' ל' + (it.name || 'קונה');
@@ -7376,6 +7377,8 @@ function careAct(i){   // הכפתור — הפעולה עצמה
     window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
   } else if ((it.kind === 'like' || it.kind === 'bsell' || it.kind === 'pastsell') && it.phone){
     careWa(it.phone);
+  } else if (it.kind === 'reel' && !it.link){
+    careAct2(i);
   } else if (it.kind === 'reel'){
     // וואטסאפ נפתח לבחירת איש קשר (הלקוח כבר אצל הסוכן), ההודעה מוכנה — השליחה אצל הסוכן
     window.open('https://wa.me/?text=' + encodeURIComponent(careReelMsg(it)), '_blank');
@@ -21616,14 +21619,26 @@ def register(app, G):
 
     def _care_reels(reel_ok, ck):
         """[CARE-REEL 10/12 אייל: 'שלח סרטון ללקוח' מהרילסים של הסוכן] ריל שעלה לאינסטגרם/פייסבוק ב-30 הימים
-        האחרונים, לנכס פעיל של הסוכן — אחד לכל נכס (האחרון), עם קובץ להורדה כל עוד הוא על השרת."""
+        האחרונים, לנכס פעיל של הסוכן — אחד לכל נכס (האחרון). מוצג כבר כשהסרטון מוכן (קובץ להורדה);
+        'וואטסאפ' עם הקישור — אחרי שהריל עלה."""
         import social_publish as _sp
         rows = {_sp._key(r.get("מספר מודעה")): r for r in (_sp.soc_office_rows(G) or [])}
         out, seen = [], set()
         for v in (G["_sbdb"].video_recent(30) or []):
             link = str(v.get("ig_reel_permalink") or v.get("fb_reel_permalink") or "").strip()
+            if not link.startswith("https://"):
+                link = ""
             pk = _sp._key(v.get("property_key"))
-            if not link.startswith("https://") or not pk or pk in seen:
+            if not pk or pk in seen or str(v.get("status") or "") in ("rendering", "failed"):
+                continue
+            # [10/12 אייל: 'שיופיע כבר כשהסרטון מוכן'] מוכן = יש קובץ להורדה, או שהריל כבר עלה (קישור)
+            tok = str(v.get("video_token") or "")
+            try:
+                import social_video as _sv
+                has_file = bool(tok) and _sv._store().exists(tok)
+            except Exception:
+                has_file = False
+            if not link and not has_file:
                 continue
             row = rows.get(pk)
             if not row or str(row.get("ירד מפרסום") or "").strip() or str(row.get("delisted_at") or "").strip():
@@ -21638,13 +21653,6 @@ def register(app, G):
                 num = ""
             addr = " ".join(x for x in (street, num) if x)
             # [10/12 אייל] בלי חיפוש בעל הנכס — הלקוח כבר איש קשר של הסוכן, הוא בוחר בוואטסאפ.
-            # הורדה לטלפון: רק כל עוד הקובץ עוד על השרת (נמחק אחרי כמה ימים)
-            tok = str(v.get("video_token") or "")
-            try:
-                import social_video as _sv
-                has_file = bool(tok) and _sv._store().exists(tok)
-            except Exception:
-                has_file = False
             out.append({"kind": "reel", "key": "v:" + str(v.get("id") or pk), "pk": pk,
                         "addr": ", ".join(x for x in (addr, " ".join(str(row.get("עיר / ישוב") or "").split())) if x),
                         "link": link, "ts": _sp._ts(v.get("created_at")) or 0, "agent": ag,

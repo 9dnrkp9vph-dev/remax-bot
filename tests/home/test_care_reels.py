@@ -5,6 +5,10 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 os.environ.setdefault("HOME_WARM", "0")
 from flask import Flask
 import effie_v2 as E
+import social_video as SV
+class _St:
+    def exists(self, tok): return tok in ("READY1", "REND1")
+SV._store = lambda: _St()
 
 fails = []
 def check(c, m):
@@ -16,12 +20,16 @@ iso = lambda sec: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - sec))
 ROWS = [{"מספר מודעה": "aa1", "סוכן 1": "נחמי זקס", "כתובת": "הגפן", "מספר בית": "5", "עיר / ישוב": "קרית ים"},
         {"מספר מודעה": "bb2", "סוכן 1": "רויטל גל", "כתובת": "התאנה", "מספר בית": "2", "עיר / ישוב": "קרית ים"},
         {"מספר מודעה": "cc3", "סוכן 1": "נחמי זקס", "כתובת": "ירד", "ירד מפרסום": "01/12/2026"},
-        {"מספר מודעה": "dd4", "סוכן 1": "נחמי זקס", "כתובת": "בלי ריל"}]
+        {"מספר מודעה": "dd4", "סוכן 1": "נחמי זקס", "כתובת": "בלי ריל"},
+        {"מספר מודעה": "ee5", "סוכן 1": "נחמי זקס", "כתובת": "מוכן"},
+        {"מספר מודעה": "ff6", "סוכן 1": "נחמי זקס", "כתובת": "ברינדור"}]
 VIDS = [{"id": 9, "property_key": "aa1", "created_at": iso(3600), "ig_reel_permalink": "https://www.instagram.com/reel/NEW/"},
         {"id": 8, "property_key": "aa1", "created_at": iso(5 * 86400), "ig_reel_permalink": "https://www.instagram.com/reel/OLD/"},
         {"id": 7, "property_key": "bb2", "created_at": iso(3600), "fb_reel_permalink": "https://www.facebook.com/reel/1"},
         {"id": 6, "property_key": "cc3", "created_at": iso(3600), "ig_reel_permalink": "https://www.instagram.com/reel/X/"},
-        {"id": 5, "property_key": "dd4", "created_at": iso(3600), "ig_reel_status": "failed"}]
+        {"id": 5, "property_key": "dd4", "created_at": iso(3600), "ig_reel_status": "failed"},
+        {"id": 4, "property_key": "ee5", "created_at": iso(600), "status": "pending", "video_token": "READY1"},
+        {"id": 3, "property_key": "ff6", "created_at": iso(600), "status": "rendering", "video_token": "REND1"}]
 SIGS = [{"agent": "נחמי זקס", "client_name": "משה לוי", "phone": "0523333333", "address": "הגפן 5, קרית ים",
          "deal_type": "OWNER_EXCLUSIVE", "received_at": "a"},
         {"agent": "נחמי זקס", "client_name": "קונה", "phone": "0524444444", "address": "הגפן 5",
@@ -48,8 +56,10 @@ app = Flask(__name__); E.register(app, G)
 G["_crm_ai_rows"] = lambda: []
 c = app.test_client()
 reels = [i for i in c.get("/v2/api/home/care").get_json()["items"] if i["kind"] == "reel"]
-check(len(reels) == 1, "רק נכס פעיל שלי עם ריל שעלה — %s" % [r["pk"] for r in reels])
-r = reels[0] if reels else {}
+check(sorted(r["pk"] for r in reels) == ["aa1", "ee5"], "נכס פעיל שלי: ריל שעלה + סרטון מוכן (לא ברינדור, לא של אחר) — %s" % [r["pk"] for r in reels])
+rd = [x for x in reels if x["pk"] == "ee5"]
+check(rd and rd[0]["link"] == "" and rd[0]["file"] == "/v2/social/vid/READY1.mp4?dl=1", "[10/12] מוכן ועוד לא פורסם — הורדה בלי קישור")
+r = ([x for x in reels if x["pk"] == "aa1"] or [{}])[0]
 check(r.get("link") == "https://www.instagram.com/reel/NEW/", "הריל האחרון של הנכס")
 check("owner" not in r and "phone" not in r, "[10/12] בלי חיפוש בעל הנכס — הסוכן בוחר איש קשר")
 check(r.get("file") == "", "הקובץ כבר לא על השרת — בלי הורדה")
