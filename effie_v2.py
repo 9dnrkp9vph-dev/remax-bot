@@ -7679,7 +7679,8 @@ function stSet(i, status, date){
   if (forAg === '__more') forAg = '';
   POST('/api/newborn/status', {key: r.key, addr: [r.address, r.city].filter(Boolean).join(', '),
     price: r.price || '', phone: r.phone || '', owner: r.owner || '', status: status, date: date || '',
-    agent: forAg, note: (el('stNote') && el('stNote').value.trim()) || ''})
+    agent: forAg, note: (el('stNote') && el('stNote').value.trim()) || '',
+    tag: status === 'followup' ? 'before' : ''})   // [NB-FU-TAG 09/12 אייל] פולו-אפ מנכס נולד = 'לפני פגישה'
     .then(function(j){
       if (!j.ok){ toast('שגיאה בשמירה'); return; }
       closeSheet();
