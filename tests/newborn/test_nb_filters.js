@@ -19,7 +19,7 @@ const el = id => (els[id] = els[id] || {id, style: {}, textContent: '', innerHTM
 const env = {el, esc: s => String(s == null ? '' : s), nbCard: r => '<card ' + r.key + '>', window: {scrollTo(){}}};
 const code = ['var ROWS = [], BUCKETS = [7,0,0,0,0,0,0], TOTAL = 0, AGE = -1, MEETS = [], DEAL = "", RENT_OK = false, NB_FULL = true;',
   js.match(/var BUCKET_RANGES = [^\n]*/)[0], 'var NB_SHOWN = 40;',
-  js.match(/var NBF = [^\n]*/)[0], js.match(/var NBF_LIST = [^\n]*/)[0], js.match(/var NBF_EMPTY = [^\n]*/)[0],
+  js.match(/var NBF = [^\n]*/)[0], js.match(/var NB_GONE_DAYS = [^\n]*/)[0], js.match(/var NBF_LIST = [^\n]*/)[0], js.match(/var NBF_EMPTY = [^\n]*/)[0],
   fn('nbfKeys'), fn('nbfLabel'), fn('setNbF'), fn('setAge'), fn('render'),
   'return {render, setNbF, setAge, set: r => { ROWS = r; }, st: () => ({NBF, AGE})};'].join('\n');
 const T = new Function(...Object.keys(env), code)(...Object.values(env));
@@ -52,4 +52,21 @@ ck(JSON.stringify(cards()) === '["n1","g1"]', 'search ignores the chip: ' + card
 els.q.value = '';
 T.set([{key: 'r1', ageDays: 10}]); T.setNbF('drops');
 ck(els.list.innerHTML.indexOf('אין ירידות מחיר') >= 0 && els.list.innerHTML.indexOf("setNbF('all')") >= 0, 'empty state with CTA');
+// 09/12: 'ירד מפרסום' — רק 3 חודשים אחרונים, האחרון למעלה; לא ידוע = נכלל
+T.set([{key: 'g_old', ageDays: 300, delisted: '01/08/2026', delistedDays: 130},
+       {key: 'g_80', ageDays: 100, delisted: '20/09/2026', delistedDays: 80},
+       {key: 'g_2', ageDays: 50, delisted: '07/12/2026', delistedDays: 2},
+       {key: 'g_x', ageDays: 50, delisted: 'לא ידוע'}]);
+T.setNbF('gone');
+ck(JSON.stringify(cards()) === '["g_2","g_80","g_x"]', 'gone: 90 days, newest first: ' + cards());
+ck(/ירד מפרסום<b>3<\/b>/.test(els.nbf.innerHTML), 'gone count 3');
+const kst = src.indexOf('V2_NB_KIT = ');
+const kit = src.slice(kst, src.indexOf('"""', kst + 20));
+const gi = kit.indexOf('function nbGoneLabel('); let gj = kit.indexOf('{', gi), gd = 0;
+for (; gj < kit.length; gj++){ if (kit[gj] === '{') gd++; else if (kit[gj] === '}' && --gd === 0) break; }
+const L = new Function(kit.slice(gi, gj + 1) + '; return nbGoneLabel;')();
+ck(L({delisted: 'x', delistedDays: 80}) === 'ירד לפני 80 יום', '80 days label');
+ck(L({delisted: 'x', delistedDays: 0}) === 'ירד היום' && L({delisted: 'x', delistedDays: 1}) === 'ירד אתמול', 'today/yesterday');
+ck(L({delisted: '01/11'}) === 'ירד מפרסום · 01/11', 'unknown → date');
+ck(kit.indexOf('esc(nbGoneLabel(r))') > 0, 'card uses label');
 console.log('ok', n);

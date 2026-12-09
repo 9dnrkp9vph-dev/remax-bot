@@ -15,4 +15,10 @@ out = A._nb_row_out(row, 0, "קרית מוצקין", "הרצל 5", "", "", True,
 assert out["priceDropAt"] == int(now - 3600) and out["priceOld"] == "100", out
 out = A._nb_row_out(row, 0, "קרית מוצקין", "הרצל 5", "", "", False, dict(ctx, pd_ts=None))
 assert out["priceDropAt"] == 0
-print("ok 3")
+import datetime as _d
+t = _d.date(2026, 12, 9)
+assert A._nb_delisted_days("20/09/2026 14:00", t) == 80
+assert A._nb_delisted_days("2026-12-09T10:00:00", t) == 0
+assert A._nb_delisted_days("", t) is None and A._nb_delisted_days("abc", t) is None
+assert "delistedDays" in out
+print("ok 4")

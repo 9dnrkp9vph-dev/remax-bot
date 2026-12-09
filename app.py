@@ -10785,6 +10785,34 @@ def _nb_clean(v):
     v = str(v or "").strip()
     return "" if v in ("-", "—", "") else v
 
+def _nb_delisted_days(v, today=None):
+    """[NB-GONE 09/12] כמה ימים עברו מאז שהמודעה ירדה מפרסום (delisted_at: 'DD/MM/YYYY HH:MM' או ISO).
+    לא מפוענח → None."""
+    import datetime as _dtg
+    s = str(v or "").strip()
+    if not s:
+        return None
+    d = None
+    try:
+        m = re.match(r"(\d{1,2})[/.](\d{1,2})[/.](\d{4})", s)
+        if m:
+            d = _dtg.date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+        else:
+            m = re.match(r"(\d{4})-(\d{2})-(\d{2})", s)
+            if m:
+                d = _dtg.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    except ValueError:
+        d = None
+    if d is None:
+        return None
+    if today is None:
+        try:
+            from zoneinfo import ZoneInfo
+            today = _dtg.datetime.now(ZoneInfo("Asia/Jerusalem")).date()
+        except Exception:
+            today = _dtg.date.today()
+    return max(0, (today - d).days)
+
 def _nb_as_office_row(r):
     """[NB-SEARCH 30/09] שורת נכס נולד → מבנה שורת משרד, כדי ש-score_match ינקד אותה כמו נכס משרד.
     חדרים/מ"ר/קומה: מהשדה אם יש, אחרת מהתיאור ('דירה · 4 חד' · 100 מ"ר · קומה 2')."""
@@ -10898,6 +10926,7 @@ def _nb_row_out(r, ad, city, addr, owner, lister, dropped, ctx):
         "unotes": _nb_notes_for(_k, ctx["phone9"], ctx["notes_admin"]),
         "ageDays": ad,
         "delisted": _nb_clean(r.get("delisted_at", "")),   # ירד מיד2 — תווית; 24/09: המודעה נשארת (אייל)
+        "delistedDays": _nb_delisted_days(r.get("delisted_at", "")),   # 09/12: 'ירד לפני N יום' + 3 חודשים בתגית
         "famexcl": (_famv is not None),
         "famexclAgent": (_famv or ""),
         "priceDropped": dropped,   # 24/09: תג ירידת מחיר בנכס נולד

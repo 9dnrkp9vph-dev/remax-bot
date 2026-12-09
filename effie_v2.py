@@ -7426,6 +7426,15 @@ function nbFmtPrice(p){
 function nbDescAll(el, i){   // 25/11: 'הצג הכל' — התיאור המלא במקום (טקסט בלבד, בלי HTML)
   var r = (nbKitRows() || [])[i]; if (r && el && el.parentNode) el.parentNode.textContent = String(r.desc || '');
 }
+// 09/12 (אייל): 'ירד לפני N יום' — בלי מספר ימים (תאריך לא מפוענח) נשאר התאריך
+function nbGoneLabel(r){
+  var d = r.delistedDays;
+  if (typeof d !== 'number') return 'ירד מפרסום · ' + (r.delisted || '');
+  if (d === 0) return 'ירד היום';
+  if (d === 1) return 'ירד אתמול';
+  if (d === 2) return 'ירד לפני יומיים';
+  return 'ירד לפני ' + d + ' יום';
+}
 function nbCard(r, i){
   var NB_OPEN = nbCard._open || (nbCard._open = {});   // [CARD 26/11] 'עוד פעולות' נשאר פתוח כשהרשימה מצטיירת מחדש
   var _ok = String(r.key || r.link || i).replace(/[^\w:.\-]/g, '').slice(-60);
@@ -7471,10 +7480,10 @@ function nbCard(r, i){
   // [NB-RENT 27/10] השכרה — תווית בראש הכרטיס
   if (r.rent) fam = '<div style="display:inline-flex;align-items:center;background:#EAF0FA;color:#1E3A5F;' +
     'font-weight:800;font-size:12px;padding:4px 10px;border-radius:999px;margin-top:6px;margin-inline-end:6px">להשכרה</div>' + fam;
-  // ירד מפרסום ביד2 — תווית 3 ימים ואז נעלם מהמסך (החלטת אייל 09/09)
+  // ירד מפרסום ביד2 — 09/12 (אייל): 'ירד לפני N יום'
   if (r.delisted) fam += '<div style="display:inline-flex;align-items:center;background:#EBE8DD;color:#5B6472;' +
     'font-weight:800;font-size:12px;padding:4px 10px;border-radius:999px;margin-top:6px;margin-inline-start:6px">' +
-    'ירד מפרסום · ' + esc(r.delisted) + '</div>';
+    esc(nbGoneLabel(r)) + '</div>';
   // 26/11 (סורק v15.9): תמונה ראשית — רק למודעות חדשות; בלי תמונה הכרטיס כמו קודם
   var nbImg = /^https?:\/\//.test(String(r.image || ''))
     ? '<img class="nbImg" src="' + esc(r.image) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : '';
@@ -8162,6 +8171,13 @@ function render(){
     src = src.map(function(r, i){ return [r, i]; })
       .sort(function(a, b){ return ((b[0].priceDropAt || 0) - (a[0].priceDropAt || 0)) || (a[1] - b[1]); })
       .map(function(x){ return x[0]; });
+  if (NBF === 'gone' && !q)    // 09/12: מה שירד אחרון — למעלה
+    src = src.map(function(r, i){ return [r, i]; })
+      .sort(function(a, b){
+        var da = typeof a[0].delistedDays === 'number' ? a[0].delistedDays : 1e9;
+        var db = typeof b[0].delistedDays === 'number' ? b[0].delistedDays : 1e9;
+        return (da - db) || (a[1] - b[1]); })
+      .map(function(x){ return x[0]; });
   var h = '';
   src.slice(0, NB_SHOWN).forEach(function(r, i){
     try{ h += nbCard(r, i); }catch(e){}   // שורה בעייתית לא מפילה את המסך
@@ -8201,10 +8217,12 @@ function nbUnpin(){
   render(); window.scrollTo(0, 0);
 }
 var NBF_LIST = [['drops', '↓ ירידות מחיר'], ['new', 'חדשים מהיום'], ['all', 'הכל'], ['gone', 'ירד מפרסום']];
-var NBF_EMPTY = {drops: 'אין ירידות מחיר ב-7 הימים האחרונים', new: 'עוד לא נכנסו נכסים חדשים היום', gone: 'אין נכסים שירדו מפרסום'};
+var NB_GONE_DAYS = 90;   // 09/12 (אייל): 'ירד מפרסום' — רק מה שירד ב-3 החודשים האחרונים
+var NBF_EMPTY = {drops: 'אין ירידות מחיר ב-7 הימים האחרונים', new: 'עוד לא נכנסו נכסים חדשים היום', gone: 'אין נכסים שירדו מפרסום ב-3 החודשים האחרונים'};
 function nbfKeys(r){
   var gone = !!r.delisted;
-  return {drops: !gone && !!r.priceDropped, new: !gone && r.ageDays === 0, all: !gone, gone: gone};
+  var recentGone = gone && !(typeof r.delistedDays === 'number' && r.delistedDays > NB_GONE_DAYS);
+  return {drops: !gone && !!r.priceDropped, new: !gone && r.ageDays === 0, all: !gone, gone: recentGone};
 }
 function nbfLabel(f){ for (var i = 0; i < NBF_LIST.length; i++) if (NBF_LIST[i][0] === f) return NBF_LIST[i][1].replace('↓ ', ''); return ''; }
 function setNbF(f){ NBF = f; if (f !== 'all') AGE = -1; NB_SHOWN = 40; render(); window.scrollTo(0, 0); }
