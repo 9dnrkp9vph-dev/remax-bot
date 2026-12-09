@@ -51,7 +51,8 @@ reels = [i for i in c.get("/v2/api/home/care").get_json()["items"] if i["kind"] 
 check(len(reels) == 1, "רק נכס פעיל שלי עם ריל שעלה — %s" % [r["pk"] for r in reels])
 r = reels[0] if reels else {}
 check(r.get("link") == "https://www.instagram.com/reel/NEW/", "הריל האחרון של הנכס")
-check(r.get("owner") == "משה לוי" and r.get("phone") == "0523333333", "בעל הנכס מההחתמה (לא הקונה)")
+check("owner" not in r and "phone" not in r, "[10/12] בלי חיפוש בעל הנכס — הסוכן בוחר איש קשר")
+check(r.get("file") == "", "הקובץ כבר לא על השרת — בלי הורדה")
 check(r.get("addr") == "הגפן 5, קרית ים" and r.get("key") == "v:9", "כתובת ומפתח להסרה")
 # ה-CRM (בלי reel_ok) — בלי רילסים
 crm = G["_care_collect"](lambda st: True, lambda a: True, lambda b: True, lambda a, n: True, lambda d: True)

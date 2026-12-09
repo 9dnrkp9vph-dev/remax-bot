@@ -1916,7 +1916,9 @@ def register(app, G):
         p = st.path(m.group(1)) if m.group(2) == ".mp4" else st.cover(m.group(1))
         if not os.path.exists(p):
             return Response("not found", status=404)
-        r = send_file(p, mimetype="video/mp4" if m.group(2) == ".mp4" else "image/jpeg", conditional=True)
+        dl = m.group(2) == ".mp4" and request.args.get("dl") == "1"   # [CARE-REEL 10/12] הורדה לטלפון
+        r = send_file(p, mimetype="video/mp4" if m.group(2) == ".mp4" else "image/jpeg", conditional=True,
+                      as_attachment=dl, download_name=("סרטון-נכס.mp4" if dl else None))
         r.headers["Cache-Control"] = "no-store"
         return r
 

@@ -12,12 +12,15 @@ ctx.window.CARE_PAGE = false; vm.createContext(ctx);
 vm.runInContext(code, ctx);
 ctx.open = u => opened.push(u); vm.runInContext('window.open = open', ctx);
 const now = Date.now() / 1000;
-ctx.M.care = [{ kind: 'reel', key: 'v:9', addr: 'הגפן 5, קרית ים', link: 'https://www.instagram.com/reel/NEW/', ts: now - 3600, owner: 'משה לוי', phone: '0523333333' },
+ctx.M.care = [{ kind: 'reel', key: 'v:9', addr: 'הגפן 5, קרית ים', link: 'https://www.instagram.com/reel/NEW/', ts: now - 3600, file: '/v2/social/vid/AB.mp4?dl=1' },
               { kind: 'reel', key: 'v:7', addr: 'התאנה 2', link: 'https://www.facebook.com/reel/1', ts: now - 7200 }];
 const it = vm.runInContext('careItems()', ctx);
-check(/שלח סרטון ללקוח: הגפן 5/.test(it[0].t) && /לבעל הנכס: משה לוי/.test(it[0].s) && it[0].btn[1] === 'וואטסאפ', 'שורה: שלח סרטון ללקוח + בעל הנכס + וואטסאפ');
-vm.runInContext('careRender(); careAct(0); careAct(1)', ctx);
-check(/^https:\/\/wa\.me\/972523333333\?text=/.test(opened[0]) && decodeURIComponent(opened[0]).includes('שלום משה') && decodeURIComponent(opened[0]).includes('instagram.com/reel/NEW'), 'עם טלפון — הצ\'אט של בעל הנכס, ההודעה עם הקישור');
-check(/^https:\/\/wa\.me\/\?text=/.test(opened[1]), 'בלי טלפון — בחירת איש קשר');
+check(/שלח סרטון ללקוח: הגפן 5/.test(it[0].t) && it[0].btn[1] === 'וואטסאפ' && it[0].btn2[1] === 'הורדה', 'שורה: שלח סרטון ללקוח + וואטסאפ + הורדה');
+check(!it[1].btn2, 'בלי קובץ על השרת — בלי הורדה');
+vm.runInContext('careRender()', ctx);
+check(/careAct2\(0\)">הורדה/.test(list.innerHTML) && !/careAct2\(1\)/.test(list.innerHTML), 'כפתור הורדה רק כשיש קובץ');
+vm.runInContext('careAct2(0); careAct(0); careAct(1)', ctx);
+check(opened[0] === '/v2/social/vid/AB.mp4?dl=1', 'הורדה פותחת את הקובץ');
+check(/^https:\/\/wa\.me\/\?text=/.test(opened[1]) && decodeURIComponent(opened[1]).includes('instagram.com/reel/NEW') && /^https:\/\/wa\.me\/\?text=/.test(opened[2]), 'וואטסאפ לבחירת איש קשר, ההודעה עם הקישור');
 check(posts.length === 2 && posts[0][1].key === 'v:9', 'אחרי השליחה — יורד מהרשימה');
 console.log(fails ? 'FAIL ' + fails : 'OK'); process.exit(fails ? 1 : 0);

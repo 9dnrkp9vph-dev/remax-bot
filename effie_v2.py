@@ -7292,9 +7292,9 @@ function careItems(){
       var rd = it.ts ? new Date(it.ts * 1000) : null;
       c.ord = 5; c.k = -(it.ts || 0); c.ic = 'reel';
       c.t = 'שלח סרטון ללקוח: ' + (it.addr || '');
-      c.s = [rd ? 'ריל עלה ' + ('0' + rd.getDate()).slice(-2) + '/' + ('0' + (rd.getMonth() + 1)).slice(-2) : '',
-             it.owner ? 'לבעל הנכס: ' + it.owner : ''].filter(Boolean).join(' · ');
+      c.s = rd ? 'ריל עלה ' + ('0' + rd.getDate()).slice(-2) + '/' + ('0' + (rd.getMonth() + 1)).slice(-2) : '';
       c.btn = ['ok', 'וואטסאפ'];
+      if (it.file) c.btn2 = ['bl', 'הורדה'];   // [10/12 אייל] הורדה לטלפון — לפני שהקובץ נמחק מהשרת
     } else if (it.kind === 'newmatch'){
       c.ord = 6; c.k = -(it.n || 0); c.ic = 'match';
       c.t = (it.n > 1 ? it.n + ' התאמות חדשות' : 'התאמה חדשה') + ' ל' + (it.name || 'קונה');
@@ -7326,6 +7326,7 @@ function careRender(){
     h += '<div class="row" onclick="careOpen(' + i + ')">' +
       '<div class="ic" style="background:' + bg + '">' + CARE_IC[c.ic] + '</div>' +
       '<div class="mid"><div class="t">' + esc(c.t) + '</div><div class="s">' + esc(c.s || '') + '</div></div>' +
+      (c.btn2 ? '<button class="cbt ' + c.btn2[0] + '" onclick="event.stopPropagation();careAct2(' + i + ')">' + esc(c.btn2[1]) + '</button>' : '') +
       '<button class="cbt ' + c.btn[0] + '" onclick="event.stopPropagation();careAct(' + i + ')">' + esc(c.btn[1]) + '</button>' +
       (c.it.key ? '<button class="cx" aria-label="הסר מהרשימה" onclick="event.stopPropagation();careHide(' + i + ')"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="#6B7280" stroke-width="1.6" stroke-linecap="round"/></svg></button>' : '') +
       '</div>';
@@ -7353,7 +7354,11 @@ function careOpen(i){   // לחיצה על השורה — המסך המתאים
   else if ((it.kind === 'bsell' || it.kind === 'pastsell' || it.kind === 'reel') && it.link) window.open(it.link, '_blank');
 }
 function careReelMsg(it){
-  return 'שלום' + (it.owner ? ' ' + String(it.owner).split(/\s+/)[0] : '') + ',\nהכנו סרטון לנכס' + (it.addr ? ' ב' + it.addr : '') + ':\n' + it.link;
+  return 'שלום,\nהכנו סרטון לנכס' + (it.addr ? ' ב' + it.addr : '') + ':\n' + it.link;
+}
+function careAct2(i){   // [10/12] הורדת הסרטון לטלפון
+  var c = CARE_LIST[i]; if (!c || !c.it.file) return;
+  window.open(c.it.file, '_blank');
 }
 function careAct(i){   // הכפתור — הפעולה עצמה
   var c = CARE_LIST[i]; if (!c) return; var it = c.it;
@@ -7372,9 +7377,8 @@ function careAct(i){   // הכפתור — הפעולה עצמה
   } else if ((it.kind === 'like' || it.kind === 'bsell' || it.kind === 'pastsell') && it.phone){
     careWa(it.phone);
   } else if (it.kind === 'reel'){
-    // עם טלפון בעל הנכס — הצ'אט שלו; בלי — וואטסאפ נפתח לבחירת איש קשר. ההודעה מוכנה, השליחה אצל הסוכן.
-    var d = String(it.phone || '').replace(/\D/g, ''), to = d ? (d.indexOf('972') === 0 ? d : '972' + d.replace(/^0/, '')) : '';
-    window.open('https://wa.me/' + to + '?text=' + encodeURIComponent(careReelMsg(it)), '_blank');
+    // וואטסאפ נפתח לבחירת איש קשר (הלקוח כבר אצל הסוכן), ההודעה מוכנה — השליחה אצל הסוכן
+    window.open('https://wa.me/?text=' + encodeURIComponent(careReelMsg(it)), '_blank');
     POST('/v2/api/home/care/hide', {key: it.key || ''}).then(function(j){   // נשלח — יורד מהרשימה (ריל חדש יחזור)
       if (j && j.ok){ M.care = (M.care || []).filter(function(x){ return x.key !== it.key; }); careRender(); }
     }).catch(function(){});
@@ -21612,11 +21616,9 @@ def register(app, G):
 
     def _care_reels(reel_ok, ck):
         """[CARE-REEL 10/12 אייל: 'שלח סרטון ללקוח' מהרילסים של הסוכן] ריל שעלה לאינסטגרם/פייסבוק ב-30 הימים
-        האחרונים, לנכס פעיל של הסוכן — אחד לכל נכס (האחרון). בעל הנכס מההחתמה האחרונה של אותו סוכן על אותה כתובת."""
+        האחרונים, לנכס פעיל של הסוכן — אחד לכל נכס (האחרון), עם קובץ להורדה כל עוד הוא על השרת."""
         import social_publish as _sp
         rows = {_sp._key(r.get("מספר מודעה")): r for r in (_sp.soc_office_rows(G) or [])}
-        ak = G.get("_sign_addr_key") or (lambda x: _re.sub(r"[^א-ת0-9a-z]", "", str(x or "").lower()))
-        sigs = None
         out, seen = [], set()
         for v in (G["_sbdb"].video_recent(30) or []):
             link = str(v.get("ig_reel_permalink") or v.get("fb_reel_permalink") or "").strip()
@@ -21635,27 +21637,18 @@ def register(app, G):
             if num and num in street.split():
                 num = ""
             addr = " ".join(x for x in (street, num) if x)
-            owner, phone = "", ""
-            if addr:
-                if sigs is None:
-                    try:
-                        sigs = [g for g in (G["get_signings"]() or []) if str(g.get("deal_type") or "").upper().startswith("OWNER")]
-                    except Exception:
-                        sigs = []
-                key, best = ak(addr), None
-                for g in sigs:
-                    if ck(g.get("agent", "")) != ck(ag) or key not in ak(g.get("address", "")):
-                        continue
-                    t = G["_excl_epoch"](g.get("received_at", "")) or 0
-                    if best is None or t > best[0]:
-                        best = (t, g)
-                if best:
-                    owner = str(best[1].get("client_name") or "").strip()
-                    phone = str(best[1].get("phone") or "").strip()
+            # [10/12 אייל] בלי חיפוש בעל הנכס — הלקוח כבר איש קשר של הסוכן, הוא בוחר בוואטסאפ.
+            # הורדה לטלפון: רק כל עוד הקובץ עוד על השרת (נמחק אחרי כמה ימים)
+            tok = str(v.get("video_token") or "")
+            try:
+                import social_video as _sv
+                has_file = bool(tok) and _sv._store().exists(tok)
+            except Exception:
+                has_file = False
             out.append({"kind": "reel", "key": "v:" + str(v.get("id") or pk), "pk": pk,
                         "addr": ", ".join(x for x in (addr, " ".join(str(row.get("עיר / ישוב") or "").split())) if x),
                         "link": link, "ts": _sp._ts(v.get("created_at")) or 0, "agent": ag,
-                        "owner": owner, "phone": phone})
+                        "file": ("/v2/social/vid/%s.mp4?dl=1" % tok) if has_file else ""})
         return out
 
     def _care_collect(meet_ok, agent_ok, buyer_ok, rem_ok, draft_ok, reel_ok=None):
