@@ -7239,10 +7239,11 @@ var CARE_IC = {
   sig: '<svg width="15" height="15" viewBox="0 0 22 22"><path d="M14 3l4 4L8 17l-4.8 1L4 13z" fill="none" stroke="#7A5E1C" stroke-width="1.8" stroke-linejoin="round"/></svg>',
   like: '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M2.5 8.5l3.5 3.5 7-8" fill="none" stroke="#157A43" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   match: '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M2 8L8 3l6 5v5a.8.8 0 0 1-.8.8H9.8V10H6.2v3.8H2.8A.8.8 0 0 1 2 13z" fill="none" stroke="#2E6BD6" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+  reel: '<svg width="15" height="15" viewBox="0 0 16 16"><rect x="2" y="3.5" width="12" height="9" rx="2" fill="none" stroke="#157A43" stroke-width="1.5"/><path d="M7 6.2v3.6L10 8z" fill="#157A43"/></svg>',
   sell: '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M8 1.5l1.7 3.6 3.8.5-2.8 2.6.7 3.8L8 10.2 4.6 12l.7-3.8L2.5 5.6l3.8-.5z" fill="none" stroke="#7A5E1C" stroke-width="1.5" stroke-linejoin="round"/></svg>'
 };
 /* [CARE-PAGE 02/12] בעמוד /v2/care מוצג הכל עם כותרות לפי סוג; בבית 5 שורות */
-var CARE_SEC = {0: 'באיחור', 1: 'היום', 2: 'חתימות שממתינות', 3: 'קונים שסימנו מתאים', 4: 'מפרסמים נכס', 6: 'התאמות חדשות', 7: 'טיוטות להחתמה'};
+var CARE_SEC = {0: 'באיחור', 1: 'היום', 2: 'חתימות שממתינות', 3: 'קונים שסימנו מתאים', 4: 'מפרסמים נכס', 5: 'סרטונים לשלוח ללקוח', 6: 'התאמות חדשות', 7: 'טיוטות להחתמה'};
 function careWa(phone){
   var d = String(phone || '').replace(/\D/g, '');
   window.open('https://wa.me/' + (d.indexOf('972') === 0 ? d : '972' + d.replace(/^0/, '')), '_blank');
@@ -7286,6 +7287,14 @@ function careItems(){
       c.t = (it.kind === 'bsell' ? 'הקונה שלך ' : 'לקוח עבר ') + (it.name || '') + ' מפרסם נכס';
       c.s = [it.what, it.kind === 'pastsell' ? it.past : ''].filter(Boolean).join(' · ');
       c.btn = it.phone ? ['ok', 'וואטסאפ'] : ['bl', 'למודעה'];
+    } else if (it.kind === 'reel'){
+      // [CARE-REEL 10/12 אייל: 'שלח סרטון ללקוח — כפתור לשליחה בוואטסאפ, נפתח אצל הסוכן מוכן לשליחה']
+      var rd = it.ts ? new Date(it.ts * 1000) : null;
+      c.ord = 5; c.k = -(it.ts || 0); c.ic = 'reel';
+      c.t = 'שלח סרטון ללקוח: ' + (it.addr || '');
+      c.s = [rd ? 'ריל עלה ' + ('0' + rd.getDate()).slice(-2) + '/' + ('0' + (rd.getMonth() + 1)).slice(-2) : '',
+             it.owner ? 'לבעל הנכס: ' + it.owner : ''].filter(Boolean).join(' · ');
+      c.btn = ['ok', 'וואטסאפ'];
     } else if (it.kind === 'newmatch'){
       c.ord = 6; c.k = -(it.n || 0); c.ic = 'match';
       c.t = (it.n > 1 ? it.n + ' התאמות חדשות' : 'התאמה חדשה') + ' ל' + (it.name || 'קונה');
@@ -7309,7 +7318,7 @@ function careRender(){
   if (hd) hd.textContent = 'דורש טיפול' + (CARE_LIST.length ? ' · ' + CARE_LIST.length : '');
   var shown = page ? CARE_LIST : CARE_LIST.slice(0, 5), h = '', lastSec = null;
   shown.forEach(function(c, i){
-    var bg = c.ic === 'late' ? '#FBEDED' : c.ic === 'like' ? '#E8F5EE' : (c.ic === 'meet' || c.ic === 'match') ? '#EAF0FA' : '#F6EEDB';
+    var bg = c.ic === 'late' ? '#FBEDED' : (c.ic === 'like' || c.ic === 'reel') ? '#E8F5EE' : (c.ic === 'meet' || c.ic === 'match') ? '#EAF0FA' : '#F6EEDB';
     if (page && CARE_SEC[c.ord] !== lastSec){
       lastSec = CARE_SEC[c.ord];
       h += '<div class="careSec' + (c.ord === 0 ? ' red' : '') + '">' + esc(lastSec) + '</div>';
@@ -7341,7 +7350,10 @@ function careOpen(i){   // לחיצה על השורה — המסך המתאים
   else if (it.kind === 'sig') location.href = '/v2/sigs?q=' + encodeURIComponent(it.client || '');
   else if (it.kind === 'like' || it.kind === 'newmatch') location.href = '/v2/buyers?row=' + encodeURIComponent(it.row || '') + '&open=bp';
   else if (it.kind === 'draft') careDraft(it.id);
-  else if ((it.kind === 'bsell' || it.kind === 'pastsell') && it.link) window.open(it.link, '_blank');
+  else if ((it.kind === 'bsell' || it.kind === 'pastsell' || it.kind === 'reel') && it.link) window.open(it.link, '_blank');
+}
+function careReelMsg(it){
+  return 'שלום' + (it.owner ? ' ' + String(it.owner).split(/\s+/)[0] : '') + ',\nהכנו סרטון לנכס' + (it.addr ? ' ב' + it.addr : '') + ':\n' + it.link;
 }
 function careAct(i){   // הכפתור — הפעולה עצמה
   var c = CARE_LIST[i]; if (!c) return; var it = c.it;
@@ -7359,6 +7371,13 @@ function careAct(i){   // הכפתור — הפעולה עצמה
     window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
   } else if ((it.kind === 'like' || it.kind === 'bsell' || it.kind === 'pastsell') && it.phone){
     careWa(it.phone);
+  } else if (it.kind === 'reel'){
+    // עם טלפון בעל הנכס — הצ'אט שלו; בלי — וואטסאפ נפתח לבחירת איש קשר. ההודעה מוכנה, השליחה אצל הסוכן.
+    var d = String(it.phone || '').replace(/\D/g, ''), to = d ? (d.indexOf('972') === 0 ? d : '972' + d.replace(/^0/, '')) : '';
+    window.open('https://wa.me/' + to + '?text=' + encodeURIComponent(careReelMsg(it)), '_blank');
+    POST('/v2/api/home/care/hide', {key: it.key || ''}).then(function(j){   // נשלח — יורד מהרשימה (ריל חדש יחזור)
+      if (j && j.ok){ M.care = (M.care || []).filter(function(x){ return x.key !== it.key; }); careRender(); }
+    }).catch(function(){});
   } else careOpen(i);
 }
 function careDraft(id){
@@ -21591,7 +21610,55 @@ def register(app, G):
         keys.discard("")
         return keys, G["_last9"](s.get("phone", "")), real
 
-    def _care_collect(meet_ok, agent_ok, buyer_ok, rem_ok, draft_ok):
+    def _care_reels(reel_ok, ck):
+        """[CARE-REEL 10/12 אייל: 'שלח סרטון ללקוח' מהרילסים של הסוכן] ריל שעלה לאינסטגרם/פייסבוק ב-30 הימים
+        האחרונים, לנכס פעיל של הסוכן — אחד לכל נכס (האחרון). בעל הנכס מההחתמה האחרונה של אותו סוכן על אותה כתובת."""
+        import social_publish as _sp
+        rows = {_sp._key(r.get("מספר מודעה")): r for r in (_sp.soc_office_rows(G) or [])}
+        ak = G.get("_sign_addr_key") or (lambda x: _re.sub(r"[^א-ת0-9a-z]", "", str(x or "").lower()))
+        sigs = None
+        out, seen = [], set()
+        for v in (G["_sbdb"].video_recent(30) or []):
+            link = str(v.get("ig_reel_permalink") or v.get("fb_reel_permalink") or "").strip()
+            pk = _sp._key(v.get("property_key"))
+            if not link.startswith("https://") or not pk or pk in seen:
+                continue
+            row = rows.get(pk)
+            if not row or str(row.get("ירד מפרסום") or "").strip() or str(row.get("delisted_at") or "").strip():
+                continue
+            ag = str(row.get("סוכן 1") or "").strip()
+            if not reel_ok(ag):
+                continue
+            seen.add(pk)
+            street = " ".join(str(row.get("כתובת") or "").split())
+            num = " ".join(str(row.get("מספר בית") or "").split())
+            if num and num in street.split():
+                num = ""
+            addr = " ".join(x for x in (street, num) if x)
+            owner, phone = "", ""
+            if addr:
+                if sigs is None:
+                    try:
+                        sigs = [g for g in (G["get_signings"]() or []) if str(g.get("deal_type") or "").upper().startswith("OWNER")]
+                    except Exception:
+                        sigs = []
+                key, best = ak(addr), None
+                for g in sigs:
+                    if ck(g.get("agent", "")) != ck(ag) or key not in ak(g.get("address", "")):
+                        continue
+                    t = G["_excl_epoch"](g.get("received_at", "")) or 0
+                    if best is None or t > best[0]:
+                        best = (t, g)
+                if best:
+                    owner = str(best[1].get("client_name") or "").strip()
+                    phone = str(best[1].get("phone") or "").strip()
+            out.append({"kind": "reel", "key": "v:" + str(v.get("id") or pk), "pk": pk,
+                        "addr": ", ".join(x for x in (addr, " ".join(str(row.get("עיר / ישוב") or "").split())) if x),
+                        "link": link, "ts": _sp._ts(v.get("created_at")) or 0, "agent": ag,
+                        "owner": owner, "phone": phone})
+        return out
+
+    def _care_collect(meet_ok, agent_ok, buyer_ok, rem_ok, draft_ok, reel_ok=None):
         """[CARE 02/12] כל פריטי 'דורש טיפול' לפי מסננים — הבית (רק שלי) וה-CRM (כל המשרד) משתמשים באותה בנייה."""
         ck = G["_canon_key"]
         items = []
@@ -21679,6 +21746,11 @@ def register(app, G):
                                   "dphone": d.get("phone", "")})
         except Exception as e:
             if log: log.warning(f"home care drafts: {e}")
+        if reel_ok:
+            try:
+                items += _care_reels(reel_ok, ck)
+            except Exception as e:
+                if log: log.warning(f"home care reels: {e}")
         return items
 
     @app.route("/v2/api/home/care", methods=["GET"])
@@ -21701,7 +21773,8 @@ def register(app, G):
                 lambda ag: ck(ag) in keys,
                 lambda b: ck(b.get("agent", "")) in keys or l9(b.get("agent_phone", "")) in ph,
                 lambda ag, noag: (noag and owner) or (not noag and (ck(ag) in keys or ck(cn(ag)) in keys)),
-                lambda d: d.get("phone") == me9)
+                lambda d: d.get("phone") == me9,
+                lambda ag: ck(ag) in keys)   # [CARE-REEL 10/12] רילסים — רק של הנכסים שלי
         _swr = G.get("_swr")
         items = list((_swr("homecare:" + (me9 or real), 60, _build, 900) if _swr else _build()) or [])
         try:
