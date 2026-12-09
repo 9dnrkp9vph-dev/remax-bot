@@ -7292,10 +7292,15 @@ function careItems(){
       var rd = it.ts ? new Date(it.ts * 1000) : null;
       c.ord = 5; c.k = -(it.ts || 0); c.ic = 'reel';
       c.t = 'שלח סרטון ללקוח: ' + (it.addr || '');
-      c.s = rd ? 'ריל עלה ' + ('0' + rd.getDate()).slice(-2) + '/' + ('0' + (rd.getMonth() + 1)).slice(-2) : '';
-      if (!it.link) c.s = [c.s, 'הריל עוד לא עלה — אפשר להוריד ולשלוח את הקובץ'].filter(Boolean).join(' · ');
-      if (it.link){ c.btn = ['ok', 'וואטסאפ']; if (it.file) c.btn2 = ['bl', 'הורדה']; }
-      else c.btn = ['bl', 'הורדה'];   // [10/12] מוכן ועוד לא פורסם — רק הורדה   // [10/12 אייל] הורדה לטלפון — לפני שהקובץ נמחק מהשרת
+      c.s = rd ? (it.link ? 'ריל עלה ' : 'סרטון מ-') + ('0' + rd.getDate()).slice(-2) + '/' + ('0' + (rd.getMonth() + 1)).slice(-2) : '';
+      if (it.vstatus === 'pending') c.s = [c.s, 'ממתין לאישור שלך לפרסום'].filter(Boolean).join(' · ');
+      else if (!it.link) c.s = [c.s, 'הריל עוד לא עלה'].filter(Boolean).join(' · ');
+      // [10/12 אייל] כפתורים בשורה משלהם: אשר (ממתין) · וואטסאפ (קישור לריל, או הקובץ עצמו) · הורדה
+      c.btns = [];
+      if (it.vstatus === 'pending' && it.vid) c.btns.push(['gd', 'אשר לפרסום', 'careReelOk']);
+      if (it.link || it.file) c.btns.push(['ok', 'וואטסאפ', 'careAct']);
+      if (it.file) c.btns.push(['bl', 'הורדה', 'careAct2']);
+      c.btn = c.btns[0] || ['bl', 'פתח'];   // [10/12 אייל] הורדה לטלפון — לפני שהקובץ נמחק מהשרת
     } else if (it.kind === 'newmatch'){
       c.ord = 6; c.k = -(it.n || 0); c.ic = 'match';
       c.t = (it.n > 1 ? it.n + ' התאמות חדשות' : 'התאמה חדשה') + ' ל' + (it.name || 'קונה');
@@ -7327,10 +7332,12 @@ function careRender(){
     h += '<div class="row" onclick="careOpen(' + i + ')">' +
       '<div class="ic" style="background:' + bg + '">' + CARE_IC[c.ic] + '</div>' +
       '<div class="mid"><div class="t">' + esc(c.t) + '</div><div class="s">' + esc(c.s || '') + '</div></div>' +
-      (c.btn2 ? '<button class="cbt ' + c.btn2[0] + '" onclick="event.stopPropagation();careAct2(' + i + ')">' + esc(c.btn2[1]) + '</button>' : '') +
-      '<button class="cbt ' + c.btn[0] + '" onclick="event.stopPropagation();careAct(' + i + ')">' + esc(c.btn[1]) + '</button>' +
+      (c.btns ? '' : (c.btn2 ? '<button class="cbt ' + c.btn2[0] + '" onclick="event.stopPropagation();careAct2(' + i + ')">' + esc(c.btn2[1]) + '</button>' : '') +
+      '<button class="cbt ' + c.btn[0] + '" onclick="event.stopPropagation();careAct(' + i + ')">' + esc(c.btn[1]) + '</button>') +
       (c.it.key ? '<button class="cx" aria-label="הסר מהרשימה" onclick="event.stopPropagation();careHide(' + i + ')"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="#6B7280" stroke-width="1.6" stroke-linecap="round"/></svg></button>' : '') +
-      '</div>';
+      '</div>' +
+      (c.btns && c.btns.length ? '<div style="display:flex;gap:8px;flex-wrap:wrap;padding:0 45px 4px 0">' + c.btns.map(function(b){
+        return '<button class="cbt ' + b[0] + '" onclick="event.stopPropagation();' + b[2] + '(' + i + ')">' + esc(b[1]) + '</button>'; }).join('') + '</div>' : '');
   });
   if (!page && CARE_LIST.length > 5)
     h += '<div class="more" onclick="location.href=\'/v2/care\'">' + 'עוד ' + (CARE_LIST.length - 5) + ' ←</div>';
@@ -7357,6 +7364,33 @@ function careOpen(i){   // לחיצה על השורה — המסך המתאים
 function careReelMsg(it){
   return 'שלום,\nהכנו סרטון לנכס' + (it.addr ? ' ב' + it.addr : '') + ':\n' + it.link;
 }
+function careReelOk(i){   // [10/12 אייל] אישור הסרטון לפרסום מתוך 'דורש טיפול'
+  var c = CARE_LIST[i]; if (!c || !c.it.vid) return; var it = c.it;
+  POST('/v2/api/social/video/decide', {id: it.vid, action: 'pub'}).then(function(j){
+    if (!j || !j.ok){ toast(j && j.error === 'forbidden' ? 'אין הרשאה לאשר' : 'שגיאה — נסה שוב'); return; }
+    toast(j.msg || 'אושר');
+    it.vstatus = j.status || 'approved'; careRender();
+  }).catch(function(){ toast('שגיאה — נסה שוב'); });
+}
+function careReelDone(it){   // נשלח — יורד מהרשימה (ריל חדש יחזור)
+  POST('/v2/api/home/care/hide', {key: it.key || ''}).then(function(j){
+    if (j && j.ok){ M.care = (M.care || []).filter(function(x){ return x.key !== it.key; }); careRender(); }
+  }).catch(function(){});
+}
+function careReelShare(it){   // [10/12 אייל] לפני שהריל עלה — הקובץ עצמו דרך חלון השיתוף; אין תמיכה → קישור להורדה
+  var url = String(it.file || '').replace(/\?dl=1$/, ''), abs = location.origin + url;
+  var fallback = function(){
+    window.open('https://wa.me/?text=' + encodeURIComponent('שלום,\nהכנו סרטון לנכס' + (it.addr ? ' ב' + it.addr : '') + ':\n' + abs), '_blank');
+    careReelDone(it);
+  };
+  if (!(navigator.share && navigator.canShare && window.File)){ fallback(); return; }
+  toast('מכין את הסרטון…');
+  fetch(url).then(function(r){ return r.blob(); }).then(function(b){
+    var f = new File([b], 'סרטון-נכס.mp4', {type: 'video/mp4'});
+    if (!navigator.canShare({files: [f]})){ fallback(); return; }
+    return navigator.share({files: [f], text: 'הכנו סרטון לנכס' + (it.addr ? ' ב' + it.addr : '')}).then(function(){ careReelDone(it); }, function(){});
+  }).catch(fallback);
+}
 function careAct2(i){   // [10/12] הורדת הסרטון לטלפון
   var c = CARE_LIST[i]; if (!c || !c.it.file) return;
   window.open(c.it.file, '_blank');
@@ -7378,13 +7412,11 @@ function careAct(i){   // הכפתור — הפעולה עצמה
   } else if ((it.kind === 'like' || it.kind === 'bsell' || it.kind === 'pastsell') && it.phone){
     careWa(it.phone);
   } else if (it.kind === 'reel' && !it.link){
-    careAct2(i);
+    if (it.file) careReelShare(it);
   } else if (it.kind === 'reel'){
     // וואטסאפ נפתח לבחירת איש קשר (הלקוח כבר אצל הסוכן), ההודעה מוכנה — השליחה אצל הסוכן
     window.open('https://wa.me/?text=' + encodeURIComponent(careReelMsg(it)), '_blank');
-    POST('/v2/api/home/care/hide', {key: it.key || ''}).then(function(j){   // נשלח — יורד מהרשימה (ריל חדש יחזור)
-      if (j && j.ok){ M.care = (M.care || []).filter(function(x){ return x.key !== it.key; }); careRender(); }
-    }).catch(function(){});
+    careReelDone(it);
   } else careOpen(i);
 }
 function careDraft(id){
@@ -21656,7 +21688,8 @@ def register(app, G):
             out.append({"kind": "reel", "key": "v:" + str(v.get("id") or pk), "pk": pk,
                         "addr": ", ".join(x for x in (addr, " ".join(str(row.get("עיר / ישוב") or "").split())) if x),
                         "link": link, "ts": _sp._ts(v.get("created_at")) or 0, "agent": ag,
-                        "file": ("/v2/social/vid/%s.mp4?dl=1" % tok) if has_file else ""})
+                        "file": ("/v2/social/vid/%s.mp4?dl=1" % tok) if has_file else "",
+                        "vid": str(v.get("id") or ""), "vstatus": str(v.get("status") or "")})
         return out
 
     def _care_collect(meet_ok, agent_ok, buyer_ok, rem_ok, draft_ok, reel_ok=None):

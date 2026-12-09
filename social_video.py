@@ -1861,6 +1861,30 @@ def register(app, G):
         _spawn(lambda: vid_create_one(G, key, "manual", by))
         return jsonify({"ok": True, "queued": True})
 
+    @app.route("/v2/api/social/video/decide", methods=["POST"])
+    def vid_api_decide():
+        """[CARE-REEL 10/12 אייל: 'אפשרות לאשר את הסרטון בתוך הדורש טיפול'] אישור/דילוג מהאפליקציה —
+        לסוכן של הנכס, למי שהסרטון נשלח אליו לאישור, ולמפתח. אותה מכונת מצבים של קישור האישור."""
+        s, err = user()
+        if err:
+            return err
+        b = request.get_json(silent=True) or {}
+        action = str(b.get("action") or "")
+        rec = G["_sbdb"].video_get(str(b.get("id") or "")) if b.get("id") else None
+        if not rec or action not in ("pub", "skip"):
+            return jsonify({"ok": False, "error": "not_found"}), 404
+        row = _row_by_key(G, rec.get("property_key"))
+        me = _l9(s.get("phone"))
+        if not (SP.soc_user_owns(G, s, row) or (me and me in vid_reviewers(G, rec, os.environ))):
+            return jsonify({"ok": False, "error": "forbidden"}), 403
+        try:
+            who = G["_display_name_for"](s.get("name", ""), s.get("phone", "")) or s.get("name", "")
+        except Exception:
+            who = s.get("name", "")
+        msg = _decide(G, rec, action, who, _t.time(), SP._env(os.environ))
+        cur = G["_sbdb"].video_get(rec["id"]) or {}
+        return jsonify({"ok": True, "msg": msg, "status": cur.get("status") or ""})
+
     @app.route("/v2/api/social/videos")
     def vid_api_list():
         s, err = user()
