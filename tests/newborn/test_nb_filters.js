@@ -20,7 +20,7 @@ const env = {el, esc: s => String(s == null ? '' : s), nbCard: r => '<card ' + r
 const code = ['var ROWS = [], BUCKETS = [7,0,0,0,0,0,0], TOTAL = 0, AGE = -1, MEETS = [], DEAL = "", RENT_OK = false, NB_FULL = true;',
   js.match(/var BUCKET_RANGES = [^\n]*/)[0], 'var NB_SHOWN = 40;',
   js.match(/var NBF = [^\n]*/)[0], js.match(/var NBF_LIST = [^\n]*/)[0], js.match(/var NBF_EMPTY = [^\n]*/)[0],
-  fn('nbfKeys'), fn('nbfLabel'), fn('setNbF'), fn('setAge'), fn('render'),
+  fn('nbfKeys'), fn('nbfLabel'), fn('setNbF'), fn('setAge'), fn('nbGoneMode'), fn('nbGoneBuckets'), fn('render'),
   'return {render, setNbF, setAge, set: r => { ROWS = r; }, st: () => ({NBF, AGE})};'].join('\n');
 const T = new Function(...Object.keys(env), code)(...Object.values(env));
 const cards = () => (els.list.innerHTML.match(/<card ([^>]+)>/g) || []).map(s => s.slice(6, -1));
@@ -43,7 +43,7 @@ ck(/ירידות מחיר<b>2<\/b>/.test(chips) && /חדשים מהיום<b>1<\/
 T.setNbF('new'); ck(JSON.stringify(cards()) === '["n1"]', 'new today');
 T.setNbF('all'); ck(JSON.stringify(cards()) === '["n1","d_old","d_new","r1"]', 'all hides delisted');
 T.setNbF('gone'); ck(JSON.stringify(cards()) === '["g1"]', 'delisted only');
-T.setAge(0); ck(T.st().NBF === 'all' && T.st().AGE === 0, 'month → all');
+T.setNbF('new'); T.setAge(0); ck(T.st().NBF === 'all' && T.st().AGE === 0, 'month → all');
 ck(JSON.stringify(cards()) === '["n1","r1"]', 'month 1 within all: ' + cards());
 T.setNbF('drops'); ck(T.st().AGE === -1, 'chip clears month');
 T.set([{key: 'n1', ageDays: 0, address: 'הרצל 5'}, {key: 'g1', ageDays: 5, delisted: '01/11', address: 'הרצל 9'}]);
@@ -60,6 +60,13 @@ T.set([{key: 'g_old', ageDays: 300, delisted: '01/08/2026', delistedDays: 130},
 T.setNbF('gone');
 ck(JSON.stringify(cards()) === '["g_2","g_80","g_old","g_x"]', 'gone: all, newest first: ' + cards());
 ck(/ירד מפרסום<b>4<\/b>/.test(els.nbf.innerHTML), 'gone count 4');
+// 09/12: בתגית 'ירד מפרסום' החודשים לפי מתי ירד, ונשארים בתגית
+T.setAge(0); ck(T.st().NBF === 'gone' && T.st().AGE === 0, 'month inside gone stays gone');
+ck(JSON.stringify(cards()) === '["g_2"]', 'gone month 1 = delisted <30 days: ' + cards());
+ck(/<span class="n">1<\/span>/.test(els.ages.innerHTML) && /חודש 3<\/span><span class="n">1</.test(els.ages.innerHTML) && /חודש 5<\/span><span class="n">1</.test(els.ages.innerHTML), 'gone buckets by delistedDays: ' + els.ages.innerHTML);
+ck(els.ageHeadL.textContent.indexOf('ירד מפרסום לפני') === 0, 'head label in gone');
+T.setAge(2); ck(JSON.stringify(cards()) === '["g_80"]', 'gone month 3: ' + cards());
+T.setAge(2); T.setNbF('all'); ck(els.ageHeadL.textContent.indexOf('ותק') === 0, 'head label back');
 const kst = src.indexOf('V2_NB_KIT = ');
 const kit = src.slice(kst, src.indexOf('"""', kst + 20));
 const gi = kit.indexOf('function nbGoneLabel('); let gj = kit.indexOf('{', gi), gd = 0;

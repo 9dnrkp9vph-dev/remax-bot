@@ -7943,7 +7943,7 @@ V2_NB_HTML = r'''<!DOCTYPE html><html dir="rtl" lang="he"><head><meta charset="u
         <span id="meetN">פגישות ופולו-אפ</span>
       </button>
       <div class="nbf" id="nbf"></div>
-      <div class="ageHead"><span class="l">ותק בפרסום · גלול לצדדים</span><span class="r" id="ageSum"></span></div>
+      <div class="ageHead"><span class="l" id="ageHeadL">ותק בפרסום · גלול לצדדים</span><span class="r" id="ageSum"></span></div>
       <div class="ages" id="ages"></div>
       <div class="srch">
         <svg width="15" height="15" viewBox="0 0 16 16"><circle cx="7" cy="7" r="5" fill="none" stroke="#6E7683" stroke-width="1.8"/><path d="M11 11l3.4 3.4" stroke="#6E7683" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -8124,12 +8124,13 @@ function render(){
   if (bd && TOTAL && !DEAL){ bd.textContent = TOTAL.toLocaleString(); bd.style.display = 'block'; }
   el('meetN').textContent = 'פגישות ופולו-אפ' + (MEETS.length ? ' · ' + MEETS.length : '');
   // צ'יפי ותק
-  var ah = '';
+  var ah = '', bc = nbGoneMode() ? nbGoneBuckets() : BUCKETS;   // 09/12: ב'ירד מפרסום' — לפי מתי ירד
   BUCKET_RANGES.forEach(function(r, i){
     var label = (i < 6) ? 'חודש ' + (i + 1) : '7+';
     ah += '<div class="age' + (AGE === i ? ' on' : '') + '" onclick="setAge(' + i + ')">' +
-      '<span class="t">' + label + '</span><span class="n">' + (BUCKETS[i] || 0) + '</span></div>';
+      '<span class="t">' + label + '</span><span class="n">' + (bc[i] || 0) + '</span></div>';
   });
+  var ahl = el('ageHeadL'); if (ahl) ahl.textContent = nbGoneMode() ? 'ירד מפרסום לפני · גלול לצדדים' : 'ותק בפרסום · גלול לצדדים';
   el('ages').innerHTML = ah;
   // [NB-F 06/11] תגיות: ירידות מחיר (ברירת מחדל) · חדשים מהיום · הכל · ירד מפרסום
   var fc = {drops: 0, new: 0, all: 0, gone: 0};
@@ -8140,7 +8141,8 @@ function render(){
       esc(f[1]) + '<b>' + fc[f[0]].toLocaleString() + '</b></div>';
   });
   el('nbf').innerHTML = fh;
-  el('ageSum').textContent = NBF !== 'all' ? nbfLabel(NBF) + ' · ' + fc[NBF].toLocaleString()
+  el('ageSum').textContent = (NBF === 'gone' && AGE >= 0) ? 'ירד ' + (AGE < 6 ? 'בחודש ' + (AGE + 1) : 'לפני 7+ חודשים') + ' · ' + (bc[AGE] || 0).toLocaleString()
+    : NBF !== 'all' ? nbfLabel(NBF) + ' · ' + fc[NBF].toLocaleString()
     : AGE < 0 ? 'כל הנכסים · ' + fc.all.toLocaleString()
     : ((AGE < 6 ? 'חודש ' + (AGE + 1) : '7+') + ' · ' + (BUCKETS[AGE] || 0) + ' נכסים');
   if (typeof NB_PIN !== 'undefined' && NB_PIN){   // [PUSH-OPEN] המודעה מההתראה בלבד
@@ -8160,7 +8162,8 @@ function render(){
     if (!q && !nbfKeys(r)[NBF]) return false;   // חיפוש — בכל הנכסים, בלי קשר לתגית
     if (AGE >= 0){
       var rg = BUCKET_RANGES[AGE];
-      if (!(r.ageDays >= rg[0] && r.ageDays < rg[1])) return false;
+      var dv = (NBF === 'gone' && !q) ? r.delistedDays : r.ageDays;   // 09/12: 'ירד מפרסום' — לפי מתי ירד
+      if (!(typeof dv === 'number' && dv >= rg[0] && dv < rg[1])) return false;
     }
     if (q && ((r.address || '') + ' ' + (r.city || '') + ' ' + (r.owner || '') + ' ' + (r.desc || ''))
         .toLowerCase().indexOf(q) < 0) return false;
@@ -8201,7 +8204,18 @@ function render(){
 }
 var NB_SHOWN = 40;   // כמה כרטיסים מוצגים; "הצג עוד" מגדיל. מתאפס בשינוי ותק/חיפוש.
 function nbMore(){ NB_SHOWN += 40; render(); }
-function setAge(i){ AGE = (AGE === i) ? -1 : i; if (AGE >= 0) NBF = 'all'; NB_SHOWN = 40; render(); }
+function setAge(i){ AGE = (AGE === i) ? -1 : i; if (AGE >= 0 && NBF !== 'gone') NBF = 'all'; NB_SHOWN = 40; render(); }
+// 09/12 (אייל): ב'ירד מפרסום' ריבועי החודשים = מתי ירד (delistedDays), לא מתי פורסם
+function nbGoneMode(){ return NBF === 'gone' && !(el('q').value || '').trim(); }
+function nbGoneBuckets(){
+  var b = [0,0,0,0,0,0,0];
+  ROWS.forEach(function(r){
+    if (!r.delisted || typeof r.delistedDays !== 'number') return;
+    for (var i = 0; i < BUCKET_RANGES.length; i++)
+      if (r.delistedDays >= BUCKET_RANGES[i][0] && r.delistedDays < BUCKET_RANGES[i][1]){ b[i]++; break; }
+  });
+  return b;
+}
 // [NB-F 06/11] תגית = כל הנכסים מסוגה, בלי קשר לחודש; בחירת חודש מעבירה ל'הכל'
 var NBF = 'drops';
 /* [PUSH-OPEN 01/12] לחיצה על פוש 'נכס נולד' → /v2/newborn?k=<מפתח>: מוצגת רק המודעה הזו, עם 'הצג את כל הנכסים'.
