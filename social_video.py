@@ -989,26 +989,78 @@ def _agent_photo(G, row):
 
 
 def _render_tour(G, row, key, imgs, desc, feats, hist, env, out_path, http):
+    import os
     import social_video_tour as T
     pick = T.tour_pick(http, str(env.get("CLAUDE_API_KEY") or ""), imgs, desc, CLAUDE_MODEL)
     clean = T.tour_slides(imgs, pick)
     if len(clean) < 2:
         return {"ok": False, "error": "אין מספיק תמונות בלי סימן מים"}, {}
     texts = _agent_texts(G, row, feats, "")
+    texts.setdefault("end", {})["slogan"] = T.tour_slogan(_office(G).get("name", ""), env)
     photos = {i: data for data, i in clean}
-    shots = T.tour_plan(texts, [i for _, i in clean], pick["captions"], feats)
+    shots = T.tour_plan(texts, [i for _, i in clean], pick["captions"], feats, pick.get("says"))
     theme = T.tour_theme(len(hist or []), env)
     texts["tour"] = {"theme": theme, "shots": [{"title": s["title"], "sub": s["sub"]} for s in shots]}
     music = vid_music(key)
     ap = _agent_photo(G, row)
-    if MR.enabled(env):   # [22/11] ההרכבה בשרת המדיה
-        out = MR.render("tour", {"photos": photos, "shots": shots, "texts": texts, "theme": theme,
-                                 "music": MR.File(music), "agent_photo": MR.File(ap)}, out_path, env)
-    else:
-        with _render_lock():
-            out = T.vid_compose_tour(photos, shots, texts, theme, music, out_path, _logo_path(), ap)
+    voice, end_dur = _tour_voice(G, row, shots, env, http, out_path, texts)
+    if voice:
+        texts["tour"]["shots"] = [{"title": s["title"], "sub": s["sub"]} for s in shots]
+    try:
+        if MR.enabled(env):   # [22/11] ההרכבה בשרת המדיה
+            out = MR.render("tour", {"photos": photos, "shots": shots, "texts": texts, "theme": theme,
+                                     "music": MR.File(music), "agent_photo": MR.File(ap),
+                                     "voice": MR.File(voice), "end_dur": end_dur}, out_path, env)
+        else:
+            with _render_lock():
+                out = T.vid_compose_tour(photos, shots, texts, theme, music, out_path, _logo_path(), ap,
+                                         voice_path=voice, end_dur=end_dur)
+    finally:
+        if voice:
+            try:
+                os.remove(voice)
+            except OSError:
+                pass
     out["music"] = music
     return out, texts
+
+
+def _tour_voice(G, row, shots, env, http, out_path, texts):
+    """[10/12 אייל] קריינות (ElevenLabs): כותב פסקול WAV ליד out_path ומאריך את השוטים (shots[k]['dur']).
+    → (נתיב, אורך כרטיס הסיום) או (None, None) — כבוי / פחות משני משפטים / כל כשל: הסרטון יוצא בלי קריינות."""
+    import time as _t
+    import social_video_voice as VO
+    import social_video_tour as T
+    if not VO.voice_on(env):
+        return None, None
+    lg = G.get("log")
+    try:
+        rent = "שכר" in str(row.get("סוג עסקה") or "")
+        lines = VO.voice_lines(shots, SP._num(row.get("מחיר")), rent, (texts.get("end") or {}).get("slogan"))
+        if sum(1 for x in lines[:-1] if x) < 2:
+            return None, None
+        r = VO.synth(http, env, lines[:-1], lines[-1], T.SHOT, T.END)
+        if not r["ok"]:
+            if r.get("auth"):
+                SP.soc_daily_alert(G, "elevenlabs", "סרטונים לרשתות",
+                                   "חשבון ElevenLabs — צריך לטעון קרדיט או מפתח חדש", _t.time())
+            if lg:
+                lg.warning("social video: voice skipped (%s)" % r.get("error"))
+            return None, None
+        path = out_path.rsplit(".", 1)[0] + "-voice.wav"
+        with open(path, "wb") as f:
+            f.write(r["wav"])
+        for s, d, ln in zip(shots, r["durs"], lines):
+            s["dur"] = d
+            if ln:   # [10/12 אייל] "שיראו את הקריינות" — המשפט המוקרא מופיע ככתובית בשורה שמתחת לכותרת
+                s["sub"] = ln
+        texts.setdefault("tour", {})["voice"] = {"chars": r["chars"], "model": VO.voice_model(env),
+                                                 "lines": lines}
+        return path, r["end_dur"]
+    except Exception as e:
+        if lg:
+            lg.warning("social video: voice failed: %s" % e)
+        return None, None
 
 
 def _render_classic(G, row, key, imgs, desc, feats, env, http, tmp, out_path, upd, now):
