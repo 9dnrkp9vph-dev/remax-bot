@@ -30,7 +30,7 @@ env.closeSheet = () => {};
 const code = [vr('CAL_SVG'), vr('FU_SVG'), vr('LATE_SVG'), fn('esc'), fn('parseWhen'), fn('dayDiff'), fn('whoLine'), fn('itemRow'), fn('moreMeet'), fn('delMeet')].join('\n');
 const T = new Function(...Object.keys(env), code + ';return {itemRow, moreMeet, delMeet};')(...Object.values(env));
 const h = T.itemRow(env.MEETS[0], 0);
-ck(h.includes('onclick="moreMeet(0)"') && !h.includes('delMeet(0)'), 'more button in card, trash hidden');
+ck(h.includes('onclick="moreMeet(0)"') && h.includes('onclick="delMeet(0)"'), 'more + delete in card (09/12)');
 T.moreMeet(0);
 ck(sheetHtml.includes('delMeet(0)') && sheetHtml.includes('#FBEDED') && sheetHtml.includes('מחיקה'), 'trash in more sheet');
 // ביטול באישור — לא נמחק

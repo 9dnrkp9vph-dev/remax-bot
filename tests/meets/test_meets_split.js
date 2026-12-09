@@ -98,5 +98,5 @@ assert(sh.includes('https://y/item/1') && sh.includes('מודעה') && sh.includ
 console.log('ok meets split');
 // [09/12] פח מחיקה בכרטיס (אייקון על #FBEDED)
 vm.runInContext("setTab('meet')", ctx); h = node('tabs').innerHTML + nodes.list.innerHTML;
-assert(h.includes('class="pill del" onclick="delMeet(0)"') && h.includes('aria-label="מחק"'), 'פח בכרטיס');
+assert(h.includes('class="pill del" onclick="delMeet(0)"') && h.includes('</svg>מחק</button>') && h.includes('>עוד</button>'), 'מחק ועוד בכרטיס');
 console.log('ok meets delete pill');
