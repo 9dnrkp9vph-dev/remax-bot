@@ -85,6 +85,8 @@ out.agOpts = fbrAgOpts(J({}));
 out.few = fbrRowHtml(Object.assign({}, items[0], {few_images:true, can_now:false, can_queue:false}), J({}));
 out.fewReq = fbrRowHtml(Object.assign({}, items[1], {few_images:true, can_now:false, can_queue:false}), J({}));
 out.fewWhy = fbrWhy('few_images');
+out.alt = fbrRowHtml(Object.assign({}, items[0], {street:'', number:'', property_key:'qwkm6o7a', alt:"מגרש · 4 חד' · אפק"}), J({}));
+out.alt0 = fbrRowHtml(Object.assign({}, items[0], {street:'', number:'', property_key:'qwkm6o7a', alt:''}), J({}));
 out.noAcc = fbrRowHtml(items[0], J({accounts:[]}));
 out.notMine = fbrRowHtml(items[6], J({can_now:false, own_accounts:[]}));
 out.agOptsNone = fbrAgOpts(J({agents:[]}));
@@ -200,4 +202,6 @@ for name in [k for k in dir(E) if k.startswith("V2_") and k.endswith("_HTML")]:
         ck(DK in h and h.index(DK) < h.index("</nav>"), name)
 ck(DK in E.V2_FBREPOST_HTML, "the page itself lists it on desktop")
 ck("nav .it.dk{display:none}" in E.V2_DESKTOP_CSS, "hidden on mobile")
+ck("מגרש · 4 חד&#39; · אפק" in o["alt"] and "qwkm6o7a</div>" not in o["alt"], "[FBR-TITLE] no street → type/rooms/neighborhood, not the key")
+ck("נכס בלי כתובת ביד2" in o["alt0"], "no details at all → Hebrew placeholder")
 print("OK dk", n)

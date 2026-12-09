@@ -14154,7 +14154,7 @@ function fbrPubHtml(it){
 function fbrRowHtml(it, j){
   var k = esc(it.property_key), bl = String(it.blocked_reason || ''), r = it.request, acc = j.accounts || [];
   var h = '<div class="card fbr" data-k="' + k + '"><div class="info">' +
-    '<div class="tt">' + esc(fbrAddr(it) || it.property_key) + '</div>' +
+    '<div class="tt">' + esc(fbrAddr(it) || it.alt || 'נכס בלי כתובת ביד2') + '</div>' +
     '<div class="sb">' + esc([it.city, it.agent].filter(Boolean).join(' · ')) + '</div>' + fbrStatus(it) +
     (it.few_images ? '<div class="st c">פחות מ-2 תמונות</div>' : '') +
     (function(){ var op = !!FBR_OPEN[it.property_key], ln = fbrPubLine(it, j, op);
@@ -25781,7 +25781,11 @@ def register(app, G):
             lr_ts = _fb_parse_since(lr) if lr else None
             few = bool(row) and _fbr_images(pk, row, False) is False   # [08/12] פחות מ-2 תמונות — בלי בקשות
             ok = status in ("a", "b") and not gone and not few and "office_rows" not in errors   # גיליון לא נקרא → בלי בקשות
-            return {"property_key": pk, "street": street, "number": number, "city": city,
+            # [FBR-TITLE 09/12 אייל: 'מה זה הנכס הזה באנגלית?'] בלי רחוב — סוג הנכס, חדרים ושכונה (לא קוד המודעה)
+            alt = " · ".join(x for x in (" ".join(str(row.get("סוג נכס") or "").split()),
+                                         (str(row.get("חדרים") or "").strip() + " חד'") if str(row.get("חדרים") or "").strip() else "",
+                                         " ".join(str(row.get("שכונה") or "").split())) if x) if not street else ""
+            return {"property_key": pk, "street": street, "number": number, "city": city, "alt": alt,
                     "agent": " · ".join(agents), "agents": agents, "status": status, "fb_url": fb_url,
                     "last_round_at": lr, "last_round_groups": it.get("last_round_groups") or 0,
                     "recent": bool(lr_ts and lr_ts >= week), "blocked_reason": bl,
