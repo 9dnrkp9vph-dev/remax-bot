@@ -3942,6 +3942,7 @@ var KIT_URL_ERR = {g_url: 'הקישור לגוגל חייב להתחיל ב-http
 /* [FB-ADM] */
 /* [FB-ACCOUNTS 06/12] כרטיס חשבונות פייסבוק לבוט — אייל בלבד. 403 = הכרטיס נשאר מוסתר. */
 var FBADM = {rows: [], pending: [], unlinked: [], names: []};
+var FBADM_ALL = false, FBADM_J = {};   // [FB-ADM-COMPACT 09/12]
 var FBADM_ST = {none:'לא מחובר', pending_approval:'ממתין לאישור', approved:'אושר — מתחבר', needs_code:'מחכה לקוד',
                 needs_device:'מחכה לאישור בטלפון', connected:'מחובר', paused:'מושהה', error:'שגיאה', disconnecting:'מתנתק'};
 var FBADM_ERR = {state:'לא ניתן — החשבון כבר משויך לסוכן אחר, או שלסוכן יש חשבון אחר',
@@ -3958,6 +3959,7 @@ function fbAdmDate(ts){
 function fbAdmErr(j){ return FBADM_ERR[(j && j.reason) || ''] || 'הפעולה נכשלה'; }
 function fbAdmRender(j, names){
   names = names || [];
+  FBADM_J = j;
   var agents = j.agents || [], rows = [], seen = {};
   agents.forEach(function(a){
     var nm = a.agent || a.agent9 || '';
@@ -3987,29 +3989,34 @@ function fbAdmRender(j, names){
     }).join('');
   }
   if (rows.length){
-    h += '<div style="font-size:13px;font-weight:800;margin-top:4px">סוכנים</div>';
-    h += rows.map(function(x, i){
+    /* [FB-ADM-COMPACT 09/12 אייל: 'תקצר לי את הרשימה'] שורה אחת לכל סוכן, שני המתגים בצד; 6 ראשונים + 'הצג את כולם' */
+    h += '<div style="font-size:13px;font-weight:800;margin-top:4px">סוכנים · ' + rows.length + '</div>' +
+      '<div style="font-size:12px;color:#6B7280;line-height:1.5">פעיל בבוט — הבוט מתחבר ומשכפל לו פוסטים · גיבוי מהחשבון של אייל — כשהסוכן לא מחובר</div>';
+    var lim = FBADM_ALL ? rows.length : Math.min(rows.length, 6);
+    h += rows.slice(0, lim).map(function(x, i){
       var a = x.rec || {}, st = x.status, conn = st === 'connected', on = !!a.fallback, act = a.active !== false;
-      var sub = [st ? (FBADM_ST[st] || st) : 'לא מחובר'];
+      var sub = [conn ? 'מחובר — מתפרסם מהחשבון שלו' : st ? (FBADM_ST[st] || st) : 'לא מחובר'];
       if (a.profile_name) sub.push(esc(a.profile_name));
       if (a.last_post_ts) sub.push('פרסום אחרון ' + esc(fbAdmDate(a.last_post_ts)));
+      if (!act) sub.push('<span style="color:#C24040">כבוי — הבוט לא מתחבר ולא משכפל לו פוסטים</span>');
+      sub.push(conn ? '' : (on ? '<span style="color:#8B8F99">מפרסם מהחשבון של אייל, שעצור כרגע</span>' : ''));
       var trash = (x.agent9 && st && st !== 'none' && st !== 'disconnecting') ?
-        '<button class="trashBtn" style="width:42px;height:42px;background:#FBEDED" aria-label="נתק" onclick="fbAdmAct(\'disconnect\',' + i + ')">' +
-        '<svg width="17" height="17" viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" fill="none" stroke="#C24040" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' : '';
-      var atg = '<div class="tg' + (act ? ' on' : '') + '" role="switch" aria-checked="' + act + '" onclick="fbAdmActive(' + i + ',' + (!act) + ')"></div>';
+        '<button class="trashBtn" style="width:42px;height:42px;background:#FBEDED;flex-shrink:0" aria-label="נתק" onclick="fbAdmAct(\'disconnect\',' + i + ')">' +
+        '<svg width="17" height="17" viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" fill="none" stroke="#C24040" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' : '<span style="width:42px;flex-shrink:0"></span>';
+      var atg = '<div class="tg' + (act ? ' on' : '') + '" role="switch" aria-label="פעיל בבוט" aria-checked="' + act + '" onclick="fbAdmActive(' + i + ',' + (!act) + ')"></div>';
       var tg = conn ?
-        '<div class="tg" style="opacity:.45;cursor:default" aria-disabled="true"></div>' :
-        '<div class="tg' + (on ? ' on' : '') + '" role="switch" aria-checked="' + on + '" onclick="fbAdmFallback(' + i + ',' + (!on) + ')"></div>';
-      return '<div style="border-top:1px solid #F0EDE3;padding-top:9px;display:flex;flex-direction:column;gap:6px">' +
-        '<div style="display:flex;align-items:center;gap:10px;min-height:44px"><div style="flex:1;min-width:0">' +
-        '<div style="font-size:13.5px;font-weight:700">' + esc(x.name) + '</div>' +
-        '<div style="font-size:12px;color:#6B7280">' + (st === null ? 'לא מחובר' : sub.join(' · ')) + '</div></div>' + trash + '</div>' +
-        '<div class="swRow" style="gap:10px"><div style="min-width:0"><div class="lb" style="font-size:12.5px">פעיל בבוט</div>' +
-        (act ? '' : '<div class="sb">כבוי — הבוט לא מתחבר ולא משכפל לו פוסטים</div>') + '</div>' + atg + '</div>' +
-        '<div class="swRow" style="gap:10px"><div style="min-width:0"><div class="lb" style="font-size:12.5px">גיבוי מהחשבון של אייל</div>' +
-        (conn ? '<div class="sb">מחובר — מתפרסם מהחשבון שלו</div>'
-              : '<div class="sb" style="color:#8B8F99">מפרסם מהחשבון של אייל, שעצור כרגע</div>') + '</div>' + tg + '</div></div>';
+        '<div class="tg" style="opacity:.45;cursor:default" aria-label="גיבוי מהחשבון של אייל" aria-disabled="true"></div>' :
+        '<div class="tg' + (on ? ' on' : '') + '" role="switch" aria-label="גיבוי מהחשבון של אייל" aria-checked="' + on + '" onclick="fbAdmFallback(' + i + ',' + (!on) + ')"></div>';
+      var col = function(t, lb){ return '<div style="display:flex;flex-direction:column;align-items:center;gap:3px;min-width:44px;flex-shrink:0">' + t +
+        '<span style="font-size:11px;color:#6B7280;font-weight:700">' + lb + '</span></div>'; };
+      return '<div style="border-top:1px solid #F0EDE3;padding:7px 0;display:flex;align-items:center;gap:10px;min-height:44px">' +
+        '<div style="flex:1;min-width:0"><div style="font-size:13.5px;font-weight:700">' + esc(x.name) + '</div>' +
+        '<div style="font-size:12px;color:#6B7280">' + (st === null ? 'לא מחובר' : sub.filter(Boolean).join(' · ')) + '</div></div>' +
+        col(atg, 'בוט') + col(tg, 'גיבוי') + trash + '</div>';
     }).join('');
+    if (rows.length > 6)
+      h += '<div onclick="FBADM_ALL=!FBADM_ALL;el(\'fbAdmBody\').innerHTML=fbAdmRender(FBADM_J,FBADM.names)" style="text-align:center;font-size:13px;font-weight:700;color:#2E6BD6;cursor:pointer;padding:8px 0;min-height:44px;display:flex;align-items:center;justify-content:center">' +
+        (FBADM_ALL ? 'הצג פחות' : 'הצג את כולם (' + rows.length + ')') + '</div>';
   }
   var opts = '<option value="">בחר סוכן</option>' + names.map(function(nm){
     return '<option value="' + esc(nm) + '">' + esc(nm) + '</option>'; }).join('');

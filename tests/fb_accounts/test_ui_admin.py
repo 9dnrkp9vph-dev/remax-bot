@@ -58,6 +58,8 @@ out.warn = fbAdmRender({ok:true, enabled:true, active:11, warn:true, pending:[],
 out.off = fbAdmRender({ok:true, enabled:true, code_enabled:false, active:0, warn:false, pending:[], agents:[], unlinked:[]}, []);
 out.on = fbAdmRender({ok:true, enabled:true, code_enabled:true, active:0, warn:false, pending:[], agents:[], unlinked:[]}, []);
 out.main = fbAdmRender(J, AG);
+out.many = fbAdmRender({ok:true, active:0, pending:[], agents:[], unlinked:[]}, ['א1','א2','א3','א4','א5','א6','א7','א8','א9']);
+out.main = fbAdmRender(J, AG);
 out.rows = FBADM.rows.map(function(x){ return [x.name, x.agent9 || '', x.status || '']; });
 fbAdmFallback(1, true);   /* יוסי — מחובר: לא נשלח */
 fbAdmFallback(2, false);  /* רון — יש רשומה: agent9 */
@@ -112,7 +114,9 @@ ck(names.count("יוסי כהן") + names.count("יוסי  כהן") == 1 and "מ
 ck([x for x in o["rows"] if x[0] == "מיכל אבן"][0][1] == "", "michal no record")
 ck(o["posts"] == [["/v2/api/admin/fb/fallback", {"agent9": "503333333", "on": False}],
                   ["/v2/api/admin/fb/fallback", {"agent": "מיכל אבן", "on": True}]], o["posts"])
-ck(mn.count("מפרסם מהחשבון של אייל, שעצור כרגע") == 3 and "#8B8F99" in mn, "fallback note on non-connected rows")
+ck(mn.count("מפרסם מהחשבון של אייל, שעצור כרגע") == 1 and "#8B8F99" in mn, "[FB-ADM-COMPACT] fallback note only where backup is on")
+ck("הצג את כולם" not in mn and "סוכנים · 4" in mn, "4 rows — no 'show all'")
+ck("הצג את כולם (9)" in o["many"] and o["many"].count("fbAdmActive(") == 6, "9 rows → 6 shown + show all")
 ck("פעיל בבוט" in mn and mn.count("fbAdmActive(") == 4, "active switch per agent row")
 ck("כבוי — הבוט לא מתחבר ולא משכפל לו פוסטים" in mn, "inactive note for רון")
 ck(o["aposts"] == [["/v2/api/admin/fb/active", {"agent9": "502222222", "on": False}],
