@@ -5351,6 +5351,22 @@ def _g_access_from_refresh(rt):
     except Exception as e:
         log.error(f"google refresh: {e}"); return None
 
+def _g_refresh_status(rt):
+    """[GCAL-SCOPE 09/12] ok / noscope (אין הרשאת יומן) / expired — מאותה קריאת רענון אחת."""
+    try:
+        r = requests.post("https://oauth2.googleapis.com/token", data={
+            "refresh_token": rt, "client_id": GOOGLE_CLIENT_ID, "client_secret": GOOGLE_CLIENT_SECRET,
+            "grant_type": "refresh_token"}, timeout=15)
+        j = (r.json() or {}) if r.ok else {}
+        if not j.get("access_token"):
+            return "expired"
+        sc = str(j.get("scope") or "")
+        if sc and "auth/calendar" not in sc:
+            return "noscope"
+        return "ok"
+    except Exception as e:
+        log.error(f"google refresh: {e}"); return "expired"
+
 def _g_userinfo(access_token):
     try:
         r = requests.get("https://www.googleapis.com/oauth2/v3/userinfo",
@@ -5849,6 +5865,8 @@ def gcal_create_event(email, summary, description="", start_iso=None, end_iso=No
         if r.ok:
             return (r.json() or {}).get("id")
         log.error(f"gcal create {r.status_code}: {(r.text or '')[:200]}")
+        if r.status_code == 403 and "insufficient" in (r.text or "").lower():
+            _cache_put("gcal_noscope:" + email, rt[-8:])   # [GCAL-SCOPE 09/12] לאזור האישי — בלי בקשה נוספת
         return None
     except Exception as e:
         log.error(f"gcal error: {e}"); return None
@@ -5890,7 +5908,11 @@ def _gcal_status_for_phone(phone):
     c = _cache_get(ck, 600)
     if c is not None and c.get("rt") == rt[-8:]:
         return {"email": email, "status": c["status"]}
-    st = "ok" if _g_access_from_refresh(rt) else "expired"
+    # [GCAL-SCOPE 09/12] הודיה צרויה: מחוברת, אבל בלי הרשאת יומן — האזור האישי הראה 'מסונכרן'.
+    # אותה קריאה ל-Google כמו קודם; התשובה כוללת את ההרשאות שניתנו, אז בודקים גם את היומן.
+    if _cache_get("gcal_noscope:" + email, 86400) == rt[-8:]:
+        return {"email": email, "status": "noscope"}
+    st = _g_refresh_status(rt)
     _cache_put(ck, {"rt": rt[-8:], "status": st})
     return {"email": email, "status": st}
 
