@@ -115,6 +115,30 @@ def _in_place(city_c, nb_label, city, nb):
     return (not nb) or _dh._label_has(nb_label, [nb])
 
 
+def _listing_live_sale(l):
+    """רק נכסים בשיווק למכירה: 'סוג עסקה' מכירה (או ריק — שורה ישנה), לא השכרה/מסחרי, ולא 'ירד מפרסום'."""
+    deal = str(l.get("סוג עסקה") or "").strip()
+    if deal and deal != "מכירה":
+        return False
+    return not l.get("ירד מפרסום") and "ירד" not in str(l.get("סטטוס") or "")
+
+
+_CITY_WORDS = sorted({w for c in _dh.CITIES for w in (c, c.replace("קרית ", ""))} | {"קריית", "קרית", "ק."}, key=len, reverse=True)
+
+
+def _street_key(st):
+    """שם הרחוב + מספר הבית הראשון, בלי שם עיר ופיסוק. רחוב ריק → None (לא מאחדים)."""
+    s = _dh._osm_norm(st)
+    for w in _CITY_WORDS:
+        s = re.sub(r"(^|[\s,])" + re.escape(w) + r"(?=$|[\s,])", " ", s)
+    m = re.search(r"\d+", s)
+    name = re.sub(r"[^\w֐-׿ ]", " ", s[:m.start()] if m else s)
+    name = re.sub(r"^(?:רח|רחוב|שד|שדרות)\s+", "", re.sub(r"\s+", " ", name).strip())
+    if not name:
+        return None
+    return name + "|" + (m.group(0) if m else "")
+
+
 def data_pack(deals, listings, city, nb, now, nb_of=None):
     """עסקאות שסגרנו (deal_history פעילות, מכירה בלבד) + הנכסים בשיווק אצלנו → חבילת המספרים היחידה
     שמותר למאמר להשתמש בה. ספים: עיר 3+, שכונה 5+ עסקאות ב-12 החודשים האחרונים; מתחת לסף → None.
@@ -129,8 +153,9 @@ def data_pack(deals, listings, city, nb, now, nb_of=None):
             continue
         if not _in_place(_canon_city(r.get("city"), r.get("street")), nb_of(r) or "", city, nb):
             continue
-        key = (_dh._osm_norm(r.get("street")), int(amt))
-        if any(k == key and abs((d - d2).days) <= 14 for k, d2 in seen):   # שני הצדדים של אותה עסקה
+        sk = _street_key(r.get("street"))
+        key = (sk, int(amt)) if sk else None
+        if key and any(k == key and abs((d - d2).days) <= 14 for k, d2 in seen):   # שני הצדדים של אותה עסקה
             continue
         seen.append((key, d))
         amounts.append(amt)
@@ -138,6 +163,8 @@ def data_pack(deals, listings, city, nb, now, nb_of=None):
         return None
     asks, rooms = [], {}
     for l in listings or []:
+        if not _listing_live_sale(l):
+            continue
         if not _in_place(_canon_city(l.get("עיר / ישוב") or l.get("עיר")), l.get("שכונה") or "", city, nb):
             continue
         pr = _num(l.get("מחיר"))
@@ -213,16 +240,17 @@ def pick_topics(opps, existing_slugs, rejected_keys, packs, k=2):
         c = next((c for c in cands if c["audience"] == aud), None)
         if c:
             out.append(c)
-    for c in cands:
-        if len(out) >= k:
-            break
-        if c not in out:
-            out.append(c)
-    return out[:k]
+    return out[:k]   # לעולם לא שני נושאים לאותו קהל
 
 
 # ── בדיקות טקסט ─────────────────────────────────────────────────────────────
-_NUM_RE = re.compile(r"(?<![\w.,])(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(מיליון|מליון|אלף|%)?(\s*(?:חדרים|חדר|חד'|חד׳))?")
+_NUM_RE = re.compile(r"(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)"
+                     r"(\s*(?:מיליון|מליון|אלף|אחוזים|אחוז|%)|(?:M|K)(?![A-Za-z])|\s*מ[׳'](?!ר))?"
+                     r"(\s*(?:חדרים|חדר|חד'|חד׳))?")
+_HALF_RE = re.compile(r"חצי\s+(?:מיליון|מליון)")
+_RANGE_SEP = re.compile(r"^\s*(?:-|–|—|עד|ו?ל-?|ל)\s*$")
+_SCALE = {"מיליון": 1_000_000, "מליון": 1_000_000, "M": 1_000_000, "מ׳": 1_000_000, "מ'": 1_000_000,
+          "אלף": 1000, "K": 1000}
 
 
 def _pack_values(pack):
@@ -244,19 +272,36 @@ def _pack_values(pack):
 
 def numbers_ok(text, pack):
     """כל מספר בטקסט חייב להתאים (עד 1%) לערך בחבילה. פטורים: מספרים מתחת ל-10, שנים, מספר חדרים.
-    מחזיר (תקין, רשימת המספרים הבעייתיים כפי שנכתבו)."""
+    אחוזים — לעולם לא פטורים, ומותאמים רק ל-gap_pct (±1 נקודה). טווח ('בין 1.5 ל-2.1 מיליון', '1.8–2.4 מיליון')
+    — היחידה של המספר השני חלה גם על הראשון. מחזיר (תקין, רשימת המספרים הבעייתיים)."""
+    t = str(text or "")
     vals, bad = _pack_values(pack), []
-    for m in _NUM_RE.finditer(str(text or "")):
-        raw, unit, rooms = m.group(1), m.group(2), m.group(3)
+    gap = (pack or {}).get("gap_pct")
+    toks = []
+    for m in _NUM_RE.finditer(t):
+        unit = (m.group(2) or "").strip()
+        toks.append({"raw": m.group(1), "unit": unit, "rooms": bool(m.group(3)), "s": m.start(), "e": m.end(),
+                     "ue": m.start(2) if m.group(2) else m.end(1)})
+    for i, tk in enumerate(toks[:-1]):   # יחידה של טווח חוזרת למספר הראשון
+        nx = toks[i + 1]
+        if not tk["unit"] and nx["unit"] and _RANGE_SEP.match(t[tk["ue"]:nx["s"]]):
+            tk["unit"] = nx["unit"]
+    for tk in toks:
+        raw, unit = tk["raw"], tk["unit"]
         v = float(raw.replace(",", ""))
-        if unit in ("מיליון", "מליון"):
-            v *= 1_000_000
-        elif unit == "אלף":
-            v *= 1000
-        if rooms or v < 10 or (not unit and "," not in raw and v == int(v) and 1990 <= v <= 2100):
+        label = raw + (" " + unit if unit and unit not in ("%", "M", "K") else unit)
+        if unit in ("%", "אחוז", "אחוזים"):
+            if not isinstance(gap, (int, float)) or abs(v - gap) > 1:
+                bad.append(label)
+            continue
+        v *= _SCALE.get(unit, 1)
+        if tk["rooms"] or v < 10 or (not unit and "," not in raw and v == int(v) and 1990 <= v <= 2100):
             continue
         if not any(abs(v - p) <= 0.01 * max(abs(p), 1) for p in vals):
-            bad.append((raw + " " + unit) if unit and unit != "%" else raw + (unit or ""))
+            bad.append(label)
+    for m in _HALF_RE.finditer(t):
+        if not any(abs(500000 - p) <= 5000 for p in vals):
+            bad.append(m.group(0))
     return (not bad), bad
 
 

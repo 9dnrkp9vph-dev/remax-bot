@@ -182,4 +182,43 @@ ck(not ({(x["id"], x["city"], x["nb"]) for x in t3} & {(x["id"], x["city"], x["n
 ck(A.pick_topics(o, [], set(), {}, k=2) == [], "no packs -> nothing")
 ck(len(A.TOPICS) == 6 and {x["audience"] for x in A.TOPICS} == {"sellers", "buyers"}, A.TOPICS)
 
+# --- fix round 1 ---
+pk = dict(p, gap_pct=6.6)   # median 1.9M, window_months 12, n 5
+for bad_t in ("ב2.4 מיליון", "ב2,400,000", "2.4M ₪", "בין 1.5 ל-2.1 מיליון", "1.8–2.4 מיליון", "8%", "12%",
+              "חצי מיליון", "2.4 מ׳", "850K"):
+    ok, bad = A.numbers_ok(bad_t, pk)
+    ck(not ok and bad, (bad_t, bad))
+for ok_t in ("₪1.9M", "6.6 אחוזים", "פער של 6.6%", "ב1.9 מיליון", "1.9 מ׳", "1,900,000–2,025,000", "דירה 4 חד' ב-2026",
+             "מ\"ר: 5 חדרים", "12 החודשים"):
+    ok, bad = A.numbers_ok(ok_t, pk)
+    ck(ok, (ok_t, bad))
+ok, bad = A.numbers_ok("בין 1.5 ל-2.1 מיליון", pk)
+ck(bad == ["1.5 מיליון", "2.1 מיליון"], bad)
+ck(not A.numbers_ok("6.6%", {k: v for k, v in p.items() if k != "gap_pct"})[0], "percent without gap_pct")
+ck(A.numbers_ok("7.4 אחוז", pk)[0] and not A.numbers_ok("7.7 אחוז", pk)[0], "±1 point")
+ck(A.numbers_ok("חצי מיליון", dict(pk, asking_median=500000))[0], "half million parsed")
+
+# listings: active sales only
+L2 = [lst("קרית ביאליק", "", 4, "2000000") for _ in range(3)] + [
+    dict(lst("קרית ביאליק", "", 4, "9000000"), **{"סוג עסקה": "מסחרי"}),
+    dict(lst("קרית ביאליק", "", 4, "8000000"), **{"סוג עסקה": "השכרה"}),
+    dict(lst("קרית ביאליק", "", 4, "7000000"), **{"סוג עסקה": "מכירה", "ירד מפרסום": "2026-11-01"}),
+    dict(lst("קרית ביאליק", "", 4, "6000000"), **{"סטטוס": "ירד מפרסום"}),
+    dict(lst("קרית ביאליק", "", 4, "2000000"), **{"סוג עסקה": "מכירה", "סטטוס": "פעילה"})]
+pl = A.data_pack(deals, L2, "קרית ביאליק", None, NOW)
+ck(pl["n_listings"] == 4 and pl["asking_median"] == 2000000, pl)
+
+# dedupe sides by normalized street key
+D2 = [deal("2026-05-01", "ביאליק", "וייצמן 11", 1700000), deal("2026-05-03", "ביאליק", "רח' וייצמן 11, קרית ביאליק", 1700000, side="קונה"),
+      deal("2026-05-02", "ביאליק", "וייצמן 13", 1700000),
+      deal("2026-06-01", "ביאליק", "", 1800000), deal("2026-06-02", "ביאליק", "", 1800000, side="קונה")]
+pd2 = A.data_pack(D2, [], "קרית ביאליק", None, NOW)
+ck(pd2["n_deals_12m"] == 4, pd2)
+
+# pick_topics: never two of the same audience
+only_sell = {("קריות", None): pr}
+ts = A.pick_topics(o, [], set(), only_sell, k=2)
+ck(len(ts) == 1 and ts[0]["audience"] == "sellers", ts)
+ck(len(A.pick_topics(o, [], set(), packs, k=3)) == 2, "k=3 still one per audience")
+
 print("OK", n)
