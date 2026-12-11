@@ -28,9 +28,10 @@ class FakeStore:
         out = [json.loads(json.dumps(r)) for r in FakeStore.rows if r["kind"] == kind and (status is None or r["status"] == status)
                and (key is None or r["key"] == key)]
         return sorted(out, key=lambda r: r["created_at"], reverse=True)[:limit]
-    def set(s, id, status=None, data=None):
+    def set(s, id, status=None, data=None, if_status=None):
         for r in FakeStore.rows:
             if r["id"] == id:
+                if if_status is not None and r["status"] != if_status: return False
                 if status is not None: r["status"] = status
                 if data is not None: r["data"] = json.loads(json.dumps(data))
                 return True
@@ -38,9 +39,12 @@ class FakeStore:
 
 
 class FakeSettings:
-    puts, rows = [], []
+    puts, rows, down = [], [], False
     def __init__(s, sb=None): s.available = True
-    def all(s): return [dict(r) for r in FakeSettings.rows]
+    def all(s):
+        if FakeSettings.down:
+            s.available = False; return []
+        return [dict(r) for r in FakeSettings.rows]
     def put(s, kind, key, data, by):
         FakeSettings.puts.append((kind, key, json.loads(json.dumps(data)), by))
         FakeSettings.rows = [r for r in FakeSettings.rows if not (r["kind"] == kind and r["key"] == key)] + \
@@ -101,10 +105,14 @@ ck(data["published_at"] and data["updated_at"] and data["faq"] == ART["faq"] and
    and data["audience"] == "sellers" and data["city"] == "קרית ביאליק", data)
 ck([x for x in FakeStore.rows if x["id"] == d1["id"]][0]["status"] == "approved", "draft approved")
 ck(any("קידום האתר — פורסם: " + ART["title"] in str(a) for a in LOG), LOG)
+pub_at = data["published_at"]
+ck(data["draft_id"] == d1["id"] and "claim" not in [x for x in FakeStore.rows if x["id"] == d1["id"]][0]["status"], data)
+# אישור שני של אותה טיוטה (כבר לא pending) → 404; תפיסה שנכשלה (מישהו אחר תפס באמצע) → 409
+ck(c.post("/v2/api/crm/seo/approve", json={"id": d1["id"]}).status_code == 404, "approved twice")
 
 # 3) עריכה עם מספר לא מוכר → אזהרה; force → פורסם
 before = len(FakeSettings.puts)
-ed = dict(ART, body_md=ART["body_md"] + "\nבנוסף נמכרו 777 דירות.")
+ed = dict(ART, slug="madrich", body_md=ART["body_md"] + "\nבנוסף נמכרו 777 דירות.")
 r = c.post("/v2/api/crm/seo/approve", json={"id": d2["id"], "article": ed}); j = r.get_json()
 ck(j["ok"] is False and "777" in j["warn"] and len(FakeSettings.puts) == before, j)
 ck([x for x in FakeStore.rows if x["id"] == d2["id"]][0]["status"] == "pending", "still pending")
@@ -183,6 +191,96 @@ out = subprocess.run(["node", "-e", fn + "\nconsole.log(mdHtml(" + json.dumps(md
 ck("<h2>" in out and "<strong>חזק</strong>" in out and "<img" not in out and "&lt;img" in out and "<b>" not in out, out)
 ck('href="/נכסים/א"' in out and 'href="https' not in out and 'href="javascript' not in out and 'href="//' not in out, out)
 ck("<table" in out and "&lt;i&gt;2&lt;/i&gt;" in out, out)
+# 13) [סבב תיקון 1] אישור: הגדרות האתר לא זמינות → 502; slug תפוס ע"י מאמר אחר → 409; slug ערוך → עובר
+d4 = FakeStore().add("draft", {"topic": {"key": "k4"}, "pack": PACK, "article": dict(ART, slug="old-article")}, key="k4")
+FakeSettings.down = True
+n_put = len(FakeSettings.puts)
+r = c.post("/v2/api/crm/seo/approve", json={"id": d4["id"]})
+ck(r.status_code == 502 and len(FakeSettings.puts) == n_put, r.get_json())
+FakeSettings.down = False
+r = c.post("/v2/api/crm/seo/approve", json={"id": d4["id"]})
+ck(r.status_code == 409 and r.get_json()["reason"] == "slug_taken" and "slug" in r.get_json()["msg"] and len(FakeSettings.puts) == n_put, r.get_json())
+ck([x for x in FakeStore.rows if x["id"] == d4["id"]][0]["status"] == "pending", "not claimed")
+r = c.post("/v2/api/crm/seo/approve", json={"id": d4["id"], "article": dict(ART, slug="מאמר חדש בקריות")})
+ck(r.get_json()["ok"] and FakeSettings.puts[-1][1] == "מאמר-חדש-בקריות", FakeSettings.puts[-1][:2])
+# אותו slug שנוצר ע"י אותה טיוטה — מותר, published_at נשמר
+d5 = FakeStore().add("draft", {"topic": {"key": "k5"}, "pack": PACK, "article": dict(ART, slug="s5")}, key="k5")
+FakeSettings.rows.append({"kind": "article", "key": "s5", "data": {"slug": "s5", "title": "x", "status": "published",
+                                                                  "published_at": "2026-10-10T00:00:00+00:00", "draft_id": d5["id"]}})
+r = c.post("/v2/api/crm/seo/approve", json={"id": d5["id"]})
+ck(r.get_json()["ok"] and FakeSettings.puts[-1][2]["published_at"] == "2026-10-10T00:00:00+00:00", FakeSettings.puts[-1])
+# תפיסה במקביל: מישהו תפס את הטיוטה בין הבדיקה לסימון → 409 ובלי כתיבה לאתר
+d6 = FakeStore().add("draft", {"topic": {"key": "k6"}, "pack": PACK, "article": dict(ART, slug="s6")}, key="k6")
+orig_set = FakeStore.set
+def racing_set(self, id, status=None, data=None, if_status=None):
+    if if_status == "pending":
+        orig_set(self, id, status="publishing", data=dict(data or {}, claim="other"))
+        return orig_set(self, id, status=status, data=data, if_status=if_status)
+    return orig_set(self, id, status=status, data=data, if_status=if_status)
+FakeStore.set = racing_set
+n_put = len(FakeSettings.puts)
+r = c.post("/v2/api/crm/seo/approve", json={"id": d6["id"]})
+ck(r.status_code == 409 and r.get_json()["reason"] == "busy" and len(FakeSettings.puts) == n_put, r.get_json())
+FakeStore.set = orig_set
+# כשל כתיבה לאתר אחרי התפיסה → הטיוטה חוזרת ל-pending
+d7 = FakeStore().add("draft", {"topic": {"key": "k7"}, "pack": PACK, "article": dict(ART, slug="s7")}, key="k7")
+orig_put = FakeSettings.put
+FakeSettings.put = lambda self, *a, **k: False
+ck(c.post("/v2/api/crm/seo/approve", json={"id": d7["id"]}).status_code == 502, "put failed")
+ck([x for x in FakeStore.rows if x["id"] == d7["id"]][0]["status"] == "pending", "reverted")
+FakeSettings.put = orig_put
+
+# 14) עריכת מאמר שפורסם — בדיקת מספרים מול ה-pack של הטיוטה (draft_id), warn/force, PII וקישור חיצוני חסומים
+r = c.get("/v2/api/crm/seo/article?slug=" + ART["slug"])
+ck(r.get_json()["ok"] and r.get_json()["article"]["draft_id"] == d1["id"], r.get_json())
+LOG.clear()
+pa = {"title": "כותרת חדשה", "body_md": ART["body_md"] + "\nועוד 1,850,000."}
+r = c.post("/v2/api/crm/seo/edit", json={"slug": ART["slug"], "article": pa})
+kd = FakeSettings.puts[-1][2]
+ck(r.get_json()["ok"] and kd["title"] == "כותרת חדשה" and kd["draft_id"] == d1["id"] and kd["published_at"] == pub_at
+   and kd["status"] == "published" and kd["faq"] == ART["faq"], kd)
+ck(any("קידום האתר — נערך: כותרת חדשה" in str(a) and "אייל שמול" in str(a) for a in LOG), LOG)
+n_put = len(FakeSettings.puts)
+r = c.post("/v2/api/crm/seo/edit", json={"slug": ART["slug"], "article": {"body_md": "נמכרו 4,321 דירות"}})
+ck(r.get_json()["ok"] is False and r.get_json()["warn"] and len(FakeSettings.puts) == n_put, r.get_json())
+r = c.post("/v2/api/crm/seo/edit", json={"slug": ART["slug"], "article": {"body_md": "נמכרו 4,321 דירות"}, "force": True})
+ck(r.get_json()["ok"] and FakeSettings.puts[-1][2]["body_md"] == "נמכרו 4,321 דירות", FakeSettings.puts[-1])
+ck(c.post("/v2/api/crm/seo/edit", json={"slug": ART["slug"], "article": {"body_md": "חייגו 0501234567"}, "force": True}).status_code == 400, "pii")
+ck(c.post("/v2/api/crm/seo/edit", json={"slug": ART["slug"], "article": {"body_md": "[x](https://evil.com)"}, "force": True}).status_code == 400, "ext")
+ck(c.post("/v2/api/crm/seo/edit", json={"slug": ART["slug"], "article": {"slug": "other", "title": "t"}, "force": True}).get_json()["ok"]
+   and FakeSettings.puts[-1][1] == ART["slug"], "slug not changed by edit")
+ck(c.post("/v2/api/crm/seo/edit", json={"slug": "nope", "article": {"title": "x"}}).status_code == 404, "edit unknown")
+# מאמר בלי draft_id (ישן) — כל מספר מזהיר
+r = c.post("/v2/api/crm/seo/edit", json={"slug": "old-article", "article": {"body_md": "נמכרו 4,321 דירות"}})
+ck(r.get_json()["warn"], r.get_json())
+
+# 15) החזרה לאתר של מאמר מוסתר (old-article הוסתר בסעיף 6)
+LOG.clear()
+r = c.post("/v2/api/crm/seo/republish", json={"slug": "old-article"})
+ck(r.get_json()["ok"] and FakeSettings.puts[-1][2]["status"] == "published" and FakeSettings.puts[-1][2]["title"] == "מאמר ישן", FakeSettings.puts[-1])
+ck(any("קידום האתר — הוחזר לאתר: מאמר ישן" in str(a) and "אייל שמול" in str(a) for a in LOG), LOG)
+ck(c.post("/v2/api/crm/seo/republish", json={"slug": "nope"}).status_code == 404, "republish unknown")
+ck('החזר לאתר' in S.SEO_CRM_HTML and "אפשר לפרסם אותו שוב בהמשך" not in S.SEO_CRM_HTML, "confirm text")
+
+# 16) נתיב כותרת
+for bad_p, good in (("/a?x=1", False), ("//evil", False), ("/a#b", False), ("x", False), ("/\\x", False), ("/", True), ("/נכסים/קרית-ים", True)):
+    ck(S.title_path_ok(bad_p) is good, bad_p)
+t3 = FakeStore().add("title", {"page": "//evil.com/a", "title": "דירות למכירה בקרית ים — מחירים", "desc": "x" * 40}, key="//evil.com/a")
+r = c.post("/v2/api/crm/seo/title", json={"id": t3["id"], "approve": True})
+ck(r.status_code == 400 and r.get_json()["reason"] == "bad_path", r.get_json())
+
+# 17) CSV גדול מ-2MB → 413 לפני קריאה
+r = c.post("/v2/api/crm/seo/ai_csv", data={"file": (io.BytesIO(b"x" * (S._AI_CSV_MAX + 10)), "big.csv")}, content_type="multipart/form-data")
+ck(r.status_code == 413, r.status_code)
+
+# 18) צופה בלי edit — edit/republish/article
+E.crm_access_for = lambda *a, **k: {"owner": False, "email": "viewer@test.local", "modules": ["seo"], "scope": "all",
+                                    "export": False, "edit": False, "phone": "", "name": "צופה"}
+ck(c.get("/v2/api/crm/seo/article?slug=old-article", headers=H).status_code == 200, "viewer can read article")
+for path, body in (("edit", {"slug": "old-article", "article": {"title": "x"}}), ("republish", {"slug": "old-article"})):
+    ck(c.post("/v2/api/crm/seo/" + path, json=body, headers=H).status_code == 403, path)
+E.crm_access_for = orig
+
 # 12) קליקים למאמר מתוך שורות GSC (נשמר בשבוע כ-article_pages)
 ap = S._article_pages([{"keys": ["q1", "https://refamily.co.il/%D7%9E%D7%93%D7%A8%D7%99%D7%9B%D7%99%D7%9D/abc"], "clicks": 2, "impressions": 30},
                        {"keys": ["q2", "https://refamily.co.il/מדריכים/abc"], "clicks": 1, "impressions": 5},

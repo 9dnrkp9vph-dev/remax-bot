@@ -526,7 +526,8 @@ class SeoStore:
             _log.warning("seo_items list failed: %s", type(e).__name__)
             return []
 
-    def set(self, id, status=None, data=None):
+    def set(self, id, status=None, data=None, if_status=None):
+        """if_status = עדכון רק כשהסטטוס הנוכחי הוא זה (PATCH מותנה, אטומי) → True רק אם שורה עודכנה."""
         if not self._on() or not id:
             return False
         try:
@@ -536,10 +537,14 @@ class SeoStore:
                 body["status"] = status
             if data is not None:
                 body["data"] = data
+            params = {"id": "eq." + str(id), "office_id": "eq." + self.sb.SB_OFFICE_ID}
+            if if_status is not None:
+                params["status"] = "eq." + if_status
             r = requests.patch(self._url(), headers={**self.sb._headers(), "Content-Type": "application/json",
-                                                     "Prefer": "return=minimal"},
-                               params={"id": "eq." + str(id), "office_id": "eq." + self.sb.SB_OFFICE_ID},
-                               json=body, timeout=15)
+                                                     "Prefer": "return=representation" if if_status is not None else "return=minimal"},
+                               params=params, json=body, timeout=15)
+            if if_status is not None:
+                return r.status_code < 300 and bool(r.json())
             return r.status_code < 300
         except Exception as e:
             _log.warning("seo_items set failed: %s", type(e).__name__)
@@ -1148,6 +1153,8 @@ def clean_article(base, edit=None):
         for k in _ART_TEXT:
             if k in edit:
                 art[k] = str(edit.get(k) or "").strip()[:40000]
+        if str(edit.get("slug") or "").strip():
+            art["slug"] = slug(str(edit.get("slug")))[:120]
         if "faq" in edit:
             fq = edit.get("faq")
             if not isinstance(fq, list):
@@ -1170,15 +1177,24 @@ def has_external_link(art):
     return bool(re.search(r"\]\(\s*(?!/(?!/))", str((art or {}).get("body_md") or "")) or re.search(r"https?://|www\.", every))
 
 
-def article_record(art, by, prev=None):
-    """הנתונים שהאתר קורא מ-website_settings kind=article (refamily-site Task 1)."""
+def article_record(art, by, prev=None, draft_id=None, status="published"):
+    """הנתונים שהאתר קורא מ-website_settings kind=article (refamily-site Task 1). draft_id — הקישור חזרה לטיוטה
+    (וה-pack שלה), לבדיקת המספרים בעריכה אחרי הפרסום ולזיהוי מי 'בעל' ה-slug."""
     now = _now_iso()
+    did = draft_id if draft_id is not None else (prev or {}).get("draft_id")
     return {"slug": art["slug"], "title": art.get("title") or "", "description": art.get("description") or "",
             "h1": art.get("h1") or art.get("title") or "", "body_md": art.get("body_md") or "",
             "faq": [list(x) for x in (art.get("faq") or [])], "city": art.get("city") or "", "nb": art.get("nb") or "",
-            "audience": art.get("audience") or "", "status": "published",
+            "audience": art.get("audience") or "", "status": status,
             "published_at": (prev or {}).get("published_at") or now, "updated_at": now,
-            "author": AUTHOR, "approved_by": str(by or "")[:80]}
+            "author": AUTHOR, "approved_by": str(by or "")[:80], "draft_id": str(did or "")}
+
+
+_TITLE_PATH = re.compile(r"^(?:/|/[^/\\?#][^?#]*)$")
+
+
+def title_path_ok(p):
+    return bool(_TITLE_PATH.match(str(p or "")))
 
 
 def _weeks_status(store):
@@ -1284,6 +1300,17 @@ def register_crm(app, G):
                                    "last_run": latest.get("finished") or ""},
                         "settings": _settings(G)})
 
+    def check_text(art, pack, force):
+        """(תשובת שגיאה או None, רשימת המספרים שאושרו בכפייה). טלפון/מייל וקישור חיצוני — לעולם לא, גם עם force."""
+        if not no_pii(article_text(art)):
+            return bad("pii", 400, "בטקסט יש מספר טלפון או כתובת מייל — יש להסיר לפני פרסום"), []
+        if has_external_link(art):
+            return bad("external_link", 400, "מותר לקשר רק לעמודים באתר שלנו"), []
+        _ok, warn = numbers_ok(article_text(art), pack or {})
+        if warn and not force:
+            return jsonify({"ok": False, "warn": warn}), []
+        return None, warn or []
+
     @app.route("/v2/api/crm/seo/approve", methods=["POST"])
     def v2_api_crm_seo_approve():
         ctx, deny = guard(edit=True)
@@ -1294,27 +1321,102 @@ def register_crm(app, G):
         r = find(st, b.get("id"), ("draft",))
         if not r:
             return bad("not_found", 404, "הטיוטה לא נמצאה (אולי כבר טופלה)")
+        did = str(r.get("id"))
         d = r.get("data") or {}
         art = clean_article(d.get("article"), b.get("article"))
         if not art:
-            return bad("bad_article", 400, "חסרים כותרת או גוף המאמר")
-        if not no_pii(article_text(art)):
-            return bad("pii", 400, "בטקסט יש מספר טלפון או כתובת מייל — יש להסיר לפני פרסום")
-        if has_external_link(art):
-            return bad("external_link", 400, "מותר לקשר רק לעמודים באתר שלנו")
-        ok, warn = numbers_ok(article_text(art), d.get("pack") or {})
-        if warn and not b.get("force"):
-            return jsonify({"ok": False, "warn": warn})
+            return bad("bad_article", 400, "חסרים כותרת, גוף המאמר או כתובת (slug)")
+        err, warn = check_text(art, d.get("pack"), b.get("force"))
+        if err:
+            return err
         ss = settings_store()
-        prev = next(((x.get("data") or {}) for x in ss.all() if x.get("kind") == "article" and x.get("key") == art["slug"]), None)
-        rec = article_record(art, who(ctx), prev)
+        rows = ss.all()
+        if not ss.available:
+            return bad("store", 502, "לא הצלחתי לקרוא את הגדרות האתר — נסה שוב")
+        prev = next(((x.get("data") or {}) for x in rows if x.get("kind") == "article" and x.get("key") == art["slug"]), None)
+        if prev is not None and str(prev.get("draft_id") or "") != did:
+            return bad("slug_taken", 409, "כבר קיים באתר מאמר בכתובת '%s'. ערוך את הכתובת (slug) ואשר שוב." % art["slug"])
+        # תפיסה: מסמנים בחנות קודם (PATCH מותנה ב-pending) ובודקים שוב — אישור שני במקביל מקבל 409
+        tok = _os.urandom(8).hex()
+        claimed = st.set(did, status="publishing", data=dict(d, claim=tok), if_status="pending")
+        cur = find(st, did, ("draft",), pending=False) if claimed else None
+        if not cur or cur.get("status") != "publishing" or (cur.get("data") or {}).get("claim") != tok:
+            return bad("busy", 409, "הטיוטה כבר בטיפול או אושרה — רענן את המסך")
+        rec = article_record(art, who(ctx), prev, draft_id=did)
         if not ss.put("article", art["slug"], rec, by=who(ctx)):
+            st.set(did, status="pending", data=d)
             return bad("store", 502, "השמירה באתר נכשלה — נסה שוב")
-        st.set(r.get("id"), status="approved",
-               data=dict(d, article=art, approved_by=who(ctx), approved_at=rec["updated_at"], forced_numbers=warn or []))
+        st.set(did, status="approved",
+               data=dict(d, article=art, approved_by=who(ctx), approved_at=rec["updated_at"], forced_numbers=warn))
         log(ctx, "קידום האתר — פורסם: " + art["title"],
             ARTICLES_PREFIX + art["slug"] + ((" · אושר עם מספרים שלא בחבילה: " + ", ".join(warn)) if warn else ""))
         return jsonify({"ok": True, "slug": art["slug"]})
+
+    def published_row(ss, slug_):
+        rows = ss.all()
+        if not ss.available:
+            return None, bad("store", 502, "לא הצלחתי לקרוא את הגדרות האתר — נסה שוב")
+        row = next((x for x in rows if x.get("kind") == "article" and x.get("key") == slug_), None) if slug_ else None
+        if not row:
+            return None, bad("not_found", 404, "המאמר לא נמצא")
+        return row, None
+
+    @app.route("/v2/api/crm/seo/article", methods=["GET"])
+    def v2_api_crm_seo_article():
+        """מאמר שפורסם — לעריכה בלשונית 'פורסם'."""
+        ctx, deny = guard()
+        if deny:
+            return deny
+        row, err = published_row(settings_store(), str(request.args.get("slug") or ""))
+        if err:
+            return err
+        return jsonify({"ok": True, "article": row.get("data") or {}})
+
+    @app.route("/v2/api/crm/seo/edit", methods=["POST"])
+    def v2_api_crm_seo_edit():
+        """עריכת מאמר שפורסם: אותה בדיקת מספרים מול ה-pack של הטיוטה שממנה נוצר (draft_id). ה-slug לא משתנה."""
+        ctx, deny = guard(edit=True)
+        if deny:
+            return deny
+        b = request.get_json(silent=True) or {}
+        slug_ = str(b.get("slug") or "")
+        ss = settings_store()
+        row, err = published_row(ss, slug_)
+        if err:
+            return err
+        prev = row.get("data") or {}
+        ed = dict(b.get("article") or {}) if isinstance(b.get("article"), dict) else {}
+        ed.pop("slug", None)
+        art = clean_article(dict(prev, slug=slug_), ed)
+        if not art:
+            return bad("bad_article", 400, "חסרים כותרת או גוף המאמר")
+        src = find(store(), prev.get("draft_id"), ("draft",), pending=False) if prev.get("draft_id") else None
+        pack = ((src or {}).get("data") or {}).get("pack") or {}
+        err, warn = check_text(art, pack, b.get("force"))
+        if err:
+            return err
+        rec = article_record(art, who(ctx), prev, status=prev.get("status") or "published")
+        if not ss.put("article", slug_, rec, by=who(ctx)):
+            return bad("store", 502, "השמירה באתר נכשלה — נסה שוב")
+        log(ctx, "קידום האתר — נערך: " + art["title"],
+            ARTICLES_PREFIX + slug_ + ((" · מספרים שלא בחבילה: " + ", ".join(warn)) if warn else ""))
+        return jsonify({"ok": True})
+
+    @app.route("/v2/api/crm/seo/republish", methods=["POST"])
+    def v2_api_crm_seo_republish():
+        ctx, deny = guard(edit=True)
+        if deny:
+            return deny
+        slug_ = str((request.get_json(silent=True) or {}).get("slug") or "")
+        ss = settings_store()
+        row, err = published_row(ss, slug_)
+        if err:
+            return err
+        d = dict(row.get("data") or {}, status="published", updated_at=_now_iso(), republished_by=who(ctx))
+        if not ss.put("article", slug_, d, by=who(ctx)):
+            return bad("store", 502, "השמירה באתר נכשלה — נסה שוב")
+        log(ctx, "קידום האתר — הוחזר לאתר: " + str(d.get("title") or slug_), ARTICLES_PREFIX + slug_)
+        return jsonify({"ok": True})
 
     @app.route("/v2/api/crm/seo/reject", methods=["POST"])
     def v2_api_crm_seo_reject():
@@ -1352,7 +1454,9 @@ def register_crm(app, G):
             return jsonify({"ok": True})
         t = str(b.get("title") if b.get("title") is not None else d.get("title") or "").strip()
         ds = str(b.get("desc") if b.get("desc") is not None else d.get("desc") or "").strip()
-        if not path.startswith("/") or not _title_ok(t, ds):
+        if not title_path_ok(path):
+            return bad("bad_path", 400, "נתיב העמוד לא תקין")
+        if not _title_ok(t, ds):
             return bad("bad_title", 400, "כותרת 8–70 תווים ותיאור 20–170 תווים, בלי טלפון, קישורים או מספרים שאינם שנה")
         ss = settings_store()
         rows = ss.all()
@@ -1374,9 +1478,9 @@ def register_crm(app, G):
             return deny
         slug_ = str((request.get_json(silent=True) or {}).get("slug") or "")
         ss = settings_store()
-        row = next((x for x in ss.all() if x.get("kind") == "article" and x.get("key") == slug_), None) if slug_ else None
-        if not row:
-            return bad("not_found", 404, "המאמר לא נמצא")
+        row, err = published_row(ss, slug_)
+        if err:
+            return err
         d = dict(row.get("data") or {}, status="hidden", updated_at=_now_iso(), hidden_by=who(ctx))
         if not ss.put("article", slug_, d, by=who(ctx)):
             return bad("store", 502, "השמירה באתר נכשלה — נסה שוב")
@@ -1411,6 +1515,8 @@ def register_crm(app, G):
         ctx, deny = guard(edit=True)
         if deny:
             return deny
+        if (request.content_length or 0) > _AI_CSV_MAX:
+            return bad("too_big", 413, "הקובץ גדול מדי (עד 2MB)")
         f = request.files.get("file")
         if not f:
             return bad("no_file", 400, "לא נבחר קובץ")
@@ -1525,6 +1631,7 @@ function draftCard(d,i){var a=d.article||{},tp=d.topic||{},ed=ED[d.id],cur=ed||a
  if(ed&&ed._open){h+='<label class="f" for="et'+i+'">כותרת</label><input class="t" id="et'+i+'" value="'+esc(ed.title)+'">'+
   '<label class="f" for="ed'+i+'">תיאור לגוגל</label><input class="t" id="ed'+i+'" value="'+esc(ed.description)+'">'+
   '<label class="f" for="eh'+i+'">כותרת בעמוד</label><input class="t" id="eh'+i+'" value="'+esc(ed.h1)+'">'+
+  '<label class="f" for="es'+i+'">כתובת בעמוד (slug)</label><input class="t" id="es'+i+'" value="'+esc(ed.slug)+'" dir="rtl">'+
   '<label class="f" for="eb'+i+'">גוף המאמר</label><textarea class="body" id="eb'+i+'">'+esc(ed.body_md)+'</textarea>'+
   '<label class="f" for="ef'+i+'">שאלות נפוצות (שאלה בשורה הראשונה, תשובה מתחת, שורה ריקה בין שאלות)</label><textarea id="ef'+i+'">'+esc(faqText(ed.faq))+'</textarea>'+
   '<div class="acts"><button class="btn" onclick="editDone('+i+')">סיום עריכה ותצוגה מקדימה</button></div>';}
@@ -1546,14 +1653,32 @@ function vPending(){var D=S.pending.drafts||[],T=S.pending.titles||[];
  if(D.length)h+='<h2 class="sec">טיוטות מאמרים</h2>'+D.map(draftCard).join('');
  if(T.length)h+='<h2 class="sec">הצעות לכותרת ולתיאור בגוגל</h2>'+T.map(titleCard).join('');
  return h;}
+var PE=null;
+function pubEditor(){var a=PE.art,h='<div class="card" id="pedit"><h2 class="sec">עריכת מאמר שפורסם</h2>';
+ if(PE.open){h+='<label class="f" for="pt">כותרת</label><input class="t" id="pt" value="'+esc(a.title)+'">'+
+  '<label class="f" for="pd">תיאור לגוגל</label><input class="t" id="pd" value="'+esc(a.description)+'">'+
+  '<label class="f" for="ph">כותרת בעמוד</label><input class="t" id="ph" value="'+esc(a.h1)+'">'+
+  '<label class="f" for="pb">גוף המאמר</label><textarea class="body" id="pb">'+esc(a.body_md)+'</textarea>'+
+  '<label class="f" for="pf">שאלות נפוצות (שאלה בשורה הראשונה, תשובה מתחת, שורה ריקה בין שאלות)</label><textarea id="pf">'+esc(faqText(a.faq))+'</textarea>'+
+  '<div class="acts"><button class="btn" onclick="pubGrab();PE.open=false;render()">תצוגה מקדימה</button></div>';}
+ else h+=artPreview(a)+'<div class="acts"><button class="btn" onclick="PE.open=true;render()">חזרה לעריכה</button></div>';
+ if(PE.warn)h+='<div class="warn">המספרים האלה לא נמצאו בנתונים שהוכנו למאמר: '+PE.warn.map(esc).join(', ')+'. אם בדקת ואתה בטוח — אפשר לשמור בכל זאת. האחריות על המאשר.<div class="acts"><button class="btn pri" onclick="pubSave(true)">שמור בכל זאת</button></div></div>';
+ return h+'<div class="acts"><button class="btn pri" onclick="pubSave()">שמור באתר</button><button class="btn" onclick="PE=null;render()">ביטול</button></div></div>';}
+function pubGrab(){if(!PE||!PE.open)return;var a=PE.art;a.title=document.getElementById('pt').value;a.description=document.getElementById('pd').value;
+ a.h1=document.getElementById('ph').value;a.body_md=document.getElementById('pb').value;a.faq=faqParse(document.getElementById('pf').value);}
+function editArt(i){var p=S.published[i];api('/v2/api/crm/seo/article?slug='+encodeURIComponent(p.slug)).then(function(j){
+ if(!j.ok){toast(j.msg||'לא נטען');return;}PE={slug:p.slug,art:j.article,open:true,warn:null};render();var el=document.getElementById('pedit');if(el)el.scrollIntoView({block:'start'});});}
+function pubSave(force){pubGrab();var a=PE.art,b={slug:PE.slug,article:{title:a.title,description:a.description,h1:a.h1,body_md:a.body_md,faq:a.faq}};if(force)b.force=true;
+ api('/v2/api/crm/seo/edit',b).then(function(j){if(j.warn){PE.warn=j.warn;PE.open=false;render();return;}if(!j.ok){toast(j.msg||'לא נשמר');return;}PE=null;toast('המאמר עודכן באתר');load();});}
+function republish(i){var p=S.published[i];api('/v2/api/crm/seo/republish',{slug:p.slug}).then(function(j){if(!j.ok){toast(j.msg||'לא נשמר');return;}toast('המאמר חזר לאתר');load();});}
 function vPublished(){var P=S.published||[];
  if(!S.site_ok)return '<div class="warn">לא הצלחתי לקרוא את רשימת המאמרים מהאתר — נסה לרענן.</div>';
  if(!P.length)return empty('עוד לא פורסמו מאמרים','מאמר שתאשר בלשונית "ממתין לאישור" יופיע באתר ויוצג כאן.','<button class="btn" onclick="setTab(\'pending\')">לממתינים לאישור</button>');
  return '<div class="card"><table class="d"><tr><th>מאמר</th><th>פורסם</th><th>אישר</th><th>קליקים</th><th>הופעות</th><th>מצב</th>'+(S.me.edit?'<th></th>':'')+'</tr>'+
   P.map(function(p,i){var url=S.site_base+'/מדריכים/'+encodeURIComponent(p.slug);var hid=p.status==='hidden';
    return '<tr><td><a href="'+esc(url)+'" target="_blank" rel="noopener">'+esc(p.title)+'</a></td><td>'+esc(dmy(p.published_at))+'</td><td>'+esc(p.approved_by)+'</td><td>'+num(p.clicks)+'</td><td>'+num(p.impressions)+'</td><td>'+
-    (hid?'<span class="chip off">מוסתר</span>':'<span class="chip ok">באוויר</span>')+'</td>'+(S.me.edit?'<td>'+(hid?'':'<button class="btn" onclick="hideArt('+i+')">הסתר</button>')+'</td>':'')+'</tr>';}).join('')+
-  '</table><div class="mut" style="margin-top:8px">קליקים והופעות — 28 הימים האחרונים לפי Search Console, מהריצה השבועית האחרונה.</div></div>';}
+    (hid?'<span class="chip off">מוסתר</span>':'<span class="chip ok">באוויר</span>')+'</td>'+(S.me.edit?'<td><button class="btn" onclick="editArt('+i+')">עריכה</button> '+(hid?'<button class="btn" onclick="republish('+i+')">החזר לאתר</button>':'<button class="btn" onclick="hideArt('+i+')">הסתר</button>')+'</td>':'')+'</tr>';}).join('')+
+  '</table><div class="mut" style="margin-top:8px">קליקים והופעות — 28 הימים האחרונים לפי Search Console, מהריצה השבועית האחרונה.</div></div>'+(PE?pubEditor():'');}
 function chart(W){if(!W.length)return '';var mx=1;W.forEach(function(w){[w.clicks,w.ai,w.contacts].forEach(function(v){if(v>mx)mx=v;});});
  var bw=14,gap=10,gw=bw*3+gap,H=150,wd=W.length*gw+20,s='<svg viewBox="0 0 '+wd+' '+(H+24)+'" width="100%" height="'+(H+24)+'" role="img" aria-label="קליקים מגוגל, ציטוטי AI ופניות מגוגל לפי שבוע">';
  W.forEach(function(w,k){var x=10+k*gw;[[w.clicks,'#2E6BD6'],[w.ai,'#C29435'],[w.contacts,'#1FAF5E']].forEach(function(p,j){var v=p[0]||0,bh=Math.round(v/mx*H);
@@ -1584,11 +1709,11 @@ function load(){api('/v2/api/crm/seo/state').then(function(j){
  }).catch(function(e){if(e!==0)document.getElementById('app').innerHTML='<div class="card">לא הצלחתי לטעון — נסה שוב.</div>';});}
 function edit(i){var d=S.pending.drafts[i],a=ED[d.id]||JSON.parse(JSON.stringify(d.article||{}));a._open=true;ED[d.id]=a;delete WARN[d.id];render();var el=document.getElementById('dr'+i);if(el)el.scrollIntoView({block:'start'});}
 function grab(i){var d=S.pending.drafts[i],a=ED[d.id];if(!a||!a._open)return;
- a.title=document.getElementById('et'+i).value;a.description=document.getElementById('ed'+i).value;a.h1=document.getElementById('eh'+i).value;
+ a.title=document.getElementById('et'+i).value;a.slug=document.getElementById('es'+i).value;a.description=document.getElementById('ed'+i).value;a.h1=document.getElementById('eh'+i).value;
  a.body_md=document.getElementById('eb'+i).value;a.faq=faqParse(document.getElementById('ef'+i).value);}
 function editDone(i){grab(i);ED[S.pending.drafts[i].id]._open=false;render();}
 function approve(i,force){grab(i);var d=S.pending.drafts[i],a=ED[d.id],b={id:d.id};
- if(a)b.article={title:a.title,description:a.description,h1:a.h1,body_md:a.body_md,faq:a.faq};if(force)b.force=true;
+ if(a)b.article={title:a.title,slug:a.slug,description:a.description,h1:a.h1,body_md:a.body_md,faq:a.faq};if(force)b.force=true;
  api('/v2/api/crm/seo/approve',b).then(function(j){
   if(j.warn){WARN[d.id]=j.warn;if(a)a._open=false;render();var el=document.getElementById('dr'+i);if(el)el.scrollIntoView({block:'start'});return;}
   if(!j.ok){toast(j.msg||'לא נשמר');return;}delete ED[d.id];delete WARN[d.id];toast('פורסם באתר');load();}).catch(function(){toast('לא נשמר — נסה שוב');});}
@@ -1597,7 +1722,7 @@ function reject(i){var d=S.pending.drafts[i],r=(document.getElementById('rr'+i)|
 function titleAct(i,ok){var t=S.pending.titles[i],b={id:t.id,approve:ok};
  if(ok){b.title=document.getElementById('tt'+i).value;b.desc=document.getElementById('td'+i).value;}else b.reason=(document.getElementById('tr'+i)||{}).value||'';
  api('/v2/api/crm/seo/title',b).then(function(j){if(!j.ok){toast(j.msg||'לא נשמר');return;}toast(ok?'הכותרת עודכנה באתר':'נדחה');load();});}
-function hideArt(i){var p=S.published[i];if(!confirm('להסתיר את המאמר "'+p.title+'" מהאתר? אפשר לפרסם אותו שוב בהמשך.'))return;
+function hideArt(i){var p=S.published[i];if(!confirm('להסתיר את המאמר "'+p.title+'" מהאתר? אפשר להחזיר אותו לאתר בכל רגע מהלשונית הזו (כפתור "החזר לאתר").'))return;
  api('/v2/api/crm/seo/hide',{slug:p.slug}).then(function(j){if(!j.ok){toast(j.msg||'לא נשמר');return;}toast('המאמר הוסתר');load();});}
 function saveSet(){api('/v2/api/crm/seo/settings',{enabled:document.getElementById('sen').checked,per_week:+document.getElementById('spw').value}).then(function(j){
  if(!j.ok){toast(j.msg||'לא נשמר');return;}S.settings=j.settings;toast('נשמר');render();});}
