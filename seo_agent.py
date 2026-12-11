@@ -445,3 +445,614 @@ def write_draft(topic, pack, claude_post, existing_titles):
                city=topic.get("city") or "", nb=topic.get("nb") or "", audience=topic.get("audience") or "")
     res.update(ok=True, article=art)
     return res
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# [SEO-AGENT 11/12 · Task 9] הריצה השבועית: אחסון (seo_items), מקורות, הצעות כותרת, טיוטות, סיכום ומייל, לולאה.
+# ════════════════════════════════════════════════════════════════════════════
+import os as _os
+import html as _html
+import time as _time
+import logging as _logging
+import threading as _threading
+from urllib.parse import urlsplit as _urlsplit
+from zoneinfo import ZoneInfo as _ZI
+
+import seo_sources as _S
+
+_IL = _ZI("Asia/Jerusalem")
+_log = _logging.getLogger("seo_agent")
+RUN_HOUR = 5                 # יום ראשון מ-05:00 שעון ישראל (לפני הדוח)
+GSC_LAG_DAYS = 3             # נתוני Search Console מגיעים באיחור של 2–3 ימים
+MAX_TITLES = 3
+CONTACT_PREFIXES = ("לחיצה מהאתר — ", "פנייה מהאתר — ", "ליד מהאתר")   # כמו _CRM_SITE_CONTACT ב-effie_v2
+NOT_CONNECTED, CONNECTED, ERROR = "לא מחובר", "מחובר", "שגיאה"
+
+
+class SeoStore:
+    """טבלת seo_items ב-Supabase (שרת בלבד). אין Supabase / כשל → add=None, list=[], set=False — לעולם לא זורק."""
+
+    def __init__(self, sb):
+        self.sb = sb
+
+    def _on(self):
+        try:
+            return bool(self.sb and self.sb.enabled())
+        except Exception:
+            return False
+
+    def _url(self):
+        return self.sb.SUPABASE_URL + "/rest/v1/seo_items"
+
+    def add(self, kind, data, key=None, status="pending"):
+        if not self._on():
+            return None
+        try:
+            import requests
+            r = requests.post(self._url(), headers={**self.sb._headers(), "Content-Type": "application/json",
+                                                    "Prefer": "return=representation"},
+                              json={"office_id": self.sb.SB_OFFICE_ID, "kind": kind, "key": key, "status": status,
+                                    "data": data or {}}, timeout=15)
+            if r.status_code >= 300:
+                _log.warning("seo_items add: HTTP %s", r.status_code)
+                return None
+            j = r.json()
+            return (j[0] if isinstance(j, list) and j else j) or None
+        except Exception as e:
+            _log.warning("seo_items add failed: %s", type(e).__name__)
+            return None
+
+    def list(self, kind, status=None, limit=100, key=None):
+        if not self._on():
+            return []
+        try:
+            import requests
+            p = {"office_id": "eq." + self.sb.SB_OFFICE_ID, "kind": "eq." + kind,
+                 "select": "id,kind,status,key,data,created_at,updated_at",
+                 "order": "created_at.desc", "limit": str(int(limit))}
+            if status:
+                p["status"] = "eq." + status
+            if key is not None:
+                p["key"] = "eq." + key
+            r = requests.get(self._url(), headers=self.sb._headers(), params=p, timeout=15)
+            r.raise_for_status()
+            return r.json() or []
+        except Exception as e:
+            _log.warning("seo_items list failed: %s", type(e).__name__)
+            return []
+
+    def set(self, id, status=None, data=None):
+        if not self._on() or not id:
+            return False
+        try:
+            import requests
+            body = {"updated_at": _dt.datetime.now(_dt.timezone.utc).isoformat()}
+            if status is not None:
+                body["status"] = status
+            if data is not None:
+                body["data"] = data
+            r = requests.patch(self._url(), headers={**self.sb._headers(), "Content-Type": "application/json",
+                                                     "Prefer": "return=minimal"},
+                               params={"id": "eq." + str(id), "office_id": "eq." + self.sb.SB_OFFICE_ID},
+                               json=body, timeout=15)
+            return r.status_code < 300
+        except Exception as e:
+            _log.warning("seo_items set failed: %s", type(e).__name__)
+            return False
+
+    def week_done(self, week_key):
+        return any(r.get("status") != "rejected" for r in self.list("week", key=week_key, limit=10))
+
+
+# ── זמן ──────────────────────────────────────────────────────────────────────
+def _il(now):
+    if isinstance(now, _dt.datetime):
+        return now.astimezone(_IL) if now.tzinfo else now.replace(tzinfo=_IL)
+    return _dt.datetime.fromtimestamp(float(now), _IL)
+
+
+def week_key(now):
+    y, w, _ = _il(now).date().isocalendar()
+    return "week:%d-W%02d" % (y, w)
+
+
+def due(now):
+    t = _il(now)
+    return t.weekday() == 6 and t.hour >= RUN_HOUR
+
+
+def _settings(G):
+    try:
+        s = (G["_load_config"]() or {}).get("v2_seo") or {}
+    except Exception:
+        s = {}
+    try:
+        per = max(0, min(2, int(s.get("per_week", 2))))
+    except Exception:
+        per = 2
+    return {"enabled": s.get("enabled", True) is not False, "per_week": per}
+
+
+# ── מקורות ברירת מחדל (env) ──────────────────────────────────────────────────
+def _bing_site():
+    s = (_os.environ.get("BING_SITE") or "").strip()
+    if s:
+        return s
+    g = (_os.environ.get("GSC_SITE") or "").strip()
+    if g.startswith("sc-domain:"):
+        return "https://" + g[len("sc-domain:"):] + "/"
+    return g or "https://refamily.co.il/"
+
+
+def default_srcs(G, now):
+    """gsc/bing = None כשה-env חסר ('לא מחובר'). לעולם לא רושמים מפתחות/טוקנים ללוג."""
+    sb = G.get("_sbdb")
+    sa = (_os.environ.get("GSC_SA_JSON") or "").strip()
+    site = (_os.environ.get("GSC_SITE") or "").strip()
+    key = (_os.environ.get("BING_WMT_KEY") or "").strip()
+    out = {"claude": G.get("_claude_post"), "gsc": None, "bing": None}
+    if sa and site:
+        tok = {}
+
+        def gsc(start, end, dims):
+            if "v" not in tok:
+                tok["v"] = _S.gsc_token(sa, _il(now).timestamp())
+            if not tok["v"]:
+                raise RuntimeError("gsc_token")
+            return _S.gsc_rows(site, start, end, dims, tok["v"])
+        out["gsc"] = gsc
+    if key:
+        out["bing"] = lambda: _S.bing_query_stats(_bing_site(), key)
+
+    def articles():
+        try:
+            from site_api import SettingsStore
+            return [r for r in SettingsStore(sb).all() if r.get("kind") == "article"]
+        except Exception:
+            return []
+
+    def contacts(t0):
+        if not (sb and sb.enabled()):
+            return []
+        return sb.fetch_activity_actions(t0, CONTACT_PREFIXES) or []
+    out["articles"], out["contacts"] = articles, contacts
+    return out
+
+
+# ── נתוני אפי ────────────────────────────────────────────────────────────────
+def _deals(G):
+    fn = G.get("_deal_history_linked")
+    if fn:
+        return fn() or []
+    return _dh._rows(G.get("_sbdb")) or []
+
+
+def make_nb_of(G):
+    """עסקה → שכונה, באותו מנגנון של חיפוש העסקאות לפי שכונה (deals_history.area_filter): רחוב+עיר → שכונה
+    מנכסי המשרד/נכס נולד (2+ עדויות) והמיפוי המאושר של OSM. כשל → None (חבילות ברמת עיר בלבד)."""
+    try:
+        idx = G["_nb_alias_idx"]()
+        si = _dh.nb_street_index(G["_street_nb_rows"](), idx, osm=_dh.load_osm_streets())
+    except Exception as e:
+        _log.warning("seo nb_of unavailable: %s", type(e).__name__)
+        return None
+    sc, s1 = si.get("sc") or {}, si.get("s") or {}
+
+    def nb_of(r):
+        if r.get("nb"):
+            return r["nb"]
+        sk = _dh._sk(r.get("street"))
+        city = _dh._city_canon(r.get("city"), idx) if r.get("city") else _dh._city_from_text(r.get("street"), idx)
+        return (sc.get((sk, city)) if city else s1.get(sk)) or ""
+    return nb_of
+
+
+def build_packs(deals, listings, now, nb_of=None):
+    """{(עיר, שכונה|None): pack} — אזורי, 5 הקריות, וכל שכונה שיש לה 5+ עסקאות (לפי nb_of)."""
+    packs = {(REGION, None): data_pack(deals, listings, REGION, None, now, nb_of=nb_of)}
+    for c in _KRAYOT:
+        packs[(c, None)] = data_pack(deals, listings, c, None, now, nb_of=nb_of)
+    if nb_of:
+        cnt = {}
+        for r in _dh.by_kind(_dh.active_rows(deals or []), "sale"):
+            c, nb = _canon_city(r.get("city"), r.get("street")), nb_of(r)
+            if nb and c in _KRAYOT:
+                cnt[(c, nb)] = cnt.get((c, nb), 0) + 1
+        for (c, nb), k in cnt.items():
+            if k >= MIN_NB_DEALS:
+                packs[(c, nb)] = data_pack(deals, listings, c, nb, now, nb_of=nb_of)
+    return {k: v for k, v in packs.items() if v}
+
+
+# ── הצעות כותרת ──────────────────────────────────────────────────────────────
+TITLE_SYSTEM = """אתה מנסח כותרת (title) ותיאור (meta description) לעמוד קיים באתר של משרד תיווך בקריות.
+העמוד מופיע הרבה בתוצאות החיפוש של גוגל אבל כמעט לא לוחצים עליו. המטרה: כותרת ותיאור שעונים בדיוק על מה שחיפשו.
+כללים: עברית תקנית; כותרת עד 60 תווים, תיאור עד 155 תווים; לשלב את מילות החיפוש העיקריות; בלי מספרים (מותרת שנה);
+בלי שם של משרד, מותג או אדם; בלי טלפונים, מיילים וקישורים; בלי הבטחות שלא ניתן לאמת.
+הפלט: אובייקט JSON אחד בלבד: {"title": "...", "desc": "..."}"""
+
+
+def page_path(url):
+    """כתובת GSC → נתיב לא מקודד; עמוד עם query string → None (עקיפה חלה על כל וריאנט של הנתיב)."""
+    try:
+        u = _urlsplit(str(url or ""))
+    except Exception:
+        return None
+    if u.query or u.fragment:
+        return None
+    p = unquote(u.path or "/") or "/"
+    return p if p.startswith("/") else None
+
+
+def _title_ok(t, d):
+    every = t + "\n" + d
+    if not (8 <= len(t) <= 70 and 20 <= len(d) <= 170):
+        return False
+    if not no_pii(every) or re.search(r"https?://|www\.|@", every):
+        return False
+    return all(1990 <= int(x) <= 2100 for x in re.findall(r"\d+", every))
+
+
+def propose_title(page, queries, imp, ctr, claude_post):
+    user = ("העמוד: %s\nהופעות ב-28 הימים האחרונים: %d · שיעור הקלקה: %.1f%%\nהחיפושים שמביאים אליו: %s\n\nהחזר JSON בלבד."
+            % (page, imp, ctr * 100, " · ".join(queries) or "—"))
+    body = {"model": MODEL, "max_tokens": 600, "system": TITLE_SYSTEM, "messages": [{"role": "user", "content": user}]}
+    try:
+        r = claude_post(body, timeout=60)
+    except Exception:
+        return None, "claude_error"
+    if getattr(r, "status_code", 0) != 200:
+        return None, "claude_http_%s" % getattr(r, "status_code", "?")
+    try:
+        d = _parse_json(_claude_text(r.json())) or {}
+    except Exception:
+        d = {}
+    t, ds = str(d.get("title") or "").strip(), str(d.get("desc") or "").strip()
+    if not _title_ok(t, ds):
+        return None, "bad_title"
+    return {"title": t, "desc": ds}, ""
+
+
+# ── סיכומים ─────────────────────────────────────────────────────────────────
+def _agg_bing(rows):
+    """Bing מחזיר שורה לכל שאילתה לכל יום → [שאילתה, קליקים, הופעות, מיקום ממוצע משוקלל הופעות]."""
+    acc = {}
+    for x in rows or []:
+        q = str(x.get("query") or "").strip()
+        if not q:
+            continue
+        a = acc.setdefault(q, [0, 0, 0.0])
+        imp = int(x.get("impressions") or 0)
+        a[0] += int(x.get("clicks") or 0)
+        a[1] += imp
+        a[2] += float(x.get("position") or 0) * imp
+    out = [[q, c, i, round(p / i, 2) if i else 0.0] for q, (c, i, p) in acc.items()]
+    out.sort(key=lambda r: (-r[1], -r[2], r[0]))
+    return out
+
+
+def _top_queries(rows, k=10):
+    acc = {}
+    for r in rows or []:
+        q, _ = _kv(r)
+        if not q:
+            continue
+        a = acc.setdefault(q, [0, 0, 0.0])
+        imp = int(r.get("impressions") or 0)
+        a[0] += int(r.get("clicks") or 0)
+        a[1] += imp
+        a[2] += float(r.get("position") or 0) * imp
+    out = [[q, c, i, round(p / i, 1) if i else 0.0] for q, (c, i, p) in acc.items()]
+    out.sort(key=lambda r: (-r[1], -r[2], r[0]))
+    return out[:k]
+
+
+def _ai_summary(store, today):
+    rows = sorted(store.list("ai", limit=50), key=lambda r: str(r.get("created_at") or ""))
+    daily, queries = {}, None
+    for r in rows:
+        d = r.get("data") or {}
+        if d.get("kind") == "daily":
+            for x in d.get("rows") or []:
+                daily[str(x.get("date"))] = int(x.get("citations") or 0)
+        elif d.get("kind") == "queries":
+            queries = d.get("rows") or []
+    if not daily and not queries:
+        return None
+    def win(a, b):
+        return sum(v for k, v in daily.items() if (today - _dt.timedelta(days=b)).isoformat() <= k <= (today - _dt.timedelta(days=a)).isoformat())
+    qs = sorted(queries or [], key=lambda x: -int(x.get("citations") or 0))[:5]
+    return {"citations": win(1, 7), "prev_citations": win(8, 14),
+            "queries": [[x.get("query"), int(x.get("citations") or 0)] for x in qs]}
+
+
+def _google_contacts(rows, now_ep):
+    out = {"now": 0, "prev": 0}
+    for a in rows or []:
+        parts = [p.strip() for p in str(a.get("detail") or "").split(" · ")]
+        if not any("גוגל" in p for p in parts[2:] or parts[-1:]):
+            continue
+        age = now_ep - float(a.get("ts") or 0)
+        if 0 <= age < 7 * 86400:
+            out["now"] += 1
+        elif 7 * 86400 <= age < 14 * 86400:
+            out["prev"] += 1
+    return out
+
+
+def _pct(a, b):
+    if not b:
+        return ""
+    d = round((a - b) / b * 100)
+    return ("+%d%%" % d) if d > 0 else ("%d%%" % d)
+
+
+def _fmt_n(v):
+    try:
+        return "{:,}".format(int(v))
+    except Exception:
+        return str(v)
+
+
+def render_email(w, link, office=""):
+    """המייל השבועי: (נושא, html, טקסט). פלטת אפי, RTL, טבלאות עם עיצוב מוטמע (Gmail)."""
+    e = lambda s: _html.escape(str(s if s is not None else ""))
+    rng = w.get("range") or ["", ""]
+    dm = lambda iso: ("%s/%s" % (iso[8:10], iso[5:7])) if iso and len(iso) >= 10 else ""
+    subject = "קידום האתר — סיכום שבועי · %s–%s" % (dm(rng[0]), dm(rng[1]))
+    src = w.get("sources") or {}
+    g, ai, ct = w.get("gsc"), w.get("ai"), w.get("contacts_google")
+    pend = w.get("pending") or {}
+    lines, rows = [subject, ""], []
+
+    def row(label, val, note=""):
+        lines.append("%s: %s%s" % (label, val, (" (" + note + ")") if note else ""))
+        rows.append("<tr><td style='padding:8px 12px;color:#5B6472;font-size:14px'>%s</td>"
+                    "<td style='padding:8px 12px;font-weight:800;font-size:15px;color:#1E3A5F'>%s"
+                    "<span style='font-weight:600;color:#7A5E1C;font-size:12.5px'>%s</span></td></tr>"
+                    % (e(label), e(val), (" · " + e(note)) if note else ""))
+
+    src_line = "Search Console: %s · Bing: %s" % (src.get("gsc") or NOT_CONNECTED, src.get("bing") or NOT_CONNECTED)
+    lines += src_line.split(" · ")
+    if g:
+        gr = g.get("range") or ["", ""]
+        gl = " (%s–%s)" % (dm(gr[0]), dm(gr[1])) if gr[0] else ""
+        row("קליקים מגוגל" + gl, _fmt_n(g.get("clicks")), ("מול %s בשבוע הקודם %s" % (_fmt_n(g.get("prev_clicks")), _pct(g.get("clicks"), g.get("prev_clicks")))).strip())
+        row("הופעות בגוגל" + gl, _fmt_n(g.get("impressions")), ("מול %s %s" % (_fmt_n(g.get("prev_impressions")), _pct(g.get("impressions"), g.get("prev_impressions")))).strip())
+    if ai:
+        row("ציטוטים בצ'אטים של AI (Bing)", _fmt_n(ai.get("citations")), "מול %s בשבוע הקודם" % _fmt_n(ai.get("prev_citations")))
+    if ct is not None:
+        row("פניות מהאתר שהגיעו מגוגל", _fmt_n(ct.get("now")), "מול %s בשבוע הקודם" % _fmt_n(ct.get("prev")))
+    row("ממתין לאישור", "%d מאמרים · %d הצעות כותרת" % (pend.get("drafts") or 0, pend.get("titles") or 0))
+
+    def lst(title, items):
+        if not items:
+            return ""
+        lines.append("")
+        lines.append(title + ":")
+        lines.extend("- " + x for x in items)
+        return ("<div style='margin-top:14px;font-weight:800;font-size:14.5px;color:#1E3A5F'>%s</div><ul style='margin:6px 0 0;padding:0 18px 0 0;color:#1E3A5F;font-size:14px;line-height:1.7'>%s</ul>"
+                % (e(title), "".join("<li>%s</li>" % e(x) for x in items)))
+
+    tq = ["%s — %s קליקים, %s הופעות, מקום %s" % (q, _fmt_n(c), _fmt_n(i), p) for q, c, i, p in (w.get("top_queries") or [])[:8]]
+    mv = ["%s — %s%s מקומות" % (m["query"], "עלה " if m["delta"] > 0 else "ירד ", abs(m["delta"])) for m in (w.get("movers") or [])[:5]]
+    aq = ["%s — %s ציטוטים" % (q, c) for q, c in ((ai or {}).get("queries") or [])]
+    new_d = ["%s (%s)" % (d.get("title"), "למוכרים" if d.get("audience") == "sellers" else "לקונים") for d in w.get("drafts") or []]
+    new_t = ["%s → %s" % (t.get("page"), t.get("title")) for t in w.get("titles") or []]
+    pub = [p.get("title") or p.get("slug") for p in w.get("published") or []]
+    errs = ["%s — %s" % (x.get("title") or x.get("key"), x.get("reason")) for x in w.get("draft_errors") or []]
+    blocks = (lst("החיפושים המובילים בגוגל (28 יום)", tq) + lst("מה עלה ומה ירד", mv) + lst("שאלות שצוטטנו בהן ב-AI", aq)
+              + lst("פורסם השבוע", pub) + lst("טיוטות חדשות לאישור", new_d) + lst("הצעות כותרת חדשות", new_t)
+              + lst("טיוטות שלא נכנסו לתור", errs))
+    lines += ["", "למסך קידום האתר: " + link]
+    head = e(office) + " · " if office else ""
+    html = ("<div dir=\"rtl\" style=\"background:#F2EFE7;padding:20px;font-family:Heebo,Arial,sans-serif\">"
+            "<table role='presentation' width='100%' style='max-width:640px;margin:0 auto;border-collapse:collapse'>"
+            "<tr><td style='background:linear-gradient(135deg,#0E1D33,#2C4C77);background-color:#1E3A5F;border-radius:20px 20px 0 0;padding:18px 20px;color:#fff'>"
+            "<div style='font-size:12.5px;color:#E4C56B;font-weight:700'>" + head + "קידום האתר</div>"
+            "<div style='font-size:20px;font-weight:800;margin-top:4px'>" + e(subject) + "</div></td></tr>"
+            "<tr><td style='background:#fff;border-radius:0 0 20px 20px;padding:16px 18px;box-shadow:0 6px 20px rgba(30,58,95,.06)'>"
+            "<div style='font-size:12.5px;color:#5B6472;margin-bottom:6px'>" + e(src_line) + "</div>"
+            "<table role='presentation' width='100%' style='border-collapse:collapse'>" + "".join(rows) + "</table>"
+            + blocks +
+            "<div style='margin-top:18px;text-align:center'><a href='" + e(link) + "' style='display:inline-block;background:#2E6BD6;color:#fff;"
+            "text-decoration:none;font-weight:800;padding:12px 22px;border-radius:14px'>למסך קידום האתר</a></div>"
+            "</td></tr></table></div>")
+    return subject, html, "\n".join(lines)
+
+
+# ── הריצה ───────────────────────────────────────────────────────────────────
+def _lg(G):
+    return G.get("log") or _log
+
+
+def weekly_run(G, now, store, srcs):
+    """פעם בשבוע ISO, ביום ראשון מ-05:00. מחזיר {"ran", "reason"?, "week", ...}. כשל במקור אחד לא מפיל את השאר."""
+    t = _il(now)
+    wk = week_key(t)
+    if not due(t):
+        return {"ran": False, "reason": "not_due", "week": wk}
+    cfg = _settings(G)
+    if not cfg["enabled"]:
+        return {"ran": False, "reason": "disabled", "week": wk}
+    if store.week_done(wk):
+        return {"ran": False, "reason": "done", "week": wk}
+    mine = store.add("week", {"state": "running", "started": t.isoformat()}, key=wk)
+    if not mine:   # אין אחסון → לא רצים (אחרת המייל היה יוצא כל 10 דקות)
+        return {"ran": False, "reason": "store", "week": wk}
+    live = sorted((r for r in store.list("week", key=wk, limit=10) if r.get("status") != "rejected"),
+                  key=lambda r: (str(r.get("created_at") or ""), str(r.get("id"))))
+    if live and str(live[0].get("id")) != str(mine.get("id")):   # שני תהליכים יחד — הראשון שנרשם ממשיך
+        store.set(mine.get("id"), status="rejected", data={"dup": True})
+        return {"ran": False, "reason": "race", "week": wk}
+
+    lg, today = _lg(G), t.date()
+    now_ep = t.timestamp()
+    w = {"week": wk, "range": [(today - _dt.timedelta(days=7)).isoformat(), (today - _dt.timedelta(days=1)).isoformat()],
+         "sources": {"gsc": NOT_CONNECTED, "bing": NOT_CONNECTED}, "gsc": None, "top_queries": [], "movers": [],
+         "bing_top": [], "ai": None, "contacts_google": None, "drafts": [], "draft_errors": [], "titles": [],
+         "title_errors": [], "published": [], "pending": {}, "errors": []}
+
+    def step(name, fn):
+        try:
+            return fn()
+        except Exception as e:
+            w["errors"].append(name)
+            lg.warning("seo weekly %s failed: %s", name, type(e).__name__)
+            return None
+
+    # 1) Search Console — 28 יום מול 28 הקודמים; קליקים/הופעות של השבוע מול הקודם
+    end = today - _dt.timedelta(days=GSC_LAG_DAYS)
+    s28, pe = end - _dt.timedelta(days=27), end - _dt.timedelta(days=28)
+    ps = pe - _dt.timedelta(days=27)
+    gsc_now, gsc_prev = [], []
+    if srcs.get("gsc"):
+        def _gsc():
+            dates = srcs["gsc"]((end - _dt.timedelta(days=13)).isoformat(), end.isoformat(), ["date"]) or []
+            cut = (end - _dt.timedelta(days=6)).isoformat()
+            cur = [r for r in dates if (_kv(r)[0] or "") >= cut]
+            prv = [r for r in dates if (_kv(r)[0] or "") < cut]
+            sm = lambda rs, f: int(sum(float(r.get(f) or 0) for r in rs))
+            w["gsc"] = {"clicks": sm(cur, "clicks"), "impressions": sm(cur, "impressions"),
+                        "prev_clicks": sm(prv, "clicks"), "prev_impressions": sm(prv, "impressions"),
+                        "range": [cut, end.isoformat()]}
+            a = srcs["gsc"](s28.isoformat(), end.isoformat(), ["query", "page"]) or []
+            b = srcs["gsc"](ps.isoformat(), pe.isoformat(), ["query", "page"]) or []
+            return a, b
+        res = step("gsc", _gsc)
+        w["sources"]["gsc"] = CONNECTED if res is not None else ERROR
+        if res:
+            gsc_now, gsc_prev = res
+    # Bing
+    if srcs.get("bing"):
+        b = step("bing", lambda: _agg_bing(srcs["bing"]()))
+        w["sources"]["bing"] = CONNECTED if b is not None else ERROR
+        w["bing_top"] = (b or [])[:10]
+    # 2) הזדמנויות
+    opps = step("opportunities", lambda: opportunities(gsc_now, gsc_prev)) or {"near": [], "low_ctr": [], "movers": []}
+    w["top_queries"] = _top_queries(gsc_now)
+    w["movers"] = opps.get("movers")[:10]
+    w["near"] = opps.get("near")[:10]
+    claude = srcs.get("claude")
+
+    # 3) הצעות כותרת — עד 3 עמודים עם CTR נמוך (בלי query string; לא שוב כשכבר ממתינה הצעה לאותו נתיב)
+    pending_t = {r.get("key") for r in store.list("title", status="pending", limit=200)}
+    done_t = 0
+    for it in opps.get("low_ctr") or []:
+        if done_t >= MAX_TITLES or not claude:
+            break
+        path = page_path(it.get("page"))
+        if not path or path in pending_t:
+            continue
+        qs = [q for q, pg in (_kv(r) for r in sorted(gsc_now, key=lambda r: -int(r.get("impressions") or 0))) if pg == it.get("page")][:5]
+        prop, why = propose_title(path, qs, int(it.get("impressions") or 0), float(it.get("ctr") or 0), claude)
+        done_t += 1
+        if not prop:
+            w["title_errors"].append({"page": path, "reason": why})
+            continue
+        data = {"page": path, "url": it.get("page"), "impressions": int(it.get("impressions") or 0),
+                "ctr": float(it.get("ctr") or 0), "queries": qs, "title": prop["title"], "desc": prop["desc"]}
+        if store.add("title", data, key=path):
+            pending_t.add(path)
+            w["titles"].append({"page": path, "title": prop["title"]})
+
+    # 4) טיוטות מאמרים
+    arts = step("articles", lambda: srcs["articles"]() if srcs.get("articles") else []) or []
+    k = cfg["per_week"]
+    if k:
+        def _drafts():
+            deals = _deals(G)
+            listings = G["fetch_sheet_rows"]() or []
+            nb_of = make_nb_of(G)
+            packs = build_packs(deals, listings, t.replace(tzinfo=None), nb_of=nb_of)
+            old = store.list("draft", limit=500)
+            slugs = {str(r.get("key") or "") for r in arts}
+            slugs |= {((r.get("data") or {}).get("topic") or {}).get("slug") for r in old if r.get("status") in ("pending", "approved")}
+            rejected = {((r.get("data") or {}).get("topic") or {}).get("key") for r in old if r.get("status") == "rejected"}
+            pending_keys = {r.get("key") for r in old if r.get("status") == "pending"}
+            titles = [str((r.get("data") or {}).get("title") or "") for r in arts]
+            titles += [str(((r.get("data") or {}).get("article") or {}).get("title") or "") for r in old if r.get("status") in ("pending", "approved")]
+            for tp in pick_topics(opps, slugs, rejected | pending_keys, packs, k=k):
+                pack = tp.get("pack")
+                topic = {x: v for x, v in tp.items() if x != "pack"}
+                if not claude:
+                    w["draft_errors"].append({"key": topic["key"], "title": topic["title"], "reason": "claude_missing"})
+                    continue
+                r = write_draft(topic, pack, claude, titles)
+                if not r.get("ok"):
+                    w["draft_errors"].append({"key": topic["key"], "title": topic["title"], "reason": r.get("reason")})
+                    continue
+                row = store.add("draft", {"topic": topic, "pack": pack, "article": r["article"]}, key=topic["key"])
+                if row:
+                    titles.append(r["article"]["title"])
+                    w["drafts"].append({"id": row.get("id"), "title": r["article"]["title"], "audience": topic["audience"]})
+                else:
+                    w["draft_errors"].append({"key": topic["key"], "title": topic["title"], "reason": "store"})
+        step("drafts", _drafts)
+
+    # 5) סיכום: AI, פניות מגוגל, פורסם, ממתין
+    w["ai"] = step("ai", lambda: _ai_summary(store, today))
+    if srcs.get("contacts"):
+        w["contacts_google"] = step("contacts", lambda: _google_contacts(srcs["contacts"](now_ep - 14 * 86400), now_ep))
+    since = (today - _dt.timedelta(days=7)).isoformat()
+    w["published"] = [{"slug": r.get("key"), "title": (r.get("data") or {}).get("title")} for r in arts
+                      if (r.get("data") or {}).get("status") == "published" and str((r.get("data") or {}).get("published_at") or "")[:10] >= since]
+    w["pending"] = {"drafts": len(store.list("draft", status="pending", limit=200)),
+                    "titles": len(store.list("title", status="pending", limit=200))}
+
+    # 6) מייל
+    link = (_os.environ.get("APP_BASE_URL") or "").rstrip("/") + "/v2/crm/seo"
+    try:
+        office = ((G["_load_config"]() or {}).get("v2_office") or {}).get("name") or ""
+    except Exception:
+        office = ""
+    mail = None
+    try:
+        subject, html, text = render_email(w, link, office)
+        to = ",".join(G["_report_recipients"]() or [])
+        res = G["_report_send_email"](subject, html, text, to=to or None)
+        mail = {"ok": bool(res and res[0]), "msg": str((res or ["", ""])[1])[:200]}
+    except Exception as e:
+        mail = {"ok": False, "msg": type(e).__name__}
+        lg.warning("seo weekly mail failed: %s", type(e).__name__)
+    w["mail"] = mail
+    w["finished"] = _dt.datetime.now(_IL).isoformat()
+    store.set(mine.get("id"), status="done", data=w)
+    return {"ran": True, "week": wk, "drafts": len(w["drafts"]), "titles": len(w["titles"]), "mail": mail}
+
+
+def register(app, G):
+    """[SEO-AGENT] הלולאה השבועית: thread יחיד לתהליך, מתחיל בבקשה הראשונה (תבנית goals.register_weekly),
+    בדיקה כל 10 דקות. SEO_AGENT=0 → אין thread."""
+    if (_os.environ.get("SEO_AGENT") or "1").strip() == "0":
+        return
+    thr = {"t": None, "pid": 0}
+    lock = _threading.Lock()
+
+    def tick():
+        now = _time.time()
+        if not due(now):
+            return
+        weekly_run(G, now, SeoStore(G.get("_sbdb")), default_srcs(G, now))
+
+    def loop():
+        _time.sleep(120)
+        while True:
+            try:
+                tick()
+            except Exception as e:
+                _lg(G).error("seo weekly loop: %s", type(e).__name__)
+            _time.sleep(600)
+
+    @app.before_request
+    def _seo_weekly_kick():
+        t = thr["t"]
+        if t is not None and t.is_alive() and thr["pid"] == _os.getpid():
+            return
+        with lock:
+            t = thr["t"]
+            if t is not None and t.is_alive() and thr["pid"] == _os.getpid():
+                return
+            thr["t"] = _threading.Thread(target=loop, daemon=True, name="seo-weekly")
+            thr["t"].start()
+            thr["pid"] = _os.getpid()
