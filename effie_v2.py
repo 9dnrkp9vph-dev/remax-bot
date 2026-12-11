@@ -16324,7 +16324,7 @@ body.hasNav{padding-right:216px}
 <script>
 function navGroups(mods, me, cur){
   var G = [['היום', ['dashboard', 'goals', 'care', 'calls', 'meetings', 'kits']], ['לקוחות', ['leads', 'buyers', 'signatures', 'processes', 'deals', 'invoices']],
-           ['נכסים', ['props', 'marketing']], ['מערכת', ['flows', 'automations', 'team', 'ai', 'parallel', 'access']]];
+           ['נכסים', ['props', 'marketing', 'seo']], ['מערכת', ['flows', 'automations', 'team', 'ai', 'parallel', 'access']]];
   var T = {dashboard: 'לוח בקרה', goals: 'יעדים', marketing: 'שיווק', parallel: 'דוח מקבילות', access: 'הרשאות'}, have = {}, used = {};
   (mods || []).forEach(function(m){ have[m[0]] = m[1]; });
   me = me || {};
@@ -18446,6 +18446,13 @@ CRM_MODULES = {
         "default_cols": ["name", "trigger", "what", "status", "last", "count7"],
         "editable": [],
         "views": [("all", "כל האוטומציות"), ("on", "פעילות"), ("off", "כבויות"), ("in", "נכנס"), ("out", "יוצא")],
+    },
+    "seo": {   # [SEO-AGENT 11/12] 'קידום האתר' — מסך משלו (seo_agent.SEO_CRM_HTML, /v2/crm/seo); כאן רק לתפריט ולהרשאות
+        "title": "קידום האתר",
+        "columns": [("date", "תאריך", "date"), ("title", "כותרת", "text")],
+        "default_cols": ["date", "title"],
+        "editable": [],
+        "views": [("all", "הכל")],
     },
 }
 
@@ -23315,6 +23322,9 @@ def register(app, G):
         from flask import g as _fg
         why = getattr(_fg, "_crm_why", "forbidden")
         return jsonify({"ok": False, "reason": why}), (401 if why == "login" else 403)
+
+    # [SEO-AGENT 11/12] seo_agent.register (מסך 'קידום האתר') משתמש באותה בדיקת הרשאות
+    G["_crm_guard"], G["_crm_deny"], G["_crm_me"] = _crm_guard, _crm_deny, _crm_me
 
     def _crm_scoped(module, ctx):
         """הרשומות של המודול אחרי סינון ההיקף של המשתמש."""

@@ -15173,6 +15173,13 @@ try:
 except Exception as _goals_err:
     log.error(f"goals init failed (app unaffected): {_goals_err}")
 
+# ── סוכן קידום לאתר — ריצה שבועית ומייל (אייל 11/12) — מודול נפרד ──
+try:
+    import seo_agent as _seo_agent
+    _seo_agent.register(app, globals())
+except Exception as _seo_err:
+    log.error(f"seo_agent init failed (app unaffected): {_seo_err}")
+
 # ── תחרות בין קבוצות (אייל 02/11) — מודול נפרד ──
 try:
     import contest as _contest
