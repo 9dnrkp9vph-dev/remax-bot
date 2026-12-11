@@ -120,6 +120,7 @@ ck(w["top_queries"][0][0] == "רימקס פמילי", w["top_queries"])
 drafts = st.list("draft")
 ck(len(drafts) == 2 and all(d["status"] == "pending" for d in drafts), drafts)
 ids = {d["data"]["topic"]["id"] for d in drafts}
+ck(sorted(d["data"]["topic"]["audience"] for d in drafts) == ["buyers", "sellers"], drafts)
 ck("nb-guide" in ids, ids)   # שכונת אפק נוצרה מהרחובות (nb_of), בלי שדה nb בעסקאות
 for d in drafts:
     ck(set(d["data"]) >= {"topic", "pack", "article"} and "pack" not in d["data"]["topic"], d["data"].keys())
@@ -135,6 +136,7 @@ ck(to == "rcpt-a,rcpt-b", to)
 ck("https://app.test/v2/crm/seo" in html and "https://app.test/v2/crm/seo" in text, "link")
 ck('dir="rtl"' in html and "Search Console: מחובר" in text, text)
 ck("+100%" in text or "100%" in text, text)   # קליקים מול שבוע קודם (70 מול 35)
+ck("שבועי" not in subj and subj == "קידום האתר · סיכום 06–12/12", subj)
 ck(all(c[0] == "gsc" or True for c in gsc_fake.calls) and ("2026-11-13", "2026-12-10", ("query", "page")) in gsc_fake.calls, gsc_fake.calls)
 
 # 2) ריצה שנייה באותו שבוע — לא רצה (שני תהליכים: שתי קריאות, שליחה אחת)
@@ -238,5 +240,65 @@ ck(ss.add("week", {}, key="k") is None and ss.list("week") == [] and ss.week_don
 m10 = []
 r10 = A.weekly_run(mkG(m10), SUN, ss, srcs())
 ck(not r10["ran"] and r10["reason"] == "store" and not m10, r10)
+
+# 12) GSC/Bing נכשלים (403/500) → "שגיאה" עם הסטטוס, לא "מחובר" עם אפסים
+def gsc_403(start, end, dims):
+    raise A.SourceError("HTTP 403")
+def bing_500():
+    raise A.SourceError("HTTP 500")
+m12, s12 = [], FakeStore()
+A.weekly_run(mkG(m12), SUN, s12, srcs(gsc=gsc_403, bing=bing_500))
+w12 = s12.list("week")[0]
+ck(w12["status"] == "done" and w12["data"]["sources"]["gsc"] == "שגיאה (HTTP 403)" and w12["data"]["sources"]["bing"] == "שגיאה (HTTP 500)", w12["data"]["sources"])
+ck(w12["data"]["gsc"] is None and len(m12) == 1, w12["data"]["gsc"])
+ck("Search Console: שגיאה (HTTP 403)" in m12[0][2] and "Search Console: שגיאה (HTTP 403)" in m12[0][1], m12[0][2])
+ck("Bing: שגיאה (HTTP 500)" in m12[0][2], m12[0][2])
+# default_srcs: None מהמקור → SourceError עם הסטטוס
+import seo_sources as S
+os.environ["BING_WMT_KEY"] = "K"
+orig = S.bing_query_stats
+S.bing_query_stats = lambda site, key, get=None: (S.last_error.__setitem__("bing", "HTTP 403"), None)[1]
+try:
+    A.default_srcs(mkG([]), SUN)["bing"](); ck(False, "no raise")
+except A.SourceError as e:
+    ck(str(e) == "HTTP 403", str(e))
+S.bing_query_stats = orig
+os.environ.pop("BING_WMT_KEY")
+
+# 13) שורת week תקועה ב-running מלפני שעתיים — מסומנת stale ונלקחת מחדש; ב-running טרי (10 דק') — לא
+m13, s13 = [], FakeStore()
+old = s13.add("week", {"state": "running", "started": dt.datetime.fromtimestamp(SUN - 7200, IL).isoformat()}, key="week:2026-W50")
+r13 = A.weekly_run(mkG(m13), SUN, s13, srcs())
+ck(r13["ran"] and len(m13) == 1, r13)
+st13 = {r["id"]: r for r in s13.list("week")}
+ck(st13[old["id"]]["status"] == "rejected" and st13[old["id"]]["data"].get("stale"), st13[old["id"]])
+ck(sorted(r["status"] for r in st13.values()) == ["done", "rejected"], st13)
+m14, s14 = [], FakeStore()
+s14.add("week", {"state": "running", "started": dt.datetime.fromtimestamp(SUN - 600, IL).isoformat()}, key="week:2026-W50")
+r14 = A.weekly_run(mkG(m14), SUN, s14, srcs())
+ck(not r14["ran"] and r14["reason"] == "done" and not m14, r14)
+
+# 14) חריגה בתוך לולאת הכותרות — רק הקטע נפגע; הריצה מגיעה ל-done והמייל יוצא
+def claude_title_boom(body, timeout=60):
+    if "desc" in body["system"] and "body_md" not in body["system"]:
+        raise ZeroDivisionError("x")
+    return claude_ok(body, timeout)
+orig_pt = A.propose_title
+A.propose_title = lambda *a, **k: 1 / 0
+m15, s15 = [], FakeStore()
+r15 = A.weekly_run(mkG(m15), SUN, s15, srcs())
+A.propose_title = orig_pt
+w15 = s15.list("week")[0]
+ck(r15["ran"] and w15["status"] == "done" and "titles" in w15["data"]["errors"] and len(m15) == 1, w15["data"]["errors"])
+ck(len(s15.list("draft")) == 2, "drafts still written")
+# קטעים נוספים עטופים: top_queries / published
+orig_tq = A._top_queries
+A._top_queries = lambda *a, **k: 1 / 0
+m16, s16 = [], FakeStore()
+sr16 = dict(srcs(), articles=lambda: [{"key": "x", "data": None}])
+r16 = A.weekly_run(mkG(m16), SUN, s16, sr16)
+A._top_queries = orig_tq
+w16 = s16.list("week")[0]["data"]
+ck(r16["ran"] and len(m16) == 1 and "top_queries" in w16["errors"] and w16["top_queries"] == [], w16["errors"])
 
 print("OK", n)

@@ -10,6 +10,8 @@ GSC_SCOPE = "https://www.googleapis.com/auth/webmasters.readonly"
 GSC_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GSC_API = "https://searchconsole.googleapis.com/webmasters/v3/sites/"
 BING_API = "https://ssl.bing.com/webmaster/api.svc/json/GetQueryStats"
+# הכשל האחרון לכל מקור ("" = הקריאה האחרונה הצליחה): "HTTP 403" / שם החריגה. בלי מפתחות ובלי גוף התשובה.
+last_error = {"gsc": "", "bing": ""}
 
 
 def _default_post(url, **kw):
@@ -56,6 +58,7 @@ def gsc_token(sa_json, now, post=None):
 
 
 def gsc_rows(site, start, end, dims, token, post=None):
+    """שורות GSC; כשל HTTP/חריגה → None (ו-last_error), [] רק בתשובת 200 ריקה."""
     post = post or _default_post
     try:
         url = GSC_API + quote(site, safe="") + "/searchAnalytics/query"
@@ -63,34 +66,41 @@ def gsc_rows(site, start, end, dims, token, post=None):
                  json={"startDate": start, "endDate": end, "dimensions": list(dims), "rowLimit": 1000})
         if r.status_code != 200:
             log.warning("gsc_rows: HTTP %s", r.status_code)
-            return []
+            last_error["gsc"] = "HTTP %s" % r.status_code
+            return None
         out = []
         for x in (r.json() or {}).get("rows") or []:
             out.append({"keys": list(x.get("keys") or []), "clicks": x.get("clicks", 0),
                         "impressions": x.get("impressions", 0), "ctr": x.get("ctr", 0),
                         "position": x.get("position", 0)})
+        last_error["gsc"] = ""
         return out
     except Exception as e:
         log.warning("gsc_rows failed: %s", type(e).__name__)
-        return []
+        last_error["gsc"] = type(e).__name__
+        return None
 
 
 def bing_query_stats(site, key, get=None):
+    """שורה לכל שאילתה לכל יום; כשל HTTP/חריגה → None (ו-last_error), [] רק בתשובת 200 ריקה."""
     get = get or _default_get
     try:
         r = get(BING_API + "?" + urlencode({"siteUrl": site, "apikey": key}))
         if r.status_code != 200:
             log.warning("bing_query_stats: HTTP %s", r.status_code)
-            return []
+            last_error["bing"] = "HTTP %s" % r.status_code
+            return None
         out = []
         for x in (r.json() or {}).get("d") or []:
             out.append({"query": x.get("Query", ""), "clicks": x.get("Clicks", 0),
                         "impressions": x.get("Impressions", 0),
                         "position": x.get("AvgImpressionPosition", 0)})
+        last_error["bing"] = ""
         return out
     except Exception as e:
         log.warning("bing_query_stats failed: %s", type(e).__name__)
-        return []
+        last_error["bing"] = type(e).__name__
+        return None
 
 
 def _int(s):

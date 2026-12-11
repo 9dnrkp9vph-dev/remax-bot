@@ -467,6 +467,11 @@ GSC_LAG_DAYS = 3             # נתוני Search Console מגיעים באיחו
 MAX_TITLES = 3
 CONTACT_PREFIXES = ("לחיצה מהאתר — ", "פנייה מהאתר — ", "ליד מהאתר")   # כמו _CRM_SITE_CONTACT ב-effie_v2
 NOT_CONNECTED, CONNECTED, ERROR = "לא מחובר", "מחובר", "שגיאה"
+STALE_MIN = 60               # שורת week שתקועה ב-running יותר מזה — התהליך מת; לוקחים מחדש
+
+
+class SourceError(Exception):
+    """כשל במקור נתונים (HTTP 403 / שם חריגה) — מוצג בסיכום כ'שגיאה (...)', בלי מפתחות."""
 
 
 class SeoStore:
@@ -598,11 +603,19 @@ def default_srcs(G, now):
             if "v" not in tok:
                 tok["v"] = _S.gsc_token(sa, _il(now).timestamp())
             if not tok["v"]:
-                raise RuntimeError("gsc_token")
-            return _S.gsc_rows(site, start, end, dims, tok["v"])
+                raise SourceError("token")
+            rows = _S.gsc_rows(site, start, end, dims, tok["v"])
+            if rows is None:
+                raise SourceError(_S.last_error.get("gsc") or "error")
+            return rows
         out["gsc"] = gsc
     if key:
-        out["bing"] = lambda: _S.bing_query_stats(_bing_site(), key)
+        def bing():
+            rows = _S.bing_query_stats(_bing_site(), key)
+            if rows is None:
+                raise SourceError(_S.last_error.get("bing") or "error")
+            return rows
+        out["bing"] = bing
 
     def articles():
         try:
@@ -799,7 +812,10 @@ def render_email(w, link, office=""):
     e = lambda s: _html.escape(str(s if s is not None else ""))
     rng = w.get("range") or ["", ""]
     dm = lambda iso: ("%s/%s" % (iso[8:10], iso[5:7])) if iso and len(iso) >= 10 else ""
-    subject = "קידום האתר — סיכום שבועי · %s–%s" % (dm(rng[0]), dm(rng[1]))
+    a, b = dm(rng[0]), dm(rng[1])
+    if a and b and a[3:] == b[3:]:
+        a = a[:2]
+    subject = "קידום האתר · סיכום %s–%s" % (a, b)
     src = w.get("sources") or {}
     g, ai, ct = w.get("gsc"), w.get("ai"), w.get("contacts_google")
     pend = w.get("pending") or {}
@@ -866,6 +882,21 @@ def _lg(G):
     return G.get("log") or _log
 
 
+def _reap_stale(store, wk, t):
+    """שורת week ב-running מלפני יותר מ-STALE_MIN דקות = תהליך שמת באמצע → rejected ('stale'), כדי שהשבוע לא יאבד."""
+    for r in store.list("week", key=wk, limit=10):
+        d = r.get("data") or {}
+        if r.get("status") != "pending" or d.get("state") != "running":
+            continue
+        try:
+            st = _dt.datetime.fromisoformat(str(d.get("started") or r.get("created_at") or "").replace("Z", "+00:00"))
+            st = st if st.tzinfo else st.replace(tzinfo=_IL)
+        except Exception:
+            continue
+        if (t - st).total_seconds() > STALE_MIN * 60:
+            store.set(r.get("id"), status="rejected", data=dict(d, stale=True, reaped=t.isoformat()))
+
+
 def weekly_run(G, now, store, srcs):
     """פעם בשבוע ISO, ביום ראשון מ-05:00. מחזיר {"ran", "reason"?, "week", ...}. כשל במקור אחד לא מפיל את השאר."""
     t = _il(now)
@@ -875,6 +906,7 @@ def weekly_run(G, now, store, srcs):
     cfg = _settings(G)
     if not cfg["enabled"]:
         return {"ran": False, "reason": "disabled", "week": wk}
+    _reap_stale(store, wk, t)
     if store.week_done(wk):
         return {"ran": False, "reason": "done", "week": wk}
     mine = store.add("week", {"state": "running", "started": t.isoformat()}, key=wk)
@@ -901,6 +933,19 @@ def weekly_run(G, now, store, srcs):
             lg.warning("seo weekly %s failed: %s", name, type(e).__name__)
             return None
 
+    def src_step(name, fn):
+        try:
+            v = fn()
+            w["sources"][name] = CONNECTED
+            return v
+        except SourceError as e:
+            w["sources"][name] = "%s (%s)" % (ERROR, str(e)[:40])
+        except Exception as e:
+            w["sources"][name] = ERROR
+            lg.warning("seo weekly %s failed: %s", name, type(e).__name__)
+        w["errors"].append(name)
+        return None
+
     # 1) Search Console — 28 יום מול 28 הקודמים; קליקים/הופעות של השבוע מול הקודם
     end = today - _dt.timedelta(days=GSC_LAG_DAYS)
     s28, pe = end - _dt.timedelta(days=27), end - _dt.timedelta(days=28)
@@ -919,42 +964,44 @@ def weekly_run(G, now, store, srcs):
             a = srcs["gsc"](s28.isoformat(), end.isoformat(), ["query", "page"]) or []
             b = srcs["gsc"](ps.isoformat(), pe.isoformat(), ["query", "page"]) or []
             return a, b
-        res = step("gsc", _gsc)
-        w["sources"]["gsc"] = CONNECTED if res is not None else ERROR
-        if res:
+        res = src_step("gsc", _gsc)
+        if res is None:
+            w["gsc"] = None
+        else:
             gsc_now, gsc_prev = res
     # Bing
     if srcs.get("bing"):
-        b = step("bing", lambda: _agg_bing(srcs["bing"]()))
-        w["sources"]["bing"] = CONNECTED if b is not None else ERROR
+        b = src_step("bing", lambda: _agg_bing(srcs["bing"]()))
         w["bing_top"] = (b or [])[:10]
     # 2) הזדמנויות
     opps = step("opportunities", lambda: opportunities(gsc_now, gsc_prev)) or {"near": [], "low_ctr": [], "movers": []}
-    w["top_queries"] = _top_queries(gsc_now)
-    w["movers"] = opps.get("movers")[:10]
-    w["near"] = opps.get("near")[:10]
+    w["top_queries"] = step("top_queries", lambda: _top_queries(gsc_now)) or []
+    w["movers"] = step("movers", lambda: (opps.get("movers") or [])[:10]) or []
+    w["near"] = step("near", lambda: (opps.get("near") or [])[:10]) or []
     claude = srcs.get("claude")
 
     # 3) הצעות כותרת — עד 3 עמודים עם CTR נמוך (בלי query string; לא שוב כשכבר ממתינה הצעה לאותו נתיב)
-    pending_t = {r.get("key") for r in store.list("title", status="pending", limit=200)}
-    done_t = 0
-    for it in opps.get("low_ctr") or []:
-        if done_t >= MAX_TITLES or not claude:
-            break
-        path = page_path(it.get("page"))
-        if not path or path in pending_t:
-            continue
-        qs = [q for q, pg in (_kv(r) for r in sorted(gsc_now, key=lambda r: -int(r.get("impressions") or 0))) if pg == it.get("page")][:5]
-        prop, why = propose_title(path, qs, int(it.get("impressions") or 0), float(it.get("ctr") or 0), claude)
-        done_t += 1
-        if not prop:
-            w["title_errors"].append({"page": path, "reason": why})
-            continue
-        data = {"page": path, "url": it.get("page"), "impressions": int(it.get("impressions") or 0),
-                "ctr": float(it.get("ctr") or 0), "queries": qs, "title": prop["title"], "desc": prop["desc"]}
-        if store.add("title", data, key=path):
-            pending_t.add(path)
-            w["titles"].append({"page": path, "title": prop["title"]})
+    def _titles():
+        pending_t = {r.get("key") for r in store.list("title", status="pending", limit=200)}
+        done_t = 0
+        for it in opps.get("low_ctr") or []:
+            if done_t >= MAX_TITLES or not claude:
+                break
+            path = page_path(it.get("page"))
+            if not path or path in pending_t:
+                continue
+            qs = [q for q, pg in (_kv(r) for r in sorted(gsc_now, key=lambda r: -int(r.get("impressions") or 0))) if pg == it.get("page")][:5]
+            prop, why = propose_title(path, qs, int(it.get("impressions") or 0), float(it.get("ctr") or 0), claude)
+            done_t += 1
+            if not prop:
+                w["title_errors"].append({"page": path, "reason": why})
+                continue
+            data = {"page": path, "url": it.get("page"), "impressions": int(it.get("impressions") or 0),
+                    "ctr": float(it.get("ctr") or 0), "queries": qs, "title": prop["title"], "desc": prop["desc"]}
+            if store.add("title", data, key=path):
+                pending_t.add(path)
+                w["titles"].append({"page": path, "title": prop["title"]})
+    step("titles", _titles)
 
     # 4) טיוטות מאמרים
     arts = step("articles", lambda: srcs["articles"]() if srcs.get("articles") else []) or []
@@ -995,10 +1042,11 @@ def weekly_run(G, now, store, srcs):
     if srcs.get("contacts"):
         w["contacts_google"] = step("contacts", lambda: _google_contacts(srcs["contacts"](now_ep - 14 * 86400), now_ep))
     since = (today - _dt.timedelta(days=7)).isoformat()
-    w["published"] = [{"slug": r.get("key"), "title": (r.get("data") or {}).get("title")} for r in arts
-                      if (r.get("data") or {}).get("status") == "published" and str((r.get("data") or {}).get("published_at") or "")[:10] >= since]
-    w["pending"] = {"drafts": len(store.list("draft", status="pending", limit=200)),
-                    "titles": len(store.list("title", status="pending", limit=200))}
+    w["published"] = step("published", lambda: [
+        {"slug": r.get("key"), "title": (r.get("data") or {}).get("title")} for r in arts
+        if (r.get("data") or {}).get("status") == "published" and str((r.get("data") or {}).get("published_at") or "")[:10] >= since]) or []
+    w["pending"] = step("pending", lambda: {"drafts": len(store.list("draft", status="pending", limit=200)),
+                                            "titles": len(store.list("title", status="pending", limit=200))}) or {}
 
     # 6) מייל
     link = (_os.environ.get("APP_BASE_URL") or "").rstrip("/") + "/v2/crm/seo"

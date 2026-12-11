@@ -52,9 +52,9 @@ ck(cap["url"] == "https://searchconsole.googleapis.com/webmasters/v3/sites/sc-do
 body = cap["kw"]["json"]
 ck(body["startDate"] == "2026-12-01" and body["endDate"] == "2026-12-07" and body["dimensions"] == ["query", "page"] and body["rowLimit"] == 1000, body)
 ck(cap["kw"]["headers"]["Authorization"] == "Bearer T", cap["kw"])
-ck(S.gsc_rows("s", "a", "b", ["query"], "T", lambda u, **k: R(403, {})) == [], "403")
-ck(S.gsc_rows("s", "a", "b", ["query"], "T", boom) == [], "exc")
-ck(S.gsc_rows("s", "a", "b", ["query"], "T", lambda u, **k: R(200, {})) == [], "no rows")
+ck(S.gsc_rows("s", "a", "b", ["query"], "T", lambda u, **k: R(403, {})) is None and S.last_error["gsc"] == "HTTP 403", "403")
+ck(S.gsc_rows("s", "a", "b", ["query"], "T", boom) is None and S.last_error["gsc"] == "RuntimeError", "exc")
+ck(S.gsc_rows("s", "a", "b", ["query"], "T", lambda u, **k: R(200, {})) == [] and S.last_error["gsc"] == "", "no rows")
 
 # --- Bing ---
 gc = {}
@@ -65,8 +65,9 @@ b = S.bing_query_stats("https://refamily.co.il/", "KEY", get_b)
 ck(b == [{"query": "דירות", "clicks": 2, "impressions": 30, "position": 5.5}], b)
 ck(gc["url"].startswith("https://ssl.bing.com/webmaster/api.svc/json/GetQueryStats?"), gc["url"])
 ck("apikey=KEY" in gc["url"] and "siteUrl=https%3A%2F%2Frefamily.co.il%2F" in gc["url"], gc["url"])
-ck(S.bing_query_stats("s", "K", lambda u, **k: R(500, {})) == [], "500")
-ck(S.bing_query_stats("s", "K", boom) == [], "exc")
+ck(S.bing_query_stats("s", "K", lambda u, **k: R(500, {})) is None and S.last_error["bing"] == "HTTP 500", "500")
+ck(S.bing_query_stats("s", "K", boom) is None and S.last_error["bing"] == "RuntimeError", "exc")
+ck(S.bing_query_stats("s", "K", lambda u, **k: R(200, {"d": []})) == [] and S.last_error["bing"] == "", "empty 200")
 
 # --- CSV ---
 daily = '﻿"Date","Citations","Cited Pages"\r\n"6/11/2026 12:00:00 AM","8","1"\r\n"6/12/2026 12:00:00 AM","0","0"\r\n\r\n'
