@@ -1023,11 +1023,12 @@ def _send_mail(G, subject, html, text, to):
     return res
 
 
-def weekly_run(G, now, store, srcs):
-    """פעם בשבוע ISO, ביום ראשון מ-05:00. מחזיר {"ran", "reason"?, "week", ...}. כשל במקור אחד לא מפיל את השאר."""
+def weekly_run(G, now, store, srcs, force=False):
+    """פעם בשבוע ISO, ביום ראשון מ-05:00. מחזיר {"ran", "reason"?, "week", ...}. כשל במקור אחד לא מפיל את השאר.
+    force=True (הרצה ידנית מה-CRM) מדלג רק על בדיקת 'יום ראשון מ-05:00'; אותה נעילת שבוע — לא רצים פעמיים באותו שבוע."""
     t = _il(now)
     wk = week_key(t)
-    if not due(t):
+    if not force and not due(t):
         return {"ran": False, "reason": "not_due", "week": wk}
     cfg = _settings(G)
     if not cfg["enabled"]:
@@ -1035,7 +1036,7 @@ def weekly_run(G, now, store, srcs):
     _reap_stale(store, wk, t)
     if store.week_done(wk):
         return {"ran": False, "reason": "done", "week": wk}
-    mine = store.add("week", {"state": "running", "started": t.isoformat()}, key=wk)
+    mine = store.add("week", {"state": "running", "started": t.isoformat(), "manual": bool(force)}, key=wk)
     if not mine:   # אין אחסון → לא רצים (אחרת המייל היה יוצא כל 10 דקות)
         return {"ran": False, "reason": "store", "week": wk}
     live = sorted((r for r in store.list("week", key=wk, limit=10) if r.get("status") != "rejected"),
@@ -1049,7 +1050,7 @@ def weekly_run(G, now, store, srcs):
     w = {"week": wk, "range": [(today - _dt.timedelta(days=7)).isoformat(), (today - _dt.timedelta(days=1)).isoformat()],
          "sources": {"gsc": NOT_CONNECTED, "bing": NOT_CONNECTED}, "gsc": None, "top_queries": [], "movers": [],
          "bing_top": [], "ai": None, "contacts_google": None, "drafts": [], "draft_errors": [], "titles": [],
-         "title_errors": [], "published": [], "pending": {}, "errors": []}
+         "title_errors": [], "published": [], "pending": {}, "errors": [], "manual": bool(force)}
 
     def step(name, fn):
         try:
@@ -1491,7 +1492,7 @@ def register_crm(app, G):
                                    "ai_citations": ai.get("citations"),
                                    "sources": {"gsc": src.get("gsc") or NOT_CONNECTED, "bing": src.get("bing") or NOT_CONNECTED},
                                    "last_run": latest.get("finished") or ""},
-                        "settings": _settings(G), "gsc": gsc_public(G),
+                        "settings": _settings(G), "gsc": gsc_public(G), "run": run_info(st),
                         "bing": {"configured": bool((_os.environ.get("BING_WMT_KEY") or "").strip()), "site": _bing_site()}})
 
     def check_text(art, pack, force):
@@ -1504,6 +1505,57 @@ def register_crm(app, G):
         if warn and not force:
             return jsonify({"ok": False, "warn": warn}), []
         return None, warn or []
+
+    run_lock = _threading.Lock()
+    run_hold = {"on": False}
+
+    def run_info(st):
+        """מצב הריצה של השבוע הנוכחי (בלי סודות): none / running / done."""
+        wk = week_key(_dt.datetime.now(_IL))
+        rows = [r for r in st.list("week", key=wk, limit=10) if r.get("status") != "rejected"]
+        if not rows:
+            return {"week_key": wk, "state": "none", "at": "", "manual": False}
+        r = sorted(rows, key=lambda x: (str(x.get("created_at") or ""), str(x.get("id"))))[0]
+        d = r.get("data") or {}
+        done = r.get("status") == "done"
+        return {"week_key": wk, "state": "done" if done else "running",
+                "at": str((d.get("finished") if done else d.get("started")) or r.get("created_at") or ""),
+                "manual": bool(d.get("manual"))}
+
+    def run_job(name_ctx_who):
+        try:
+            now = _dt.datetime.now(_IL)
+            weekly_run(G, now, store(), default_srcs(G, now.timestamp()), force=True)
+        except Exception as e:
+            _lg(G).error("seo manual run: %s", type(e).__name__)
+        finally:
+            run_hold["on"] = False
+
+    @app.route("/v2/api/crm/seo/run", methods=["POST"])
+    def v2_api_crm_seo_run():
+        ctx, deny = guard(edit=True)
+        if deny:
+            return deny
+        if (_os.environ.get("SEO_AGENT") or "1").strip() == "0":
+            return bad("disabled", 409, "הסוכן כבוי")
+        if not _settings(G)["enabled"]:
+            return bad("disabled", 409, "הסוכן כבוי")
+        with run_lock:
+            if run_hold["on"]:
+                return bad("running", 409, "הסוכן כבר רץ עכשיו")
+            info = run_info(store())
+            if info["state"] != "none":
+                at = info["at"]
+                try:
+                    at = _dt.datetime.fromisoformat(at.replace("Z", "+00:00")).astimezone(_IL).strftime("%d/%m/%Y %H:%M")
+                except Exception:
+                    pass
+                return bad("already", 409, ("כבר רץ השבוע — " + at) if info["state"] == "done" else "הסוכן כבר רץ עכשיו")
+            run_hold["on"] = True
+            th = _threading.Thread(target=run_job, args=(who(ctx),), daemon=True, name="seo-manual")
+            th.start()
+        log(ctx, "קידום האתר — הרצה ידנית", who(ctx))
+        return jsonify({"ok": True, "started": True})
 
     @app.route("/v2/api/crm/seo/approve", methods=["POST"])
     def v2_api_crm_seo_approve():
@@ -1960,9 +2012,22 @@ function titleCard(t,i){var ro=!S.me.edit;
   '<label class="f" for="td'+i+'">תיאור מוצע</label><input class="t" id="td'+i+'" value="'+esc(t.desc)+'"'+(ro?' disabled':'')+'>';
  if(!ro)h+='<div class="acts"><button class="btn pri" onclick="titleAct('+i+',true)">אשר</button><input class="t" id="tr'+i+'" placeholder="סיבת דחייה (לא חובה)" aria-label="סיבת דחייה"><button class="btn" onclick="titleAct('+i+',false)">דחה</button></div>';
  return h+'</div>';}
+function dmyhm(s){if(!s)return '';var d=new Date(s);if(isNaN(d))return '';var z=function(n){return n<10?'0'+n:n;};return d.getDate()+'/'+(d.getMonth()+1)+'/'+d.getFullYear()+' '+z(d.getHours())+':'+z(d.getMinutes());}
+var RUNT=null;
+function runBar(){var r=S.run||{state:'none'},h='<div class="card" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">';
+ if(r.state==='running')h+='<button class="btn pri" disabled>רץ…</button><span class="mut">הסוכן עובד על הטיוטות — אפשר להישאר בדף, הוא יתעדכן לבד.</span>';
+ else if(r.state==='done')h+='<span class="mut">רץ השבוע ב-'+esc(dmyhm(r.at))+(r.manual?' (הרצה ידנית)':'')+'</span>';
+ else if(S.me&&S.me.edit)h+='<button class="btn pri" onclick="runNow()">הרץ עכשיו</button><span class="mut">מייצר טיוטות והצעות כותרת בלי לחכות ליום ראשון.</span>';
+ else h+='<span class="mut">הריצה השבועית ביום ראשון בבוקר.</span>';
+ return h+'</div>';}
+function runPoll(){if(RUNT)return;RUNT=setInterval(function(){api('/v2/api/crm/seo/state').then(function(j){if(!j.ok)return;var was=S&&S.run&&S.run.state;S=j;if(j.run&&j.run.state!=='running'){clearInterval(RUNT);RUNT=null;toast('הריצה הסתיימה');}render();}).catch(function(){});},15000);}
+function runNow(){if(!confirm('הסוכן ירוץ עכשיו ולא יריץ שוב ביום ראשון השבוע. להמשיך?'))return;
+ api('/v2/api/crm/seo/run',{}).then(function(j){if(!j.ok){toast(j.msg||'לא התחיל');load();return;}S.run={week_key:'',state:'running',at:'',manual:true};render();runPoll();}).catch(function(){});}
 function vPending(){var D=S.pending.drafts||[],T=S.pending.titles||[];
- if(!D.length&&!T.length)return empty('אין מה לאשר כרגע','טיוטות מאמרים והצעות כותרת חדשות נוצרות פעם בשבוע, ביום ראשון בבוקר. כשהן מוכנות הן יופיעו כאן.','<button class="btn" onclick="setTab(\'status\')">למצב האתר</button>');
- var h=S.me.edit?'':'<div class="warn">צפייה בלבד — אין לך הרשאת עריכה במסך הזה.</div>';
+ if(S.run&&S.run.state==='running')runPoll();
+ var rb=runBar();
+ if(!D.length&&!T.length)return rb+empty('אין מה לאשר כרגע','טיוטות מאמרים והצעות כותרת חדשות נוצרות פעם בשבוע, ביום ראשון בבוקר. כשהן מוכנות הן יופיעו כאן.','<button class="btn" onclick="setTab(\'status\')">למצב האתר</button>');
+ var h=rb+(S.me.edit?'':'<div class="warn">צפייה בלבד — אין לך הרשאת עריכה במסך הזה.</div>');
  if(D.length)h+='<h2 class="sec">טיוטות מאמרים</h2>'+D.map(draftCard).join('');
  if(T.length)h+='<h2 class="sec">הצעות לכותרת ולתיאור בגוגל</h2>'+T.map(titleCard).join('');
  return h;}

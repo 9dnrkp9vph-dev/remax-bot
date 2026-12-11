@@ -341,4 +341,26 @@ ck(r20["ran"] and r20["mail"]["ok"] is False and any(a[3] == "קידום האת�
 if saved_base is not None:
     os.environ["APP_BASE_URL"] = saved_base
 
+
+# --- הרצה ידנית (force): רביעי; פעם בשבוע; ראשון אחרי ידנית = no-op ---
+WED = dt.datetime(2026, 12, 9, 11, 0, tzinfo=IL).timestamp()      # יום רביעי, שבוע 50
+SUN50 = dt.datetime(2026, 12, 13, 5, 10, tzinfo=IL).timestamp()   # ראשון אחרי (שבוע 50 לפי ISO: ראשון = סוף שבוע?)
+mail, st = [], FakeStore()
+ck(A.weekly_run(mkG(mail), WED, st, srcs())["reason"] == "not_due", "wed without force")
+res = A.weekly_run(mkG(mail), WED, st, srcs(), force=True)
+ck(res["ran"] and res["week"] == A.week_key(WED), res)
+wk_rows = st.list("week")
+ck(len(wk_rows) == 1 and wk_rows[0]["status"] == "done" and wk_rows[0]["data"]["manual"] is True, wk_rows)
+res2 = A.weekly_run(mkG(mail), WED + 3600, st, srcs(), force=True)
+ck(not res2["ran"] and res2["reason"] == "done", res2)
+n_mail = len(mail)
+ck(A.week_key(SUN50) == A.week_key(WED), (A.week_key(SUN50), A.week_key(WED)))
+res3 = A.weekly_run(mkG(mail), SUN50, st, srcs())
+ck(not res3["ran"] and res3["reason"] == "done" and len(mail) == n_mail and len(st.list("week")) == 1, res3)
+# force עדיין מכבד 'כבוי' ושורת running טרייה
+st2 = FakeStore()
+ck(A.weekly_run(mkG([], {"v2_seo": {"enabled": False}}), WED, st2, srcs(), force=True)["reason"] == "disabled", "disabled")
+st3 = FakeStore(); st3.add("week", {"state": "running", "started": dt.datetime(2026, 12, 9, 10, 50, tzinfo=IL).isoformat()}, key=A.week_key(WED))
+ck(A.weekly_run(mkG([]), WED, st3, srcs(), force=True)["reason"] == "done", "running row blocks")
+
 print("OK", n)

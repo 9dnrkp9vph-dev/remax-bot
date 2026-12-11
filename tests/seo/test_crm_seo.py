@@ -510,4 +510,58 @@ for k, v in _o.items():
     setattr(SRC, k, v)
 for k in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "APP_BASE_URL"):
     os.environ.pop(k, None)
+
+# 13) הרצה ידנית — POST /seo/run (thread, 409, הרשאות) + בלוק run ב-/state + הכפתור בדף
+import threading, time as _t, datetime as _d2
+cur_wk = S.week_key(_d2.datetime.now(S._IL))
+FakeStore.rows = [x for x in FakeStore.rows if x["kind"] != "week" or x["key"] != cur_wk]
+j = c.get("/v2/api/crm/seo/state").get_json()
+ck(j["run"]["state"] == "none" and j["run"]["week_key"] == cur_wk and j["run"]["manual"] is False, j["run"])
+calls, gate = [], threading.Event()
+def fake_weekly(G, now, store_, srcs, force=False):
+    calls.append(force); gate.wait(5)
+    store_.add("week", {"week": cur_wk, "finished": "2026-12-11T10:00:00+02:00", "manual": True}, key=cur_wk, status="done")
+    return {"ran": True}
+o_wr, o_ds = S.weekly_run, S.default_srcs
+S.weekly_run, S.default_srcs = fake_weekly, (lambda G, now: {})
+# SEO_AGENT=0 → 409
+r = c.post("/v2/api/crm/seo/run", json={})
+ck(r.status_code == 409 and r.get_json()["msg"] == "הסוכן כבוי" and not calls, r.get_json())
+CFG["v2_seo"] = {"enabled": True, "per_week": 2}
+os.environ["SEO_AGENT"] = "1"
+# צופה → 403
+orig2 = E.crm_access_for
+E.crm_access_for = lambda *a, **k: {"owner": False, "email": "viewer@test.local", "modules": ["seo"], "scope": "all",
+                                    "export": False, "edit": False, "phone": "", "name": "צופה"}
+ck(c.post("/v2/api/crm/seo/run", json={}, headers=H).status_code == 403 and not calls, "viewer run")
+E.crm_access_for = orig2
+t0 = _t.time()
+r = c.post("/v2/api/crm/seo/run", json={})
+ck(r.status_code == 200 and r.get_json() == {"ok": True, "started": True} and _t.time() - t0 < 2, r.get_json())   # חוזר מיד אף שהריצה חסומה
+ck(any("קידום האתר — הרצה ידנית" in str(a) for a in LOG), LOG[-1:])
+r2 = c.post("/v2/api/crm/seo/run", json={})            # ריצה אחת בכל רגע
+ck(r2.status_code == 409 and r2.get_json()["reason"] == "running", r2.get_json())
+for _ in range(50):
+    if calls: break
+    _t.sleep(0.05)
+ck(calls == [True], calls)
+gate.set()
+for _ in range(100):
+    if not any(th.name == "seo-manual" and th.is_alive() for th in threading.enumerate()): break
+    _t.sleep(0.05)
+j = c.get("/v2/api/crm/seo/state").get_json()
+ck(j["run"]["state"] == "done" and j["run"]["manual"] is True and j["run"]["at"].startswith("2026-12-11"), j["run"])
+r = c.post("/v2/api/crm/seo/run", json={})
+ck(r.status_code == 409 and r.get_json()["reason"] == "already" and r.get_json()["msg"].startswith("כבר רץ השבוע — ") and len(calls) == 1, r.get_json())
+# מצב running מהחנות
+FakeStore.rows = [x for x in FakeStore.rows if x["key"] != cur_wk]
+FakeStore().add("week", {"state": "running", "started": "2026-12-11T09:00:00+02:00", "manual": False}, key=cur_wk)
+j = c.get("/v2/api/crm/seo/state").get_json()
+ck(j["run"]["state"] == "running" and "secret" not in json.dumps(j["run"]).lower(), j["run"])
+ck(c.post("/v2/api/crm/seo/run", json={}).get_json()["reason"] == "already", "running row blocks")
+S.weekly_run, S.default_srcs = o_wr, o_ds
+os.environ["SEO_AGENT"] = "0"
+page = c.get("/v2/crm/seo").get_data(as_text=True)
+ck("runNow()" in page and "הרץ עכשיו" in page and "ולא יריץ שוב ביום ראשון השבוע" in page and "/v2/api/crm/seo/run" in page and "15000" in page, "run button")
+
 print("crm_seo OK", n)
