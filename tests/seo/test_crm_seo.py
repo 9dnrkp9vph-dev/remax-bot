@@ -463,12 +463,39 @@ os.environ.pop("GOOGLE_CLIENT_ID")
 ck(S.gsc_auth(G0, 0)[0] == "service", "no client → service")
 ck(c.get("/v2/api/crm/seo/state").get_json()["gsc"]["mode"] == "broken", "stored-unusable shown even with SA")
 os.environ["GOOGLE_CLIENT_ID"] = "cid-test"
+# Bing — בדיקת חיבור
+os.environ.pop("BING_WMT_KEY", None)
+j = c.get("/v2/api/crm/seo/state").get_json()
+ck(j["bing"]["configured"] is False and "KEY" not in json.dumps(j["bing"]), j["bing"])
+j = c.post("/v2/api/crm/seo/bing/test", json={}).get_json()
+ck(j["ok"] is False and j["status"] == "לא מחובר", j)
+os.environ["BING_WMT_KEY"] = "BING-SECRET-KEY"
+_bq = []
+def fake_bing(site, key, get=None):
+    _bq.append((site, key))
+    return [{"query": "a", "clicks": 3}, {"query": "b", "clicks": 4}], ""
+SRC.bing_query_stats_e = fake_bing
+j = c.post("/v2/api/crm/seo/bing/test", json={}).get_json()
+ck(j["ok"] and j["status"] == "מחובר" and j["queries"] == 2 and j["clicks"] == 7 and j["site"] == "https://refamily.co.il/", j)
+ck(_bq[-1][1] == "BING-SECRET-KEY" and "BING-SECRET-KEY" not in json.dumps(j), "key not in response")
+js = c.get("/v2/api/crm/seo/state").get_json()
+ck(js["bing"]["configured"] is True and "BING-SECRET-KEY" not in json.dumps(js), "state no key")
+SRC.bing_query_stats_e = lambda *a, **k: (None, "HTTP 401")
+j = c.post("/v2/api/crm/seo/bing/test", json={}).get_json()
+ck(j["ok"] is False and j["status"] == "שגיאה (HTTP 401)" and "BING-SECRET-KEY" not in json.dumps(j), j)
+SRC.bing_query_stats_e = lambda *a, **k: (None, "invalid key")
+ck(c.post("/v2/api/crm/seo/bing/test", json={}).get_json()["status"] == "שגיאה (invalid key)", "invalid key")
+page_html = c.get("/v2/crm/seo").get_data(as_text=True)
+ck("bingTest()" in page_html and "Bing Webmaster" in page_html and "BING_WMT_KEY" in page_html, "page card")
+# צופה: בדיקת Bing מותרת — ראו למטה
 # צופה לא מתחיל/מנתק; בדיקה מותרת
 E.crm_access_for = lambda *a, **k: {"owner": False, "email": "viewer@test.local", "modules": ["seo"], "scope": "all",
                                     "export": False, "edit": False, "phone": "", "name": "צופה"}
 ck(c.post("/v2/api/crm/seo/gsc/start", json={}, headers=H).status_code == 403, "viewer start")
 ck(c.post("/v2/api/crm/seo/gsc/disconnect", json={}, headers=H).status_code == 403 and "v2_seo_gsc" in CFG, "viewer disconnect")
 ck(c.post("/v2/api/crm/seo/gsc/test", json={}, headers=H).status_code == 200, "viewer test ok")
+ck(c.post("/v2/api/crm/seo/bing/test", json={}, headers=H).status_code == 200, "viewer bing test ok")
+os.environ.pop("BING_WMT_KEY", None)
 E.crm_access_for = orig
 # ניתוק
 r = c.post("/v2/api/crm/seo/gsc/disconnect", json={}); j = r.get_json()

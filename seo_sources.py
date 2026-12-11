@@ -159,24 +159,32 @@ def gsc_rows_e(site, start, end, dims, token, post=None):
 
 def bing_query_stats(site, key, get=None):
     """שורה לכל שאילתה לכל יום; כשל HTTP/חריגה → None (ו-last_error), [] רק בתשובת 200 ריקה."""
+    rows, err = bing_query_stats_e(site, key, get)
+    last_error["bing"] = err
+    return rows
+
+
+def bing_query_stats_e(site, key, get=None):
+    """(שורות, "") או (None, "HTTP 401" / "invalid key" / שם החריגה). בלי מצב משותף; המפתח לא נכנס לשגיאה או ללוג."""
     get = get or _default_get
     try:
         r = get(BING_API + "?" + urlencode({"siteUrl": site, "apikey": key}))
         if r.status_code != 200:
             log.warning("bing_query_stats: HTTP %s", r.status_code)
-            last_error["bing"] = "HTTP %s" % r.status_code
-            return None
+            return None, "HTTP %s" % r.status_code
+        body = r.json()
+        if isinstance(body, dict) and (body.get("ErrorCode") is not None or ("d" not in body and body.get("Message"))):
+            log.warning("bing_query_stats: error json")
+            return None, "invalid key"
         out = []
-        for x in (r.json() or {}).get("d") or []:
+        for x in (body or {}).get("d") or []:
             out.append({"query": x.get("Query", ""), "clicks": x.get("Clicks", 0),
                         "impressions": x.get("Impressions", 0),
                         "position": x.get("AvgImpressionPosition", 0)})
-        last_error["bing"] = ""
-        return out
+        return out, ""
     except Exception as e:
         log.warning("bing_query_stats failed: %s", type(e).__name__)
-        last_error["bing"] = type(e).__name__
-        return None
+        return None, type(e).__name__
 
 
 def _int(s):

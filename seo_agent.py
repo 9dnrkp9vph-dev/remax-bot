@@ -702,9 +702,9 @@ def default_srcs(G, now):
         out["gsc"] = gsc
     if key:
         def bing():
-            rows = _S.bing_query_stats(_bing_site(), key)
+            rows, err = _S.bing_query_stats_e(_bing_site(), key)
             if rows is None:
-                raise SourceError(_S.last_error.get("bing") or "error")
+                raise SourceError(err or "error")
             return rows
         out["bing"] = bing
 
@@ -1491,7 +1491,8 @@ def register_crm(app, G):
                                    "ai_citations": ai.get("citations"),
                                    "sources": {"gsc": src.get("gsc") or NOT_CONNECTED, "bing": src.get("bing") or NOT_CONNECTED},
                                    "last_run": latest.get("finished") or ""},
-                        "settings": _settings(G), "gsc": gsc_public(G)})
+                        "settings": _settings(G), "gsc": gsc_public(G),
+                        "bing": {"configured": bool((_os.environ.get("BING_WMT_KEY") or "").strip()), "site": _bing_site()}})
 
     def check_text(art, pack, force):
         """(תשובת שגיאה או None, רשימת המספרים שאושרו בכפייה). טלפון/מייל וקישור חיצוני — לעולם לא, גם עם force."""
@@ -1795,6 +1796,21 @@ def register_crm(app, G):
         clicks = int(sum(_num(r.get("clicks")) or 0 for r in rows))
         return jsonify({"ok": True, "status": CONNECTED, "clicks": clicks, "mode": mode})
 
+    @app.route("/v2/api/crm/seo/bing/test", methods=["POST"])
+    def v2_api_crm_seo_bing_test():
+        ctx, deny = guard()
+        if deny:
+            return deny
+        key = (_os.environ.get("BING_WMT_KEY") or "").strip()
+        site = _bing_site()
+        if not key:
+            return jsonify({"ok": False, "status": NOT_CONNECTED, "queries": 0, "clicks": 0, "site": site})
+        rows, err = _S.bing_query_stats_e(site, key)
+        if rows is None:
+            return jsonify({"ok": False, "status": "%s (%s)" % (ERROR, (err or "error")[:40]), "queries": 0, "clicks": 0, "site": site})
+        clicks = int(sum(_num(r.get("clicks")) or 0 for r in rows))
+        return jsonify({"ok": True, "status": CONNECTED, "queries": len(rows), "clicks": clicks, "site": site})
+
     @app.route("/v2/api/crm/seo/gsc/disconnect", methods=["POST"])
     def v2_api_crm_seo_gsc_disconnect():
         ctx, deny = guard(edit=True)
@@ -2003,7 +2019,7 @@ function vStatus(){var st=S.status||{},W=st.weeks||[],src=st.sources||{},h='';
 function vSettings(){var s=S.settings||{},ro=S.me.edit?'':' disabled';
  return '<div class="card"><h2 class="sec">הגדרות</h2><label style="display:flex;align-items:center;gap:10px;min-height:44px;font-weight:700"><input type="checkbox" id="sen"'+(s.enabled?' checked':'')+ro+' style="width:22px;height:22px">הסוכן פעיל (כשכבוי — אין ריצה שבועית, טיוטות ומייל)</label>'+
   '<label class="f" for="spw">טיוטות מאמרים בשבוע</label><select id="spw"'+ro+' style="max-width:200px">'+[0,1,2].map(function(n){return '<option value="'+n+'"'+(s.per_week===n?' selected':'')+'>'+n+'</option>';}).join('')+'</select>'+
-  (S.me.edit?'<div class="acts"><button class="btn pri" onclick="saveSet()">שמירה</button></div>':'<div class="mut" style="margin-top:8px">צפייה בלבד.</div>')+'</div>'+gscCard();}
+  (S.me.edit?'<div class="acts"><button class="btn pri" onclick="saveSet()">שמירה</button></div>':'<div class="mut" style="margin-top:8px">צפייה בלבד.</div>')+'</div>'+gscCard()+bingCard();}
 var GT=null;
 function gscCard(){var g=S.gsc||{},st;
  if(g.mode==='oauth')st='<span class="chip ok">מחובר</span>'+esc((g.by?'חובר ע"י '+g.by:'')+(g.at?(g.by?' · ':'')+dmy(g.at):''));
@@ -2018,6 +2034,13 @@ function gscCard(){var g=S.gsc||{},st;
  h+='</div>';
  if(GT)h+='<div class="'+(GT.ok?'chip ok':'warn')+'" id="gscRes" style="margin-top:12px;display:inline-block">'+esc(GT.ok?'החיבור תקין · '+num(GT.clicks)+' קליקים ב-7 הימים האחרונים':(GT.status||'שגיאה'))+'</div>';
  return h+'</div>';}
+var BT=null;
+function bingCard(){var b=S.bing||{},st=b.configured?'<span class="chip ok">מוגדר</span>'+esc(b.site?' · '+b.site:''):'<span class="chip off">לא מוגדר</span>'+esc(' — הוסיפו BING_WMT_KEY ב-Render');
+ var h='<div class="card" id="bingCard"><h2 class="sec">Bing Webmaster</h2><div style="min-height:28px">'+st+'</div>'+
+  '<div class="mut" style="margin-top:6px">מפתח API של Bing Webmaster Tools — קריאה בלבד של שאילתות, קליקים והופעות.</div><div class="acts"><button class="btn" onclick="bingTest()">בדוק חיבור</button></div>';
+ if(BT)h+='<div class="'+(BT.ok?'chip ok':'warn')+'" id="bingRes" style="margin-top:12px;display:inline-block">'+esc(BT.ok?'החיבור תקין · '+num(BT.queries)+' שאילתות · '+num(BT.clicks)+' קליקים':(BT.status||'שגיאה'))+'</div>';
+ return h+'</div>';}
+function bingTest(){BT={ok:false,status:'בודק…'};render();api('/v2/api/crm/seo/bing/test',{}).then(function(j){BT={ok:!!j.ok,status:j.status||j.msg||'שגיאה',queries:j.queries,clicks:j.clicks};render();}).catch(function(){BT={ok:false,status:'הבדיקה נכשלה — נסה שוב'};render();});}
 function gscStart(){api('/v2/api/crm/seo/gsc/start',{}).then(function(j){
  if(!j.ok||!/^https:\/\/accounts\.google\.com\//.test(j.url||'')){toast(j.msg||'לא הצלחתי להתחיל חיבור');return;}location.href=j.url;}).catch(function(){toast('לא הצלחתי להתחיל חיבור — נסה שוב');});}
 function gscTest(){GT={ok:false,status:'בודק…'};render();api('/v2/api/crm/seo/gsc/test',{}).then(function(j){GT={ok:!!j.ok,status:j.status||j.msg||'שגיאה',clicks:j.clicks};render();}).catch(function(){GT={ok:false,status:'הבדיקה נכשלה — נסה שוב'};render();});}

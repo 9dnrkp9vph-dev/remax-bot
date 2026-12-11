@@ -69,6 +69,17 @@ ck(S.bing_query_stats("s", "K", lambda u, **k: R(500, {})) is None and S.last_er
 ck(S.bing_query_stats("s", "K", boom) is None and S.last_error["bing"] == "RuntimeError", "exc")
 ck(S.bing_query_stats("s", "K", lambda u, **k: R(200, {"d": []})) == [] and S.last_error["bing"] == "", "empty 200")
 
+be, e1 = S.bing_query_stats_e("s", "SECRETKEY", get_b)
+ck(e1 == "" and be and be[0]["clicks"] == 2, (be, e1))
+ck(S.bing_query_stats_e("s", "SECRETKEY", lambda u, **k: R(401, {})) == (None, "HTTP 401"), "401")
+ck(S.bing_query_stats_e("s", "SECRETKEY", boom) == (None, "RuntimeError"), "exc")
+ck(S.bing_query_stats_e("s", "SECRETKEY", lambda u, **k: R(200, {"ErrorCode": 3, "Message": "InvalidApiKey SECRETKEY"})) == (None, "invalid key"), "err json")
+ck(S.bing_query_stats_e("s", "SECRETKEY", lambda u, **k: R(200, {"d": []})) == ([], ""), "empty")
+import logging, io as _io
+_h = _io.StringIO(); _lh = logging.StreamHandler(_h); logging.getLogger("seo_sources").addHandler(_lh)
+S.bing_query_stats_e("s", "SECRETKEY", lambda u, **k: R(401, {})); S.bing_query_stats_e("s", "SECRETKEY", lambda u, **k: R(200, {"ErrorCode": 3}))
+ck("SECRETKEY" not in _h.getvalue(), "key not logged")
+
 # --- CSV ---
 daily = '﻿"Date","Citations","Cited Pages"\r\n"6/11/2026 12:00:00 AM","8","1"\r\n"6/12/2026 12:00:00 AM","0","0"\r\n\r\n'
 d = S.parse_ai_csv(daily)

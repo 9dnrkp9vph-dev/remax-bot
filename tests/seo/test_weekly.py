@@ -262,13 +262,14 @@ ck(s12b.list("week")[0]["data"]["sources"]["gsc"] == "שגיאה — חבר מח
 # default_srcs: None מהמקור → SourceError עם הסטטוס
 import seo_sources as S
 os.environ["BING_WMT_KEY"] = "K"
-orig = S.bing_query_stats
-S.bing_query_stats = lambda site, key, get=None: (S.last_error.__setitem__("bing", "HTTP 403"), None)[1]
+orig = S.bing_query_stats_e
+S.last_error["bing"] = "HTTP 999"  # שגיאה משותפת ישנה — לא אמורה לדלוף
+S.bing_query_stats_e = lambda site, key, get=None: (None, "HTTP 403")
 try:
     A.default_srcs(mkG([]), SUN)["bing"](); ck(False, "no raise")
 except A.SourceError as e:
     ck(str(e) == "HTTP 403", str(e))
-S.bing_query_stats = orig
+S.bing_query_stats_e = orig
 os.environ.pop("BING_WMT_KEY")
 
 # 13) שורת week תקועה ב-running מלפני שעתיים — מסומנת stale ונלקחת מחדש; ב-running טרי (10 דק') — לא
