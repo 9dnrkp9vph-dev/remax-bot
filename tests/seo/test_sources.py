@@ -83,4 +83,30 @@ ck(r["rows"][1]["share"] == 72.0, r)
 for bad in ("", "a,b,c\n1,2,3\n"):
     try: S.parse_ai_csv(bad); ck(False, "no raise")
     except ValueError: ck(True, "")
+
+# --- OAuth (חשבון Google של בעל המשרד) ---
+from urllib.parse import urlsplit, parse_qs
+u = S.gsc_auth_url("CID", "https://x.test/v2/crm/seo/gsc/callback", "ST8")
+pu = urlsplit(u); qs = {k: v[0] for k, v in parse_qs(pu.query).items()}
+ck(pu.scheme + "://" + pu.netloc + pu.path == "https://accounts.google.com/o/oauth2/v2/auth", u)
+ck(qs == {"client_id": "CID", "redirect_uri": "https://x.test/v2/crm/seo/gsc/callback", "response_type": "code",
+          "scope": "https://www.googleapis.com/auth/webmasters.readonly", "access_type": "offline", "prompt": "consent",
+          "include_granted_scopes": "false", "state": "ST8"}, qs)
+ex = {}
+def post_ex(url, **kw):
+    ex["url"] = url; ex["data"] = kw.get("data")
+    return R(200, {"access_token": "AT", "refresh_token": "RT", "expires_in": 3599})
+ck(S.gsc_exchange_code("CID", "CS", "CODE", "https://r", post_ex) == {"refresh_token": "RT", "access_token": "AT"}, "exchange")
+ck(ex["url"] == "https://oauth2.googleapis.com/token" and ex["data"] == {"grant_type": "authorization_code", "code": "CODE",
+   "client_id": "CID", "client_secret": "CS", "redirect_uri": "https://r"}, ex)
+ck(S.gsc_exchange_code("C", "S", "X", "r", lambda u, **k: R(200, {"access_token": "AT"})) == {"refresh_token": "", "access_token": "AT"}, "no refresh")
+ck(S.gsc_exchange_code("C", "S", "X", "r", lambda u, **k: R(400, {"error": "invalid_grant"})) is None and S.last_error["gsc"] == "HTTP 400", "400")
+ck(S.gsc_exchange_code("C", "S", "X", "r", boom) is None, "exc")
+rf = {}
+def post_rf(url, **kw):
+    rf["data"] = kw.get("data"); return R(200, {"access_token": "AT2"})
+ck(S.gsc_token_from_refresh("CID", "CS", "RT", post_rf) == "AT2", "refresh")
+ck(rf["data"] == {"grant_type": "refresh_token", "refresh_token": "RT", "client_id": "CID", "client_secret": "CS"}, rf)
+ck(S.gsc_token_from_refresh("C", "S", "R", lambda u, **k: R(400, {})) is None and S.last_error["gsc"] == "HTTP 400", "refresh 400")
+ck(S.gsc_token_from_refresh("C", "S", "R", boom) is None and S.last_error["gsc"] == "RuntimeError", "refresh exc")
 print("OK", n)

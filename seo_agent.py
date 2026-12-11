@@ -613,21 +613,54 @@ def _bing_site():
     return g or "https://refamily.co.il/"
 
 
-def default_srcs(G, now):
-    """gsc/bing = None כשה-env חסר ('לא מחובר'). לעולם לא רושמים מפתחות/טוקנים ללוג."""
-    sb = G.get("_sbdb")
+GSC_SITE_DEFAULT = "sc-domain:refamily.co.il"
+
+
+def _gsc_site():
+    return (_os.environ.get("GSC_SITE") or "").strip() or GSC_SITE_DEFAULT
+
+
+def _google_client():
+    return (_os.environ.get("GOOGLE_CLIENT_ID") or "").strip(), (_os.environ.get("GOOGLE_CLIENT_SECRET") or "").strip()
+
+
+def _gsc_oauth_rec(G):
+    """v2_seo_gsc בקונפיג ({refresh_token, by, at}) או {} — לעולם לא יוצא לדפדפן/ללוג."""
+    try:
+        r = (G["_load_config"]() or {}).get("v2_seo_gsc") or {}
+    except Exception:
+        r = {}
+    return r if isinstance(r, dict) and r.get("refresh_token") else {}
+
+
+def gsc_auth(G, now):
+    """(mode, get_token): 'oauth' (חשבון Google של בעל המשרד) גובר על 'service' (GSC_SA_JSON); אחרת ('none', None)."""
+    cid, csec = _google_client()
+    rec = _gsc_oauth_rec(G)
+    if rec and cid and csec:
+        rt = rec["refresh_token"]
+        return "oauth", lambda: _S.gsc_token_from_refresh(cid, csec, rt)
     sa = (_os.environ.get("GSC_SA_JSON") or "").strip()
-    site = (_os.environ.get("GSC_SITE") or "").strip()
+    if sa:
+        return "service", lambda: _S.gsc_token(sa, _il(now).timestamp())
+    return "none", None
+
+
+def default_srcs(G, now):
+    """gsc/bing = None כשאין חיבור ('לא מחובר'). לעולם לא רושמים מפתחות/טוקנים ללוג."""
+    sb = G.get("_sbdb")
+    site = _gsc_site()
     key = (_os.environ.get("BING_WMT_KEY") or "").strip()
     out = {"claude": G.get("_claude_post"), "gsc": None, "bing": None}
-    if sa and site:
+    mode, get_tok = gsc_auth(G, now)
+    if get_tok:
         tok = {}
 
         def gsc(start, end, dims):
             if "v" not in tok:
-                tok["v"] = _S.gsc_token(sa, _il(now).timestamp())
+                tok["v"] = get_tok()
             if not tok["v"]:
-                raise SourceError("token")
+                raise SourceError(_S.last_error.get("gsc") or "token")
             rows = _S.gsc_rows(site, start, end, dims, tok["v"])
             if rows is None:
                 raise SourceError(_S.last_error.get("gsc") or "error")
@@ -1275,6 +1308,58 @@ def _weeks_status(store):
     return out, ((rows[-1].get("data") or {}) if rows else {})
 
 
+# ── חיבור Search Console בחשבון Google של בעל המשרד (OAuth, קריאה בלבד) ─────────────────────
+GSC_STATE_TTL = 600          # nonce של state — 10 דקות, חד-פעמי
+_GSC_STATES = {}             # state → {"who", "role", "phone", "exp"}
+_GSC_LOCK = _threading.Lock()
+
+
+def gsc_redirect_uri():
+    return (_os.environ.get("APP_BASE_URL") or "https://remax-bot.onrender.com").rstrip("/") + "/v2/crm/seo/gsc/callback"
+
+
+def gsc_state_new(who, role="", phone="", now=None):
+    import secrets as _secrets
+    t = _time.time() if now is None else now
+    st = _secrets.token_urlsafe(24)
+    with _GSC_LOCK:
+        for k in [k for k, v in _GSC_STATES.items() if v["exp"] < t]:
+            _GSC_STATES.pop(k, None)
+        _GSC_STATES[st] = {"who": who, "role": role, "phone": phone, "exp": t + GSC_STATE_TTL}
+    return st
+
+
+def gsc_state_take(st, now=None):
+    """צורך את ה-state (חד-פעמי). לא קיים/פג → None."""
+    t = _time.time() if now is None else now
+    with _GSC_LOCK:
+        rec = _GSC_STATES.pop(str(st or ""), None)
+    if not rec or rec["exp"] < t:
+        return None
+    return rec
+
+
+def gsc_public(G):
+    """מצב החיבור לדפדפן — בלי סודות."""
+    mode, _ = gsc_auth(G, _time.time())
+    rec = _gsc_oauth_rec(G) if mode == "oauth" else {}
+    return {"connected": mode != "none", "mode": mode, "by": str(rec.get("by") or ""), "at": str(rec.get("at") or "")}
+
+
+def gsc_page(title, msg, ok=True):
+    e = _html.escape
+    return ("<!doctype html><html lang=\"he\" dir=\"rtl\"><head><meta charset=\"utf-8\">"
+            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex\">"
+            "<title>" + e(title) + "</title>"
+            "<link href=\"https://fonts.googleapis.com/css2?family=Heebo:wght@400;700;800&display=swap\" rel=\"stylesheet\">"
+            "<style>body{margin:0;background:#F2EFE7;font-family:Heebo,sans-serif;color:#1E3A5F;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:20px;box-sizing:border-box}"
+            ".c{background:#fff;border-radius:22px;box-shadow:0 6px 20px rgba(30,58,95,.06);padding:28px 24px;max-width:460px;width:100%;text-align:center}"
+            "h1{font-size:22px;font-weight:800;margin:0 0 10px;color:" + ("#1E3A5F" if ok else "#C24040") + "}p{color:#5B6472;line-height:1.6;margin:0 0 18px}"
+            "a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 22px;border-radius:12px;background:#2E6BD6;color:#fff;font-weight:700;text-decoration:none}</style>"
+            "</head><body><div class=\"c\"><h1>" + e(title) + "</h1><p>" + e(msg) + "</p>"
+            "<a href=\"/v2/crm/seo\">חזרה לקידום האתר</a></div></body></html>")
+
+
 def register_crm(app, G):
     from flask import request, jsonify, Response
     import site_api as _sa
@@ -1369,7 +1454,7 @@ def register_crm(app, G):
                                    "ai_citations": ai.get("citations"),
                                    "sources": {"gsc": src.get("gsc") or NOT_CONNECTED, "bing": src.get("bing") or NOT_CONNECTED},
                                    "last_run": latest.get("finished") or ""},
-                        "settings": _settings(G)})
+                        "settings": _settings(G), "gsc": gsc_public(G)})
 
     def check_text(art, pack, force):
         """(תשובת שגיאה או None, רשימת המספרים שאושרו בכפייה). טלפון/מייל וקישור חיצוני — לעולם לא, גם עם force."""
@@ -1606,6 +1691,89 @@ def register_crm(app, G):
         log(ctx, "קידום האתר — הגדרות", ("פעיל" if val["enabled"] else "מושהה") + " · %d טיוטות בשבוע" % per)
         return jsonify({"ok": True, "settings": val})
 
+    @app.route("/v2/api/crm/seo/gsc/start", methods=["POST"])
+    def v2_api_crm_seo_gsc_start():
+        ctx, deny = guard(edit=True)
+        if deny:
+            return deny
+        cid, csec = _google_client()
+        if not (cid and csec):
+            return bad("no_client", 400, "חיבור Google לא מוגדר בשרת (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET)")
+        st = gsc_state_new(who(ctx), ctx.get("role") or "admin", ctx.get("phone") or "")
+        return jsonify({"ok": True, "url": _S.gsc_auth_url(cid, gsc_redirect_uri(), st)})
+
+    @app.route("/v2/crm/seo/gsc/callback", methods=["GET"])
+    def v2_crm_seo_gsc_callback():
+        """חזרה מ-Google. בלי כותרת הזדהות (ניווט רגיל) — ההגנה היא ה-state החד-פעמי שנוצר ע"י משתמש עם הרשאת עריכה."""
+        def page(t, m, ok=True, code=200):
+            return Response(gsc_page(t, m, ok), status=code, mimetype="text/html")
+        rec = gsc_state_take(request.args.get("state"))
+        if not rec:
+            return page("הקישור לא תקף", "פג התוקף של בקשת החיבור או שכבר נעשה בה שימוש. חזרו למסך קידום האתר ולחצו שוב על 'חבר את Search Console'.", False, 400)
+        if request.args.get("error") or not request.args.get("code"):
+            return page("החיבור בוטל", "לא אושרה גישה ל-Search Console. אפשר לנסות שוב ממסך קידום האתר.", False, 400)
+        cid, csec = _google_client()
+        if not (cid and csec):
+            return page("החיבור נכשל", "חיבור Google לא מוגדר בשרת.", False, 500)
+        res = _S.gsc_exchange_code(cid, csec, request.args.get("code"), gsc_redirect_uri())
+        if not res:
+            return page("החיבור נכשל", "Google לא אישר את הקוד. נסו שוב ממסך קידום האתר.", False, 502)
+        if not res.get("refresh_token"):
+            return page("החיבור לא הושלם", "Google לא החזיר הרשאה קבועה. היכנסו ל-myaccount.google.com/permissions, הסירו את הגישה של האפליקציה, ואז לחצו שוב על 'חבר את Search Console'.", False, 400)
+        val = {"refresh_token": res["refresh_token"], "by": rec["who"], "at": _now_iso()}
+
+        def fn(cfg):
+            cfg["v2_seo_gsc"] = dict(val)
+        try:
+            ok = bool(G["_config_mutate"](fn)[0])
+        except Exception:
+            ok = False
+        if not ok:
+            return page("החיבור נכשל", "לא הצלחתי לשמור את החיבור — נסו שוב.", False, 502)
+        try:
+            G["_log_activity"](rec["who"] or "CRM", rec.get("role") or "admin", rec.get("phone") or "",
+                               "קידום האתר — Search Console חובר", "")
+        except Exception:
+            pass
+        return page("Search Console חובר", "מעכשיו הסוכן קורא את נתוני Search Console מהחשבון שלך (קריאה בלבד).")
+
+    @app.route("/v2/api/crm/seo/gsc/test", methods=["POST"])
+    def v2_api_crm_seo_gsc_test():
+        ctx, deny = guard()
+        if deny:
+            return deny
+        mode, get_tok = gsc_auth(G, _time.time())
+        if not get_tok:
+            return jsonify({"ok": False, "status": NOT_CONNECTED, "clicks": 0, "mode": mode})
+        tok = get_tok()
+        if not tok:
+            return jsonify({"ok": False, "status": "%s (%s)" % (ERROR, (_S.last_error.get("gsc") or "token")[:40]),
+                            "clicks": 0, "mode": mode})
+        end = _dt.datetime.now(_IL).date() - _dt.timedelta(days=GSC_LAG_DAYS)
+        rows = _S.gsc_rows(_gsc_site(), (end - _dt.timedelta(days=6)).isoformat(), end.isoformat(), ["date"], tok)
+        if rows is None:
+            return jsonify({"ok": False, "status": "%s (%s)" % (ERROR, (_S.last_error.get("gsc") or "error")[:40]),
+                            "clicks": 0, "mode": mode})
+        clicks = int(sum(_num(r.get("clicks")) or 0 for r in rows))
+        return jsonify({"ok": True, "status": CONNECTED, "clicks": clicks, "mode": mode})
+
+    @app.route("/v2/api/crm/seo/gsc/disconnect", methods=["POST"])
+    def v2_api_crm_seo_gsc_disconnect():
+        ctx, deny = guard(edit=True)
+        if deny:
+            return deny
+
+        def fn(cfg):
+            cfg.pop("v2_seo_gsc", None)
+        try:
+            ok = bool(G["_config_mutate"](fn)[0])
+        except Exception:
+            ok = False
+        if not ok:
+            return bad("store", 502, "השמירה נכשלה — נסה שוב")
+        log(ctx, "קידום האתר — Search Console נותק", "")
+        return jsonify({"ok": True, "gsc": gsc_public(G)})
+
     @app.route("/v2/api/crm/seo/ai_csv", methods=["POST"])
     def v2_api_crm_seo_ai_csv():
         ctx, deny = guard(edit=True)
@@ -1797,7 +1965,25 @@ function vStatus(){var st=S.status||{},W=st.weeks||[],src=st.sources||{},h='';
 function vSettings(){var s=S.settings||{},ro=S.me.edit?'':' disabled';
  return '<div class="card"><h2 class="sec">הגדרות</h2><label style="display:flex;align-items:center;gap:10px;min-height:44px;font-weight:700"><input type="checkbox" id="sen"'+(s.enabled?' checked':'')+ro+' style="width:22px;height:22px">הסוכן פעיל (כשכבוי — אין ריצה שבועית, טיוטות ומייל)</label>'+
   '<label class="f" for="spw">טיוטות מאמרים בשבוע</label><select id="spw"'+ro+' style="max-width:200px">'+[0,1,2].map(function(n){return '<option value="'+n+'"'+(s.per_week===n?' selected':'')+'>'+n+'</option>';}).join('')+'</select>'+
-  (S.me.edit?'<div class="acts"><button class="btn pri" onclick="saveSet()">שמירה</button></div>':'<div class="mut" style="margin-top:8px">צפייה בלבד.</div>')+'</div>';}
+  (S.me.edit?'<div class="acts"><button class="btn pri" onclick="saveSet()">שמירה</button></div>':'<div class="mut" style="margin-top:8px">צפייה בלבד.</div>')+'</div>'+gscCard();}
+var GT=null;
+function gscCard(){var g=S.gsc||{},st;
+ if(g.mode==='oauth')st='<span class="chip ok">מחובר</span>'+esc((g.by?'חובר ע"י '+g.by:'')+(g.at?(g.by?' · ':'')+dmy(g.at):''));
+ else if(g.mode==='service')st='<span class="chip ok">מחובר</span>דרך חשבון שירות';
+ else st='<span class="chip off">לא מחובר</span>';
+ var h='<div class="card" id="gscCard"><h2 class="sec">Search Console</h2><div style="min-height:28px">'+st+'</div>'+
+  '<div class="mut" style="margin-top:6px">החיבור בחשבון Google שלך, קריאה בלבד — הסוכן קורא קליקים, הופעות ושאילתות.</div><div class="acts">';
+ if(S.me.edit)h+='<button class="btn pri" onclick="gscStart()">'+(g.mode==='oauth'?'חבר מחדש':'חבר את Search Console')+'</button>';
+ h+='<button class="btn" onclick="gscTest()">בדוק חיבור</button>';
+ if(S.me.edit&&g.mode==='oauth')h+='<button class="btn" onclick="gscOff()">נתק</button>';
+ h+='</div>';
+ if(GT)h+='<div class="'+(GT.ok?'chip ok':'warn')+'" id="gscRes" style="margin-top:12px;display:inline-block">'+esc(GT.ok?'החיבור תקין · '+num(GT.clicks)+' קליקים ב-7 הימים האחרונים':(GT.status||'שגיאה'))+'</div>';
+ return h+'</div>';}
+function gscStart(){api('/v2/api/crm/seo/gsc/start',{}).then(function(j){
+ if(!j.ok||!/^https:\/\/accounts\.google\.com\//.test(j.url||'')){toast(j.msg||'לא הצלחתי להתחיל חיבור');return;}location.href=j.url;}).catch(function(){toast('לא הצלחתי להתחיל חיבור — נסה שוב');});}
+function gscTest(){GT={ok:false,status:'בודק…'};render();api('/v2/api/crm/seo/gsc/test',{}).then(function(j){GT={ok:!!j.ok,status:j.status||j.msg||'שגיאה',clicks:j.clicks};render();}).catch(function(){GT={ok:false,status:'הבדיקה נכשלה — נסה שוב'};render();});}
+function gscOff(){if(!confirm('לנתק את Search Console? הסוכן יפסיק לקרוא נתונים מהחשבון שלך עד שתחבר שוב.'))return;
+ api('/v2/api/crm/seo/gsc/disconnect',{}).then(function(j){if(!j.ok){toast(j.msg||'לא נשמר');return;}S.gsc=j.gsc;GT=null;toast('Search Console נותק');render();});}
 function render(){[].forEach.call(document.querySelectorAll('#tabs button'),function(b){var on=b.getAttribute('data-t')===TAB;b.classList.toggle('on',on);b.setAttribute('aria-selected',on?'true':'false');});
  if(!S)return;var n=(S.pending.drafts||[]).length+(S.pending.titles||[]).length;document.getElementById('pc').textContent=n?n:'';document.getElementById('pc').style.display=n?'':'none';
  document.getElementById('app').innerHTML=TAB==='published'?vPublished():TAB==='status'?vStatus():TAB==='settings'?vSettings():vPending();}

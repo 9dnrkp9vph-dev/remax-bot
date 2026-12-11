@@ -57,6 +57,57 @@ def gsc_token(sa_json, now, post=None):
         return None
 
 
+GSC_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+
+
+def gsc_auth_url(client_id, redirect_uri, state):
+    """כתובת אישור OAuth של Google — קריאה בלבד ל-Search Console, עם refresh token (offline + consent)."""
+    return GSC_AUTH_URL + "?" + urlencode({
+        "client_id": client_id, "redirect_uri": redirect_uri, "response_type": "code", "scope": GSC_SCOPE,
+        "access_type": "offline", "prompt": "consent", "include_granted_scopes": "false", "state": state})
+
+
+def gsc_exchange_code(client_id, client_secret, code, redirect_uri, post=None):
+    """קוד אישור → {"refresh_token", "access_token"}; כשל → None. refresh_token עלול להיות "" (Google לא החזיר)."""
+    post = post or _default_post
+    try:
+        r = post(GSC_TOKEN_URL, data={"grant_type": "authorization_code", "code": code, "client_id": client_id,
+                                      "client_secret": client_secret, "redirect_uri": redirect_uri})
+        if r.status_code != 200:
+            log.warning("gsc_exchange_code: HTTP %s", r.status_code)
+            last_error["gsc"] = "HTTP %s" % r.status_code
+            return None
+        j = r.json() or {}
+        if not j.get("access_token"):
+            last_error["gsc"] = "no token"
+            return None
+        return {"refresh_token": j.get("refresh_token") or "", "access_token": j.get("access_token")}
+    except Exception as e:
+        log.warning("gsc_exchange_code failed: %s", type(e).__name__)
+        last_error["gsc"] = type(e).__name__
+        return None
+
+
+def gsc_token_from_refresh(client_id, client_secret, refresh_token, post=None):
+    """refresh token (OAuth של בעל המשרד) → טוקן גישה; כשל → None (ו-last_error)."""
+    post = post or _default_post
+    try:
+        r = post(GSC_TOKEN_URL, data={"grant_type": "refresh_token", "refresh_token": refresh_token,
+                                      "client_id": client_id, "client_secret": client_secret})
+        if r.status_code != 200:
+            log.warning("gsc_token_from_refresh: HTTP %s", r.status_code)
+            last_error["gsc"] = "HTTP %s" % r.status_code
+            return None
+        t = (r.json() or {}).get("access_token") or None
+        if not t:
+            last_error["gsc"] = "no token"
+        return t
+    except Exception as e:
+        log.warning("gsc_token_from_refresh failed: %s", type(e).__name__)
+        last_error["gsc"] = type(e).__name__
+        return None
+
+
 def gsc_rows(site, start, end, dims, token, post=None):
     """שורות GSC; כשל HTTP/חריגה → None (ו-last_error), [] רק בתשובת 200 ריקה."""
     post = post or _default_post
