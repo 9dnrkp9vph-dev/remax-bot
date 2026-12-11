@@ -526,8 +526,9 @@ class SeoStore:
             _log.warning("seo_items list failed: %s", type(e).__name__)
             return []
 
-    def set(self, id, status=None, data=None, if_status=None):
-        """if_status = עדכון רק כשהסטטוס הנוכחי הוא זה (PATCH מותנה, אטומי) → True רק אם שורה עודכנה."""
+    def set(self, id, status=None, data=None, if_status=None, if_before=None):
+        """if_status = עדכון רק כשהסטטוס הנוכחי הוא זה (PATCH מותנה, אטומי) → True רק אם שורה עודכנה.
+        if_before (ISO) = וגם updated_at לפני הזמן הזה (תפיסת 'publishing' תקוע)."""
         if not self._on() or not id:
             return False
         try:
@@ -540,6 +541,8 @@ class SeoStore:
             params = {"id": "eq." + str(id), "office_id": "eq." + self.sb.SB_OFFICE_ID}
             if if_status is not None:
                 params["status"] = "eq." + if_status
+            if if_before is not None:
+                params["updated_at"] = "lt." + if_before
             r = requests.patch(self._url(), headers={**self.sb._headers(), "Content-Type": "application/json",
                                                      "Prefer": "return=representation" if if_status is not None else "return=minimal"},
                                params=params, json=body, timeout=15)
@@ -1040,11 +1043,11 @@ def weekly_run(G, now, store, srcs):
             packs = build_packs(deals, listings, t.replace(tzinfo=None), nb_of=nb_of)
             old = store.list("draft", limit=500)
             slugs = {str(r.get("key") or "") for r in arts}
-            slugs |= {((r.get("data") or {}).get("topic") or {}).get("slug") for r in old if r.get("status") in ("pending", "approved")}
+            slugs |= {((r.get("data") or {}).get("topic") or {}).get("slug") for r in old if r.get("status") in ("pending", "publishing", "approved")}
             rejected = {((r.get("data") or {}).get("topic") or {}).get("key") for r in old if r.get("status") == "rejected"}
-            pending_keys = {r.get("key") for r in old if r.get("status") == "pending"}
+            pending_keys = {r.get("key") for r in old if r.get("status") in ("pending", "publishing")}
             titles = [str((r.get("data") or {}).get("title") or "") for r in arts]
-            titles += [str(((r.get("data") or {}).get("article") or {}).get("title") or "") for r in old if r.get("status") in ("pending", "approved")]
+            titles += [str(((r.get("data") or {}).get("article") or {}).get("title") or "") for r in old if r.get("status") in ("pending", "publishing", "approved")]
             for tp in pick_topics(opps, slugs, rejected | pending_keys, packs, k=k):
                 pack = tp.get("pack")
                 topic = {x: v for x, v in tp.items() if x != "pack"}
@@ -1190,6 +1193,33 @@ def article_record(art, by, prev=None, draft_id=None, status="published"):
             "author": AUTHOR, "approved_by": str(by or "")[:80], "draft_id": str(did or "")}
 
 
+PUBLISHING_STALE_MIN = 10      # 'publishing' שלא התקדם 10 דקות (התהליך מת באמצע) → נחשב שוב pending
+
+
+def _ts(v):
+    try:
+        t = _dt.datetime.fromisoformat(str(v or "").replace("Z", "+00:00"))
+        return t if t.tzinfo else t.replace(tzinfo=_dt.timezone.utc)
+    except Exception:
+        return None
+
+
+def stale_cutoff(now=None):
+    now = now or _dt.datetime.now(_dt.timezone.utc)
+    return (now - _dt.timedelta(minutes=PUBLISHING_STALE_MIN)).isoformat()
+
+
+def is_open_draft(r, now=None):
+    """טיוטה שממתינה לאישור: pending, או publishing תקוע (updated_at לפני יותר מ-10 דקות)."""
+    st = (r or {}).get("status")
+    if st == "pending":
+        return True
+    if st != "publishing":
+        return False
+    t = _ts((r or {}).get("updated_at") or (r or {}).get("created_at"))
+    return bool(t and t.isoformat() < stale_cutoff(now))
+
+
 _TITLE_PATH = re.compile(r"^(?:/|/[^/\\?#][^?#]*)$")
 
 
@@ -1239,7 +1269,7 @@ def register_crm(app, G):
     def find(st, id, kinds, pending=True):
         for k in kinds:
             for r in st.list(k, limit=500):
-                if str(r.get("id")) == str(id or "") and (not pending or r.get("status") == "pending"):
+                if str(r.get("id")) == str(id or "") and (not pending or is_open_draft(r)):
                     return r
         return None
 
@@ -1263,7 +1293,7 @@ def register_crm(app, G):
             return deny
         st, ss = store(), settings_store()
         drafts = []
-        for r in st.list("draft", status="pending", limit=50):
+        for r in [x for x in st.list("draft", limit=200) if is_open_draft(x)][:50]:
             d = r.get("data") or {}
             tp = d.get("topic") or {}
             drafts.append({"id": r.get("id"), "created_at": r.get("created_at"), "article": d.get("article") or {},
@@ -1338,7 +1368,10 @@ def register_crm(app, G):
             return bad("slug_taken", 409, "כבר קיים באתר מאמר בכתובת '%s'. ערוך את הכתובת (slug) ואשר שוב." % art["slug"])
         # תפיסה: מסמנים בחנות קודם (PATCH מותנה ב-pending) ובודקים שוב — אישור שני במקביל מקבל 409
         tok = _os.urandom(8).hex()
-        claimed = st.set(did, status="publishing", data=dict(d, claim=tok), if_status="pending")
+        if r.get("status") == "publishing":    # תקוע — תופסים רק אם עדיין תקוע (updated_at ישן), כדי ששניים לא יתפסו יחד
+            claimed = st.set(did, status="publishing", data=dict(d, claim=tok), if_status="publishing", if_before=stale_cutoff())
+        else:
+            claimed = st.set(did, status="publishing", data=dict(d, claim=tok), if_status="pending")
         cur = find(st, did, ("draft",), pending=False) if claimed else None
         if not cur or cur.get("status") != "publishing" or (cur.get("data") or {}).get("claim") != tok:
             return bad("busy", 409, "הטיוטה כבר בטיפול או אושרה — רענן את המסך")

@@ -16,22 +16,30 @@ import site_api
 
 
 # --- חנויות מזויפות ---
+# אותה קבוצת סטטוסים כמו ה-check ב-remax-family/supabase/migrations/20261211_seo.sql
+ALLOWED = {"pending", "publishing", "approved", "rejected", "done"}
+from datetime import datetime as _DT, timezone as _TZ, timedelta as _TD
+def _now(): return _DT.now(_TZ.utc).isoformat()
 class FakeStore:
     rows, seq = [], 0
     def __init__(s, sb=None): pass
     def add(s, kind, data, key=None, status="pending"):
+        assert status in ALLOWED, "status not allowed by DB check: %s" % status
         FakeStore.seq += 1
         r = {"id": "id%d" % FakeStore.seq, "kind": kind, "key": key, "status": status, "data": json.loads(json.dumps(data)),
-             "created_at": "2026-12-%02dT03:00:00+00:00" % min(28, FakeStore.seq)}
+             "created_at": "2026-12-%02dT03:00:00+00:00" % min(28, FakeStore.seq), "updated_at": _now()}
         FakeStore.rows.append(r); return dict(r)
     def list(s, kind, status=None, limit=100, key=None):
         out = [json.loads(json.dumps(r)) for r in FakeStore.rows if r["kind"] == kind and (status is None or r["status"] == status)
                and (key is None or r["key"] == key)]
         return sorted(out, key=lambda r: r["created_at"], reverse=True)[:limit]
-    def set(s, id, status=None, data=None, if_status=None):
+    def set(s, id, status=None, data=None, if_status=None, if_before=None):
+        assert status is None or status in ALLOWED, "status not allowed by DB check: %s" % status
         for r in FakeStore.rows:
             if r["id"] == id:
                 if if_status is not None and r["status"] != if_status: return False
+                if if_before is not None and not r["updated_at"] < if_before: return False
+                r["updated_at"] = _now()
                 if status is not None: r["status"] = status
                 if data is not None: r["data"] = json.loads(json.dumps(data))
                 return True
@@ -212,11 +220,10 @@ ck(r.get_json()["ok"] and FakeSettings.puts[-1][2]["published_at"] == "2026-10-1
 # תפיסה במקביל: מישהו תפס את הטיוטה בין הבדיקה לסימון → 409 ובלי כתיבה לאתר
 d6 = FakeStore().add("draft", {"topic": {"key": "k6"}, "pack": PACK, "article": dict(ART, slug="s6")}, key="k6")
 orig_set = FakeStore.set
-def racing_set(self, id, status=None, data=None, if_status=None):
+def racing_set(self, id, status=None, data=None, if_status=None, if_before=None):
     if if_status == "pending":
         orig_set(self, id, status="publishing", data=dict(data or {}, claim="other"))
-        return orig_set(self, id, status=status, data=data, if_status=if_status)
-    return orig_set(self, id, status=status, data=data, if_status=if_status)
+    return orig_set(self, id, status=status, data=data, if_status=if_status, if_before=if_before)
 FakeStore.set = racing_set
 n_put = len(FakeSettings.puts)
 r = c.post("/v2/api/crm/seo/approve", json={"id": d6["id"]})
@@ -280,6 +287,35 @@ ck(c.get("/v2/api/crm/seo/article?slug=old-article", headers=H).status_code == 2
 for path, body in (("edit", {"slug": "old-article", "article": {"title": "x"}}), ("republish", {"slug": "old-article"})):
     ck(c.post("/v2/api/crm/seo/" + path, json=body, headers=H).status_code == 403, path)
 E.crm_access_for = orig
+
+# 19) [סבב תיקון 2] 'publishing' תקוע (updated_at לפני יותר מ-10 דק') → שוב ממתין, מוצג ואפשר לאשר; טרי → לא
+def row_of(i): return [x for x in FakeStore.rows if x["id"] == i][0]
+d8 = FakeStore().add("draft", {"topic": {"key": "k8"}, "pack": PACK, "article": dict(ART, slug="s8"), "claim": "dead"}, key="k8", status="publishing")
+d9 = FakeStore().add("draft", {"topic": {"key": "k9"}, "pack": PACK, "article": dict(ART, slug="s9"), "claim": "live"}, key="k9", status="publishing")
+row_of(d8["id"])["updated_at"] = (_DT.now(_TZ.utc) - _TD(minutes=11)).isoformat()
+ids = [x["id"] for x in c.get("/v2/api/crm/seo/state").get_json()["pending"]["drafts"]]
+ck(d8["id"] in ids and d9["id"] not in ids, ids)
+ck(c.post("/v2/api/crm/seo/approve", json={"id": d9["id"]}).status_code == 404, "fresh publishing not claimable")
+r = c.post("/v2/api/crm/seo/approve", json={"id": d8["id"]})
+ck(r.get_json()["ok"] and row_of(d8["id"])["status"] == "approved" and FakeSettings.puts[-1][1] == "s8", (r.get_json(), row_of(d8["id"])))
+ck(c.post("/v2/api/crm/seo/approve", json={"id": d8["id"]}).status_code == 404, "second approve of recovered draft")
+# שני מאשרים על טיוטה תקועה: השני (אחרי שהראשון רענן את updated_at) נכשל בתפיסה המותנית
+d10 = FakeStore().add("draft", {"topic": {"key": "k10"}, "pack": PACK, "article": dict(ART, slug="s10")}, key="k10", status="publishing")
+row_of(d10["id"])["updated_at"] = (_DT.now(_TZ.utc) - _TD(minutes=30)).isoformat()
+ck(FakeStore().set(d10["id"], status="publishing", data={"claim": "A"}, if_status="publishing", if_before=S.stale_cutoff()) is True, "first claim")
+ck(FakeStore().set(d10["id"], status="publishing", data={"claim": "B"}, if_status="publishing", if_before=S.stale_cutoff()) is False, "second claim")
+ck(S.is_open_draft({"status": "pending"}) and not S.is_open_draft({"status": "approved"})
+   and not S.is_open_draft({"status": "publishing", "updated_at": _now()}), "is_open_draft")
+# החנות המזויפת אוכפת את ה-check של ה-DB
+try:
+    FakeStore().add("draft", {}, status="weird"); ck(False, "should raise")
+except AssertionError as e:
+    ck("not allowed" in str(e), e)
+mig = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "remax-family", "supabase", "migrations", "20261211_seo.sql"), encoding="utf-8").read() \
+    if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "remax-family", "supabase", "migrations", "20261211_seo.sql")) else None
+if mig is not None:
+    m = re.search(r"status text not null default 'pending' check \(status in \(([^)]*)\)\)", mig)
+    ck(m and set(re.findall(r"'(\w+)'", m.group(1))) == ALLOWED, m and m.group(1))
 
 # 12) קליקים למאמר מתוך שורות GSC (נשמר בשבוע כ-article_pages)
 ap = S._article_pages([{"keys": ["q1", "https://refamily.co.il/%D7%9E%D7%93%D7%A8%D7%99%D7%9B%D7%99%D7%9D/abc"], "clicks": 2, "impressions": 30},
