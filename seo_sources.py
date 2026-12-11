@@ -26,12 +26,32 @@ def _default_get(url, **kw):
     return requests.get(url, **kw)
 
 
+def _fail(err):
+    last_error["gsc"] = err
+    return None, err
+
+
+def _token_err(r):
+    """invalid_grant (הרשאה בוטלה/פגה) מוחזר כמו שהוא — המסך מבקש לחבר מחדש; אחרת HTTP <קוד>."""
+    try:
+        if (r.json() or {}).get("error") == "invalid_grant":
+            return "invalid_grant"
+    except Exception:
+        pass
+    return "HTTP %s" % r.status_code
+
+
 def _b64(b):
     return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
 
 
 def gsc_token(sa_json, now, post=None):
     """טוקן גישה מ-service account (JWT RS256). כשל → None."""
+    return gsc_token_e(sa_json, now, post)[0]
+
+
+def gsc_token_e(sa_json, now, post=None):
+    """(טוקן, "") או (None, טקסט השגיאה). גם last_error נשמר."""
     post = post or _default_post
     try:
         from cryptography.hazmat.primitives import hashes, serialization
@@ -50,11 +70,12 @@ def gsc_token(sa_json, now, post=None):
                                       "assertion": signing + "." + _b64(sig)})
         if r.status_code != 200:
             log.warning("gsc_token: HTTP %s", r.status_code)
-            return None
-        return (r.json() or {}).get("access_token") or None
+            return _fail("HTTP %s" % r.status_code)
+        t = (r.json() or {}).get("access_token") or None
+        return (t, "") if t else _fail("no token")
     except Exception as e:
         log.warning("gsc_token failed: %s", type(e).__name__)
-        return None
+        return _fail(type(e).__name__)
 
 
 GSC_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -90,26 +111,32 @@ def gsc_exchange_code(client_id, client_secret, code, redirect_uri, post=None):
 
 def gsc_token_from_refresh(client_id, client_secret, refresh_token, post=None):
     """refresh token (OAuth של בעל המשרד) → טוקן גישה; כשל → None (ו-last_error)."""
+    return gsc_token_from_refresh_e(client_id, client_secret, refresh_token, post)[0]
+
+
+def gsc_token_from_refresh_e(client_id, client_secret, refresh_token, post=None):
+    """(טוקן, "") או (None, "invalid_grant" / "HTTP 400" / שם החריגה)."""
     post = post or _default_post
     try:
         r = post(GSC_TOKEN_URL, data={"grant_type": "refresh_token", "refresh_token": refresh_token,
                                       "client_id": client_id, "client_secret": client_secret})
         if r.status_code != 200:
             log.warning("gsc_token_from_refresh: HTTP %s", r.status_code)
-            last_error["gsc"] = "HTTP %s" % r.status_code
-            return None
+            return _fail(_token_err(r))
         t = (r.json() or {}).get("access_token") or None
-        if not t:
-            last_error["gsc"] = "no token"
-        return t
+        return (t, "") if t else _fail("no token")
     except Exception as e:
         log.warning("gsc_token_from_refresh failed: %s", type(e).__name__)
-        last_error["gsc"] = type(e).__name__
-        return None
+        return _fail(type(e).__name__)
 
 
 def gsc_rows(site, start, end, dims, token, post=None):
     """שורות GSC; כשל HTTP/חריגה → None (ו-last_error), [] רק בתשובת 200 ריקה."""
+    return gsc_rows_e(site, start, end, dims, token, post)[0]
+
+
+def gsc_rows_e(site, start, end, dims, token, post=None):
+    """(שורות, "") או (None, "HTTP 403" / שם החריגה) — השגיאה מוחזרת מהקריאה עצמה (בלי מצב משותף בין threads)."""
     post = post or _default_post
     try:
         url = GSC_API + quote(site, safe="") + "/searchAnalytics/query"
@@ -117,19 +144,17 @@ def gsc_rows(site, start, end, dims, token, post=None):
                  json={"startDate": start, "endDate": end, "dimensions": list(dims), "rowLimit": 1000})
         if r.status_code != 200:
             log.warning("gsc_rows: HTTP %s", r.status_code)
-            last_error["gsc"] = "HTTP %s" % r.status_code
-            return None
+            return _fail("HTTP %s" % r.status_code)
         out = []
         for x in (r.json() or {}).get("rows") or []:
             out.append({"keys": list(x.get("keys") or []), "clicks": x.get("clicks", 0),
                         "impressions": x.get("impressions", 0), "ctr": x.get("ctr", 0),
                         "position": x.get("position", 0)})
         last_error["gsc"] = ""
-        return out
+        return out, ""
     except Exception as e:
         log.warning("gsc_rows failed: %s", type(e).__name__)
-        last_error["gsc"] = type(e).__name__
-        return None
+        return _fail(type(e).__name__)
 
 
 def bing_query_stats(site, key, get=None):

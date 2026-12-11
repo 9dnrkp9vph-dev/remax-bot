@@ -624,26 +624,60 @@ def _google_client():
     return (_os.environ.get("GOOGLE_CLIENT_ID") or "").strip(), (_os.environ.get("GOOGLE_CLIENT_SECRET") or "").strip()
 
 
+RECONNECT = "שגיאה — חבר מחדש"           # refresh token בוטל/פג (invalid_grant)
+BROKEN = "מחובר אבל לא ניתן להשתמש — חבר מחדש"
+
+
+def _gsc_fernet(secret=None):
+    """מפתח Fernet נגזר מ-GOOGLE_CLIENT_SECRET (sha256 → 32 בתים). בלי סוד → None."""
+    secret = secret if secret is not None else _google_client()[1]
+    if not secret:
+        return None
+    import base64 as _b64m, hashlib as _hl
+    from cryptography.fernet import Fernet
+    return Fernet(_b64m.urlsafe_b64encode(_hl.sha256(b"effie-seo-gsc-v1:" + secret.encode()).digest()))
+
+
+def gsc_encrypt(token):
+    f = _gsc_fernet()
+    return f.encrypt(token.encode()).decode() if f else None
+
+
+def gsc_decrypt(enc):
+    """מפוענח או None (סוד חסר/הוחלף, טקסט פגום)."""
+    try:
+        f = _gsc_fernet()
+        return f.decrypt(str(enc).encode()).decode() if f else None
+    except Exception:
+        return None
+
+
 def _gsc_oauth_rec(G):
-    """v2_seo_gsc בקונפיג ({refresh_token, by, at}) או {} — לעולם לא יוצא לדפדפן/ללוג."""
+    """v2_seo_gsc בקונפיג ({refresh_enc, by, at}) או {} — הטוקן מוצפן; לעולם לא יוצא לדפדפן/ללוג."""
     try:
         r = (G["_load_config"]() or {}).get("v2_seo_gsc") or {}
     except Exception:
         r = {}
-    return r if isinstance(r, dict) and r.get("refresh_token") else {}
+    return r if isinstance(r, dict) and r.get("refresh_enc") else {}
 
 
 def gsc_auth(G, now):
-    """(mode, get_token): 'oauth' (חשבון Google של בעל המשרד) גובר על 'service' (GSC_SA_JSON); אחרת ('none', None)."""
+    """(mode, get_token→(טוקן, שגיאה)): 'oauth' (חשבון Google של בעל המשרד) גובר על 'service' (GSC_SA_JSON);
+    חיבור שמור שאי אפשר להשתמש בו (סוד חסר/הוחלף) → service אם יש, אחרת 'broken'; אחרת ('none', None)."""
     cid, csec = _google_client()
     rec = _gsc_oauth_rec(G)
-    if rec and cid and csec:
-        rt = rec["refresh_token"]
-        return "oauth", lambda: _S.gsc_token_from_refresh(cid, csec, rt)
+    rt = gsc_decrypt(rec["refresh_enc"]) if rec and cid and csec else None
+    if rt:
+        return "oauth", lambda: _S.gsc_token_from_refresh_e(cid, csec, rt)
     sa = (_os.environ.get("GSC_SA_JSON") or "").strip()
     if sa:
-        return "service", lambda: _S.gsc_token(sa, _il(now).timestamp())
-    return "none", None
+        return "service", lambda: _S.gsc_token_e(sa, _il(now).timestamp())
+    return ("broken" if rec else "none"), None
+
+
+def gsc_token_error(err):
+    """טקסט סטטוס למסך/למייל מתוך שגיאת טוקן."""
+    return RECONNECT if err == "invalid_grant" else "%s (%s)" % (ERROR, (err or "token")[:40])
 
 
 def default_srcs(G, now):
@@ -658,12 +692,12 @@ def default_srcs(G, now):
 
         def gsc(start, end, dims):
             if "v" not in tok:
-                tok["v"] = get_tok()
+                tok["v"], tok["e"] = get_tok()
             if not tok["v"]:
-                raise SourceError(_S.last_error.get("gsc") or "token")
-            rows = _S.gsc_rows(site, start, end, dims, tok["v"])
+                raise SourceError(RECONNECT if tok["e"] == "invalid_grant" else (tok["e"] or "token"))
+            rows, err = _S.gsc_rows_e(site, start, end, dims, tok["v"])
             if rows is None:
-                raise SourceError(_S.last_error.get("gsc") or "error")
+                raise SourceError(err or "error")
             return rows
         out["gsc"] = gsc
     if key:
@@ -1031,7 +1065,7 @@ def weekly_run(G, now, store, srcs):
             w["sources"][name] = CONNECTED
             return v
         except SourceError as e:
-            w["sources"][name] = "%s (%s)" % (ERROR, str(e)[:40])
+            w["sources"][name] = str(e) if str(e) == RECONNECT else "%s (%s)" % (ERROR, str(e)[:40])
         except Exception as e:
             w["sources"][name] = ERROR
             lg.warning("seo weekly %s failed: %s", name, type(e).__name__)
@@ -1342,8 +1376,11 @@ def gsc_state_take(st, now=None):
 def gsc_public(G):
     """מצב החיבור לדפדפן — בלי סודות."""
     mode, _ = gsc_auth(G, _time.time())
-    rec = _gsc_oauth_rec(G) if mode == "oauth" else {}
-    return {"connected": mode != "none", "mode": mode, "by": str(rec.get("by") or ""), "at": str(rec.get("at") or "")}
+    rec = _gsc_oauth_rec(G)
+    if rec and mode != "oauth":
+        mode = "broken"        # חיבור שמור שאי אפשר להשתמש בו (גם אם יש חשבון שירות כגיבוי)
+    return {"connected": mode in ("oauth", "service"), "mode": mode, "stored": bool(rec),
+            "by": str(rec.get("by") or ""), "at": str(rec.get("at") or "")}
 
 
 def gsc_page(title, msg, ok=True):
@@ -1720,7 +1757,10 @@ def register_crm(app, G):
             return page("החיבור נכשל", "Google לא אישר את הקוד. נסו שוב ממסך קידום האתר.", False, 502)
         if not res.get("refresh_token"):
             return page("החיבור לא הושלם", "Google לא החזיר הרשאה קבועה. היכנסו ל-myaccount.google.com/permissions, הסירו את הגישה של האפליקציה, ואז לחצו שוב על 'חבר את Search Console'.", False, 400)
-        val = {"refresh_token": res["refresh_token"], "by": rec["who"], "at": _now_iso()}
+        enc = gsc_encrypt(res["refresh_token"])
+        if not enc:
+            return page("החיבור נכשל", "חיבור Google לא מוגדר בשרת.", False, 500)
+        val = {"refresh_enc": enc, "by": rec["who"], "at": _now_iso()}
 
         def fn(cfg):
             cfg["v2_seo_gsc"] = dict(val)
@@ -1744,16 +1784,14 @@ def register_crm(app, G):
             return deny
         mode, get_tok = gsc_auth(G, _time.time())
         if not get_tok:
-            return jsonify({"ok": False, "status": NOT_CONNECTED, "clicks": 0, "mode": mode})
-        tok = get_tok()
+            return jsonify({"ok": False, "status": BROKEN if mode == "broken" else NOT_CONNECTED, "clicks": 0, "mode": mode})
+        tok, err = get_tok()
         if not tok:
-            return jsonify({"ok": False, "status": "%s (%s)" % (ERROR, (_S.last_error.get("gsc") or "token")[:40]),
-                            "clicks": 0, "mode": mode})
+            return jsonify({"ok": False, "status": gsc_token_error(err), "clicks": 0, "mode": mode})
         end = _dt.datetime.now(_IL).date() - _dt.timedelta(days=GSC_LAG_DAYS)
-        rows = _S.gsc_rows(_gsc_site(), (end - _dt.timedelta(days=6)).isoformat(), end.isoformat(), ["date"], tok)
+        rows, err = _S.gsc_rows_e(_gsc_site(), (end - _dt.timedelta(days=6)).isoformat(), end.isoformat(), ["date"], tok)
         if rows is None:
-            return jsonify({"ok": False, "status": "%s (%s)" % (ERROR, (_S.last_error.get("gsc") or "error")[:40]),
-                            "clicks": 0, "mode": mode})
+            return jsonify({"ok": False, "status": "%s (%s)" % (ERROR, (err or "error")[:40]), "clicks": 0, "mode": mode})
         clicks = int(sum(_num(r.get("clicks")) or 0 for r in rows))
         return jsonify({"ok": True, "status": CONNECTED, "clicks": clicks, "mode": mode})
 
@@ -1970,12 +2008,13 @@ var GT=null;
 function gscCard(){var g=S.gsc||{},st;
  if(g.mode==='oauth')st='<span class="chip ok">מחובר</span>'+esc((g.by?'חובר ע"י '+g.by:'')+(g.at?(g.by?' · ':'')+dmy(g.at):''));
  else if(g.mode==='service')st='<span class="chip ok">מחובר</span>דרך חשבון שירות';
+ else if(g.mode==='broken')st='<span class="chip off">מחובר אבל לא ניתן להשתמש — חבר מחדש</span>';
  else st='<span class="chip off">לא מחובר</span>';
  var h='<div class="card" id="gscCard"><h2 class="sec">Search Console</h2><div style="min-height:28px">'+st+'</div>'+
   '<div class="mut" style="margin-top:6px">החיבור בחשבון Google שלך, קריאה בלבד — הסוכן קורא קליקים, הופעות ושאילתות.</div><div class="acts">';
- if(S.me.edit)h+='<button class="btn pri" onclick="gscStart()">'+(g.mode==='oauth'?'חבר מחדש':'חבר את Search Console')+'</button>';
+ if(S.me.edit)h+='<button class="btn pri" onclick="gscStart()">'+(g.stored?'חבר מחדש':'חבר את Search Console')+'</button>';
  h+='<button class="btn" onclick="gscTest()">בדוק חיבור</button>';
- if(S.me.edit&&g.mode==='oauth')h+='<button class="btn" onclick="gscOff()">נתק</button>';
+ if(S.me.edit&&g.stored)h+='<button class="btn" onclick="gscOff()">נתק</button>';
  h+='</div>';
  if(GT)h+='<div class="'+(GT.ok?'chip ok':'warn')+'" id="gscRes" style="margin-top:12px;display:inline-block">'+esc(GT.ok?'החיבור תקין · '+num(GT.clicks)+' קליקים ב-7 הימים האחרונים':(GT.status||'שגיאה'))+'</div>';
  return h+'</div>';}

@@ -366,12 +366,12 @@ ck(ap == {"abc": [3, 35]}, ap)
 # 22) חיבור Search Console ב-OAuth (חשבון Google של בעל המשרד)
 from urllib.parse import urlsplit, parse_qs
 SRC = S._S
-_o = {k: getattr(SRC, k) for k in ("gsc_exchange_code", "gsc_token_from_refresh", "gsc_rows", "gsc_token")}
+_o = {k: getattr(SRC, k) for k in ("gsc_exchange_code", "gsc_token_from_refresh_e", "gsc_rows_e", "gsc_token_e")}
 for k in ("GSC_SA_JSON", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GSC_SITE"):
     os.environ.pop(k, None)
 CFG.pop("v2_seo_gsc", None)
 j = c.get("/v2/api/crm/seo/state").get_json()
-ck(j["gsc"] == {"connected": False, "mode": "none", "by": "", "at": ""}, j["gsc"])
+ck(j["gsc"] == {"connected": False, "mode": "none", "stored": False, "by": "", "at": ""}, j["gsc"])
 r = c.post("/v2/api/crm/seo/gsc/start", json={})
 ck(r.status_code == 400 and r.get_json()["msg"] and "GOOGLE_CLIENT_ID" in r.get_json()["msg"], r.get_json())
 ck(c.post("/v2/api/crm/seo/gsc/test", json={}).get_json() == {"ok": False, "status": "לא מחובר", "clicks": 0, "mode": "none"}, "none")
@@ -392,7 +392,9 @@ r = c.get("/v2/crm/seo/gsc/callback?code=CODE1&state=" + st1); body = r.get_data
 ck(r.status_code == 200 and "Search Console חובר" in body and 'dir="rtl"' in body and 'href="/v2/crm/seo"' in body, body[:300])
 ck("RT-SECRET-1" not in body and "AT-1" not in body and "csec-test" not in body, "no token in page")
 ck(EXC[-1] == ("cid-test", "csec-test", "CODE1", "https://bot.test/v2/crm/seo/gsc/callback"), EXC)
-ck(CFG["v2_seo_gsc"]["refresh_token"] == "RT-SECRET-1" and CFG["v2_seo_gsc"]["by"] == "אייל שמול" and CFG["v2_seo_gsc"]["at"], CFG["v2_seo_gsc"])
+ck(set(CFG["v2_seo_gsc"]) == {"refresh_enc", "by", "at"} and CFG["v2_seo_gsc"]["by"] == "אייל שמול" and CFG["v2_seo_gsc"]["at"], CFG["v2_seo_gsc"])
+ck("RT-SECRET-1" not in json.dumps(CFG, ensure_ascii=False), "plaintext token in config")
+ck(S.gsc_decrypt(CFG["v2_seo_gsc"]["refresh_enc"]) == "RT-SECRET-1", "round-trip")
 ck(any("קידום האתר — Search Console חובר" in str(a) and "אייל שמול" in str(a) for a in LOG), LOG[-1:])
 ck(not any("RT-SECRET-1" in str(a) for a in LOG), "no token in log")
 # state משומש / לא ידוע / פג
@@ -419,31 +421,47 @@ ck("RT-SECRET-1" not in json.dumps(j, ensure_ascii=False), "no token in state")
 # בדיקת חיבור: מחובר / 403 / טוקן שנכשל
 TR, QR = [], []
 def fake_refresh(cid, csec, rt, post=None):
-    TR.append(rt); return "AT-OK"
+    TR.append(rt); return "AT-OK", ""
 def fake_rows(site, start, end, dims, token, post=None):
-    QR.append((site, start, end, dims, token)); SRC.last_error["gsc"] = ""
-    return [{"keys": ["2026-12-01"], "clicks": 4}, {"keys": ["2026-12-02"], "clicks": 6}]
-SRC.gsc_token_from_refresh = fake_refresh; SRC.gsc_rows = fake_rows
+    QR.append((site, start, end, dims, token))
+    return [{"keys": ["2026-12-01"], "clicks": 4}, {"keys": ["2026-12-02"], "clicks": 6}], ""
+SRC.gsc_token_from_refresh_e = fake_refresh; SRC.gsc_rows_e = fake_rows
 j = c.post("/v2/api/crm/seo/gsc/test", json={}).get_json()
 ck(j == {"ok": True, "status": "מחובר", "clicks": 10, "mode": "oauth"}, j)
 ck(TR == ["RT-SECRET-1"] and QR[-1][0] == "sc-domain:refamily.co.il" and QR[-1][3] == ["date"] and QR[-1][4] == "AT-OK", QR)
 d0, d1_ = _DT.fromisoformat(QR[-1][1]), _DT.fromisoformat(QR[-1][2])
 ck((d1_ - d0).days == 6, QR[-1])
-SRC.gsc_rows = lambda *a, **k: (SRC.last_error.__setitem__("gsc", "HTTP 403"), None)[1]
+SRC.gsc_rows_e = lambda *a, **k: (None, "HTTP 403")
 ck(c.post("/v2/api/crm/seo/gsc/test", json={}).get_json() == {"ok": False, "status": "שגיאה (HTTP 403)", "clicks": 0, "mode": "oauth"}, "403")
-SRC.gsc_token_from_refresh = lambda *a, **k: (SRC.last_error.__setitem__("gsc", "HTTP 400"), None)[1]
+SRC.gsc_token_from_refresh_e = lambda *a, **k: (None, "HTTP 400")
 ck(c.post("/v2/api/crm/seo/gsc/test", json={}).get_json()["status"] == "שגיאה (HTTP 400)", "refresh failed")
+SRC.gsc_token_from_refresh_e = lambda *a, **k: (None, "invalid_grant")
+ck(c.post("/v2/api/crm/seo/gsc/test", json={}).get_json()["status"] == "שגיאה — חבר מחדש", "revoked")
+try:
+    S.default_srcs({"_load_config": lambda: CFG, "_sbdb": None}, 0)["gsc"]("a", "b", ["date"]); ck(False, "no raise")
+except S.SourceError as e:
+    ck(str(e) == "שגיאה — חבר מחדש", str(e))
+# סוד חסר/הוחלף → מצב 'broken', כפתור ניתוק נשאר
+os.environ["GOOGLE_CLIENT_SECRET"] = "rotated"
+j = c.get("/v2/api/crm/seo/state").get_json()["gsc"]
+ck(j["mode"] == "broken" and j["stored"] and not j["connected"], j)
+ck(c.post("/v2/api/crm/seo/gsc/test", json={}).get_json()["status"] == "מחובר אבל לא ניתן להשתמש — חבר מחדש", "broken test")
+os.environ["GOOGLE_CLIENT_SECRET"] = "csec-test"
+os.environ.pop("GOOGLE_CLIENT_ID")
+ck(c.get("/v2/api/crm/seo/state").get_json()["gsc"]["mode"] == "broken", "no client id → broken")
+os.environ["GOOGLE_CLIENT_ID"] = "cid-test"
 # מקורות ברירת מחדל: OAuth גובר על חשבון שירות; בלי OAuth → חשבון שירות
 os.environ["GSC_SA_JSON"] = '{"client_email":"sa-test","private_key":"x"}'
 SA_CALLS = []
-SRC.gsc_token = lambda sa, now, post=None: (SA_CALLS.append(1), "AT-SA")[1]
-SRC.gsc_token_from_refresh = fake_refresh; SRC.gsc_rows = fake_rows
+SRC.gsc_token_e = lambda sa, now, post=None: (SA_CALLS.append(1), ("AT-SA", ""))[1]
+SRC.gsc_token_from_refresh_e = fake_refresh; SRC.gsc_rows_e = fake_rows
 G0 = {"_load_config": lambda: CFG, "_sbdb": None}
 ck(S.gsc_auth(G0, 0)[0] == "oauth", "oauth wins")
 rows = S.default_srcs(G0, _DT.now().timestamp())["gsc"]("2026-12-01", "2026-12-07", ["query"])
 ck(rows and QR[-1][4] == "AT-OK" and not SA_CALLS, (QR[-1], SA_CALLS))
 os.environ.pop("GOOGLE_CLIENT_ID")
 ck(S.gsc_auth(G0, 0)[0] == "service", "no client → service")
+ck(c.get("/v2/api/crm/seo/state").get_json()["gsc"]["mode"] == "broken", "stored-unusable shown even with SA")
 os.environ["GOOGLE_CLIENT_ID"] = "cid-test"
 # צופה לא מתחיל/מנתק; בדיקה מותרת
 E.crm_access_for = lambda *a, **k: {"owner": False, "email": "viewer@test.local", "modules": ["seo"], "scope": "all",
@@ -454,13 +472,13 @@ ck(c.post("/v2/api/crm/seo/gsc/test", json={}, headers=H).status_code == 200, "v
 E.crm_access_for = orig
 # ניתוק
 r = c.post("/v2/api/crm/seo/gsc/disconnect", json={}); j = r.get_json()
-ck(j["ok"] and "v2_seo_gsc" not in CFG and j["gsc"]["mode"] == "service", j)
+ck(j["ok"] and "v2_seo_gsc" not in CFG and j["gsc"]["mode"] == "service" and not j["gsc"]["stored"], j)
 ck(any("קידום האתר — Search Console נותק" in str(a) for a in LOG), LOG[-1:])
 os.environ.pop("GSC_SA_JSON")
 ck(c.get("/v2/api/crm/seo/state").get_json()["gsc"]["mode"] == "none", "none after")
 # הדף — כרטיס Search Console
 page = c.get("/v2/crm/seo").get_data(as_text=True)
-ck("gscCard" in page and "חבר את Search Console" in page and "בדוק חיבור" in page and "gsc/disconnect" in page, "page card")
+ck("gscCard" in page and "מחובר אבל לא ניתן להשתמש" in page and "חבר את Search Console" in page and "בדוק חיבור" in page and "gsc/disconnect" in page, "page card")
 for k, v in _o.items():
     setattr(SRC, k, v)
 for k in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "APP_BASE_URL"):

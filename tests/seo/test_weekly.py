@@ -253,6 +253,12 @@ ck(w12["status"] == "done" and w12["data"]["sources"]["gsc"] == "שגיאה (HTT
 ck(w12["data"]["gsc"] is None and len(m12) == 1, w12["data"]["gsc"])
 ck("Search Console: שגיאה (HTTP 403)" in m12[0][2] and "Search Console: שגיאה (HTTP 403)" in m12[0][1], m12[0][2])
 ck("Bing: שגיאה (HTTP 500)" in m12[0][2], m12[0][2])
+# הרשאה בוטלה (invalid_grant) → "שגיאה — חבר מחדש" כמו שהוא
+def gsc_revoked(start, end, dims):
+    raise A.SourceError(A.RECONNECT)
+m12b, s12b = [], FakeStore()
+A.weekly_run(mkG(m12b), SUN, s12b, srcs(gsc=gsc_revoked))
+ck(s12b.list("week")[0]["data"]["sources"]["gsc"] == "שגיאה — חבר מחדש", s12b.list("week")[0]["data"]["sources"])
 # default_srcs: None מהמקור → SourceError עם הסטטוס
 import seo_sources as S
 os.environ["BING_WMT_KEY"] = "K"
