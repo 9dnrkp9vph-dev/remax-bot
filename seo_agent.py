@@ -185,9 +185,19 @@ def data_pack(deals, listings, city, nb, now, nb_of=None):
 
 
 # ── בחירת נושא ──────────────────────────────────────────────────────────────
-def _topic_slug(audience, city, nb, tid):
-    place = REGION if city == REGION else ("%s-%s" % (nb, city) if nb else city)
-    return "%s-%s-%s" % (audience, slug(place), tid)
+_SLUG_TPL = {"worth": "כמה שווה דירה ב{place}", "prices": "מחירי עסקאות ב{city} {year}",
+             "ask-vs-deal": "מחיר מבוקש מול מחיר עסקה בקריות", "how-sell": "איך מוכרים דירה בקריות",
+             "nb-guide": "מדריך שכונת {nb} {city}", "rooms": "דירות לפי חדרים ב{city}"}
+
+
+def _topic_slug(audience, city, nb, tid, year=""):
+    """כתובת בעברית (אותה slug של האתר): נושא + מקום. בלי חלקים משתנים מלבד שנה במחירי עסקאות —
+    כתובת אחת לכל מפתח נושא (tid|city|nb)."""
+    place = REGION if city == REGION else ("%s %s" % (nb, city) if nb else city)
+    tpl = _SLUG_TPL.get(tid)
+    if not tpl:
+        return "%s-%s-%s" % (audience, slug(place), tid)
+    return slug(tpl.format(place=place, city=city or "", nb=nb or "", year=year or ""))
 
 
 def _short(city):
@@ -226,13 +236,13 @@ def pick_topics(opps, existing_slugs, rejected_keys, packs, k=2):
                     continue
                 rooms = max(pack["by_rooms"], key=lambda x: x[1])[0]
             key = "%s|%s|%s" % (t["id"], city, nb or "")
-            sl = _topic_slug(t["audience"], city, nb, t["id"])
+            sl = _topic_slug(t["audience"], city, nb, t["id"], pack.get("year") or "")
             if key in rejected or sl in existing:
                 continue
             title = t["tpl"].format(place=pack.get("place") or city, city=city, nb=nb or "",
                                     year=pack.get("year") or "", rooms=rooms or "")
             cands.append({"key": key, "id": t["id"], "audience": t["audience"], "city": city, "nb": nb,
-                          "rooms": rooms, "title": title, "slug": sl, "pack": pack,
+                          "rooms": rooms, "year": pack.get("year") or "", "title": title, "slug": sl, "pack": pack,
                           "score": _score(opps, city, nb), "n": pack.get("n_deals_12m") or 0})
     cands.sort(key=lambda c: (-c["score"], -c["n"], c["key"]))
     out = []
@@ -244,12 +254,16 @@ def pick_topics(opps, existing_slugs, rejected_keys, packs, k=2):
 
 
 # ── בדיקות טקסט ─────────────────────────────────────────────────────────────
-_NUM_RE = re.compile(r"(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)"
-                     r"(\s*(?:מיליון|מליון|אלף|אחוזים|אחוז|%)|(?:M|K)(?![A-Za-z])|\s*מ[׳'](?!ר))?"
+_BIG_UNIT = r"(?:מיליארד|מיליון|מליון|מיל[׳']|אלף|M(?![A-Za-z])|K(?![A-Za-z])|מ[׳'](?!ר))"
+# '2,4 מיליון' — פסיק עשרוני (1–2 ספרות ואז יחידה, או טווח שאחריו מספר) ; '1,900,000' — מפריד אלפים
+_NUM_RE = re.compile(r"(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+,\d{1,2}(?=\s*" + _BIG_UNIT +
+                     r"|\s*(?:-|–|—|עד|ו?ל-?)\s*\d)|\d+(?:\.\d+)?)"
+                     r"(\s*(?:מיליארד|מיליון|מליון|מיל[׳']|אלף|אחוזים|אחוז|%)|(?:M|K)(?![A-Za-z])|\s*מ[׳'](?!ר))?"
                      r"(\s*(?:חדרים|חדר|חד'|חד׳))?")
 _HALF_RE = re.compile(r"חצי\s+(?:מיליון|מליון)")
 _RANGE_SEP = re.compile(r"^\s*(?:-|–|—|עד|ו?ל-?|ל)\s*$")
-_SCALE = {"מיליון": 1_000_000, "מליון": 1_000_000, "M": 1_000_000, "מ׳": 1_000_000, "מ'": 1_000_000,
+_SCALE = {"מיליארד": 1_000_000_000, "מיליון": 1_000_000, "מליון": 1_000_000, "M": 1_000_000, "מ׳": 1_000_000, "מ'": 1_000_000,
+          "מיל׳": 1_000_000, "מיל'": 1_000_000,
           "אלף": 1000, "K": 1000}
 
 
@@ -288,7 +302,7 @@ def numbers_ok(text, pack):
             tk["unit"] = nx["unit"]
     for tk in toks:
         raw, unit = tk["raw"], tk["unit"]
-        v = float(raw.replace(",", ""))
+        v = float(raw.replace(",", ".") if re.fullmatch(r"\d+,\d{1,2}", raw) else raw.replace(",", ""))
         label = raw + (" " + unit if unit and unit not in ("%", "M", "K") else unit)
         if unit in ("%", "אחוז", "אחוזים"):
             if not isinstance(gap, (int, float)) or abs(v - gap) > 1:
@@ -441,7 +455,8 @@ def write_draft(topic, pack, claude_post, existing_titles):
     if any(_tnorm(t) == tn or difflib.SequenceMatcher(None, _tnorm(t), tn).ratio() >= 0.92 for t in existing_titles or ()):
         res["reason"] = "dup_title"
         return res
-    art.update(slug=topic.get("slug") or _topic_slug(topic.get("audience"), topic.get("city"), topic.get("nb"), topic.get("id")),
+    art.update(slug=topic.get("slug") or _topic_slug(topic.get("audience"), topic.get("city"), topic.get("nb"), topic.get("id"),
+                                                      topic.get("year") or ""),
                city=topic.get("city") or "", nb=topic.get("nb") or "", audience=topic.get("audience") or "")
     res.update(ok=True, article=art)
     return res
@@ -467,6 +482,7 @@ GSC_LAG_DAYS = 3             # נתוני Search Console מגיעים באיחו
 MAX_TITLES = 3
 CONTACT_PREFIXES = ("לחיצה מהאתר — ", "פנייה מהאתר — ", "ליד מהאתר")   # כמו _CRM_SITE_CONTACT ב-effie_v2
 NOT_CONNECTED, CONNECTED, ERROR = "לא מחובר", "מחובר", "שגיאה"
+TITLE_COOLDOWN_WEEKS = 8      # כותרת שאושרה/נדחתה — לא מוצעת שוב לאותו נתיב 8 שבועות
 STALE_MIN = 60               # שורת week שתקועה ב-running יותר מזה — התהליך מת; לוקחים מחדש
 
 
@@ -925,6 +941,21 @@ def _reap_stale(store, wk, t):
             store.set(r.get("id"), status="rejected", data=dict(d, stale=True, reaped=t.isoformat()))
 
 
+def _send_mail(G, subject, html, text, to):
+    """שליחה דרך _report_send_email_raw ורישום משלנו ביומן ('קידום האתר — מייל נשלח'), כי העטיפה
+    _report_send_email רושמת כל נושא בלי 'שבועי' כ'דוח יומי — נשלח' (ועם 'שבועי' — כסיכום היעדים השבועי)."""
+    raw = G.get("_report_send_email_raw")
+    if not raw:
+        return G["_report_send_email"](subject, html, text, to=to)
+    res = raw(subject, html, text, to=to)
+    try:
+        G["_log_activity"]("מייל", "system", "", "קידום האתר — מייל " + ("נשלח" if res and res[0] else "נכשל"),
+                           str(subject)[:200])
+    except Exception:
+        pass
+    return res
+
+
 def weekly_run(G, now, store, srcs):
     """פעם בשבוע ISO, ביום ראשון מ-05:00. מחזיר {"ran", "reason"?, "week", ...}. כשל במקור אחד לא מפיל את השאר."""
     t = _il(now)
@@ -1012,6 +1043,12 @@ def weekly_run(G, now, store, srcs):
     # 3) הצעות כותרת — עד 3 עמודים עם CTR נמוך (בלי query string; לא שוב כשכבר ממתינה הצעה לאותו נתיב)
     def _titles():
         pending_t = {r.get("key") for r in store.list("title", status="pending", limit=200)}
+        cut = t - _dt.timedelta(weeks=TITLE_COOLDOWN_WEEKS)   # אושרה/נדחתה לאחרונה — לא מציעים שוב
+        for st_ in ("approved", "rejected"):
+            for r in store.list("title", status=st_, limit=500):
+                ts_ = _ts(r.get("updated_at") or r.get("created_at"))
+                if ts_ is None or ts_ >= cut:
+                    pending_t.add(r.get("key"))
         done_t = 0
         for it in opps.get("low_ctr") or []:
             if done_t >= MAX_TITLES or not claude:
@@ -1078,7 +1115,7 @@ def weekly_run(G, now, store, srcs):
                                             "titles": len(store.list("title", status="pending", limit=200))}) or {}
 
     # 6) מייל
-    link = (_os.environ.get("APP_BASE_URL") or "").rstrip("/") + "/v2/crm/seo"
+    link = (_os.environ.get("APP_BASE_URL") or "https://remax-bot.onrender.com").rstrip("/") + "/v2/crm/seo"
     try:
         office = ((G["_load_config"]() or {}).get("v2_office") or {}).get("name") or ""
     except Exception:
@@ -1087,7 +1124,7 @@ def weekly_run(G, now, store, srcs):
     try:
         subject, html, text = render_email(w, link, office)
         to = ",".join(G["_report_recipients"]() or [])
-        res = G["_report_send_email"](subject, html, text, to=to or None)
+        res = _send_mail(G, subject, html, text, to or None)
         mail = {"ok": bool(res and res[0]), "msg": str((res or ["", ""])[1])[:200]}
     except Exception as e:
         mail = {"ok": False, "msg": type(e).__name__}
@@ -1313,6 +1350,10 @@ def register_crm(app, G):
                         "published_at": d.get("published_at") or "", "approved_by": d.get("approved_by") or "",
                         "clicks": pg[0], "impressions": pg[1]})
         pub.sort(key=lambda x: str(x["published_at"]), reverse=True)
+        tov = next(((x.get("data") or {}) for x in ss.all() if x.get("kind") == "seo" and x.get("key") == "titles"), {})
+        overrides = sorted(({"page": k, "title": (v or {}).get("title") or "", "desc": (v or {}).get("desc") or ""}
+                            for k, v in (tov.items() if isinstance(tov, dict) else []) if isinstance(v, dict)),
+                           key=lambda x: x["page"])
         try:
             ai = _ai_summary(st, _dt.datetime.now(_IL).date()) or {}
         except Exception:
@@ -1321,7 +1362,7 @@ def register_crm(app, G):
         return jsonify({"ok": True,
                         "me": {"name": who(ctx), "edit": bool(ctx.get("edit")) and not ctx.get("agent_key")},
                         "pending": {"drafts": drafts, "titles": titles},
-                        "published": pub, "site_ok": bool(ss.available),
+                        "published": pub, "title_overrides": overrides, "site_ok": bool(ss.available),
                         "site_base": (_os.environ.get("SITE_BASE_URL") or "https://refamily.co.il").rstrip("/"),
                         "status": {"weeks": weeks, "top_queries": latest.get("top_queries") or [],
                                    "ai_queries": ai.get("queries") or (latest.get("ai") or {}).get("queries") or [],
@@ -1504,6 +1545,28 @@ def register_crm(app, G):
         log(ctx, "קידום האתר — כותרת אושרה: " + path, t)
         return jsonify({"ok": True})
 
+    @app.route("/v2/api/crm/seo/title_remove", methods=["POST"])
+    def v2_api_crm_seo_title_remove():
+        """הסרת כותרת שאושרה (דריסה פעילה באתר) — העמוד חוזר לכותרת הרגילה שלו."""
+        ctx, deny = guard(edit=True)
+        if deny:
+            return deny
+        path = str((request.get_json(silent=True) or {}).get("path") or "")
+        ss = settings_store()
+        rows = ss.all()
+        if not ss.available:
+            return bad("store", 502, "לא הצלחתי לקרוא את הגדרות האתר — נסה שוב")
+        cur = next(((x.get("data") or {}) for x in rows if x.get("kind") == "seo" and x.get("key") == "titles"), {})
+        cur = dict(cur) if isinstance(cur, dict) else {}
+        if path not in cur:
+            return bad("not_found", 404, "אין כותרת פעילה לעמוד הזה")
+        prev = cur.pop(path)
+        old_t = str(prev.get("title") or "") if isinstance(prev, dict) else ""
+        if not ss.put("seo", "titles", cur, by=who(ctx)):
+            return bad("store", 502, "השמירה באתר נכשלה — נסה שוב")
+        log(ctx, "קידום האתר — כותרת הוסרה: " + path, old_t)
+        return jsonify({"ok": True})
+
     @app.route("/v2/api/crm/seo/hide", methods=["POST"])
     def v2_api_crm_seo_hide():
         ctx, deny = guard(edit=True)
@@ -1622,25 +1685,20 @@ h2.sec{font-size:18px;font-weight:800;margin:6px 0 10px}.grid2{display:grid;grid
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
-function inl(s){var out='',re=/\[([^\]]+)\]\(([^)\s]+)\)/g,last=0,m;s=String(s==null?'':s);
- function bold(x){return esc(x).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>');}
- while((m=re.exec(s))){out+=bold(s.slice(last,m.index));var h=m[2];
-  if(h.charAt(0)==='/'&&h.charAt(1)!=='/'&&h.charAt(1)!=='\\')out+='<a href="'+esc(h)+'" target="_blank" rel="noopener">'+bold(m[1])+'</a>';else out+=bold(m[1]);
-  last=re.lastIndex;}
- return out+bold(s.slice(last));}
+// mirror של refsite/articles.py render_body: רק ##/###, פסקאות, '- ' ו-'1.', **מודגש**, [t](/פנימי). כל השאר — טקסט מנוטרל.
+var OKP=/^\/(?:[^\/\\\x00-\x1f\x7f][^\\\x00-\x1f\x7f]*)?$/;
+function inl(s){var links=[],t=String(s==null?'':s).replace(/\x00/g,'');
+ t=t.replace(/\[([^\]\n]+)\]\((\/[^)\s]*)\)/g,function(m0,a,b){if(!OKP.test(b))return m0;links.push([a,b]);return '\x00'+(links.length-1)+'\x00';});
+ t=esc(t).replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>');
+ return t.replace(/\x00(\d+)\x00/g,function(m0,k){k=+k;if(k>=links.length)return '';return '<a href="'+esc(links[k][1])+'" target="_blank" rel="noopener">'+esc(links[k][0])+'</a>';});}
 function mdHtml(md){var L=String(md==null?'':md).replace(/\r/g,'').split('\n'),h='',para=[],list=null,i;
  function flushP(){if(para.length){h+='<p>'+inl(para.join(' '))+'</p>';para=[];}}
  function flushL(){if(list){h+='<'+list.t+'>'+list.items.map(function(x){return '<li>'+inl(x)+'</li>';}).join('')+'</'+list.t+'>';list=null;}}
- function cells(r){r=r.trim();if(r.charAt(0)==='|')r=r.slice(1);if(r.charAt(r.length-1)==='|')r=r.slice(0,-1);return r.split('|').map(function(c){return c.trim();});}
- for(i=0;i<L.length;i++){var ln=L[i],m;
-  if(!ln.trim()){flushP();flushL();continue;}
-  if((m=/^(#{1,4})\s+(.*)$/.exec(ln))){flushP();flushL();var lv=Math.max(2,Math.min(4,m[1].length+(m[1].length===1?1:0)));h+='<h'+lv+'>'+inl(m[2])+'</h'+lv+'>';continue;}
-  if(/^\s*\|/.test(ln)){flushP();flushL();var rows=[];while(i<L.length&&/^\s*\|/.test(L[i])){rows.push(L[i]);i++;}i--;
-   var body=rows.filter(function(r){return !/^\s*\|?\s*:?-{2,}/.test(r);});
-   h+='<table>'+body.map(function(r,k){var t=k===0?'th':'td';return '<tr>'+cells(r).map(function(c){return '<'+t+'>'+inl(c)+'</'+t+'>';}).join('')+'</tr>';}).join('')+'</table>';continue;}
-  if((m=/^\s*[-*]\s+(.*)$/.exec(ln))){flushP();if(!list||list.t!=='ul'){flushL();list={t:'ul',items:[]};}list.items.push(m[1]);continue;}
-  if((m=/^\s*\d+[.)]\s+(.*)$/.exec(ln))){flushP();if(!list||list.t!=='ol'){flushL();list={t:'ol',items:[]};}list.items.push(m[1]);continue;}
-  flushL();para.push(ln.trim());}
+ for(i=0;i<L.length;i++){var ln=L[i].trim(),m;
+  if(!ln){flushP();flushL();continue;}
+  if((m=/^(#{2,3})\s+(.+)$/.exec(ln))){flushP();flushL();var lv=m[1].length;h+='<h'+lv+'>'+inl(m[2])+'</h'+lv+'>';continue;}
+  if((m=/^(?:(-)|\d+\.)\s+(.+)$/.exec(ln))){flushP();var tg=m[1]?'ul':'ol';if(list&&list.t!==tg)flushL();if(!list)list={t:tg,items:[]};list.items.push(m[2]);continue;}
+  flushL();para.push(ln);}
  flushP();flushL();return h;}
 // --- end md
 var S=null,TAB='pending',ED={},WARN={};try{TAB=localStorage.getItem('crmSeoT')||'pending';}catch(e){}
@@ -1654,7 +1712,7 @@ function num(v){return v==null||v===''?'—':Number(v).toLocaleString('he-IL');}
 var ICON='<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#7A5E1C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>';
 function empty(t,p,cta){return '<div class="card empty"><div class="ic">'+ICON+'</div><h3>'+esc(t)+'</h3><p>'+esc(p)+'</p>'+(cta||'')+'</div>';}
 var AUD={sellers:'למוכרים',buyers:'לקונים'};
-function artPreview(a){var f=(a.faq||[]).map(function(x){return '<b>'+inl(x[0])+'</b><div>'+inl(x[1])+'</div>';}).join('');
+function artPreview(a){var f=(a.faq||[]).map(function(x){return '<b>'+esc(x[0])+'</b><div>'+esc(x[1])+'</div>';}).join('');
  return '<div class="art"><h1>'+esc(a.h1||a.title)+'</h1>'+mdHtml(a.body_md)+(f?'<div class="faq"><h3>שאלות נפוצות</h3>'+f+'</div>':'')+'<div class="upd">כותב: אייל שמול</div></div>';}
 function faqText(fq){return (fq||[]).map(function(x){return x[0]+'\n'+x[1];}).join('\n\n');}
 function faqParse(t){return String(t||'').replace(/\r/g,'').split(/\n\s*\n/).map(function(b){var l=b.trim().split('\n');return [l[0]||'',l.slice(1).join(' ').trim()];}).filter(function(x){return x[0]&&x[1];});}
@@ -1704,7 +1762,15 @@ function editArt(i){var p=S.published[i];api('/v2/api/crm/seo/article?slug='+enc
 function pubSave(force){pubGrab();var a=PE.art,b={slug:PE.slug,article:{title:a.title,description:a.description,h1:a.h1,body_md:a.body_md,faq:a.faq}};if(force)b.force=true;
  api('/v2/api/crm/seo/edit',b).then(function(j){if(j.warn){PE.warn=j.warn;PE.open=false;render();return;}if(!j.ok){toast(j.msg||'לא נשמר');return;}PE=null;toast('המאמר עודכן באתר');load();});}
 function republish(i){var p=S.published[i];api('/v2/api/crm/seo/republish',{slug:p.slug}).then(function(j){if(!j.ok){toast(j.msg||'לא נשמר');return;}toast('המאמר חזר לאתר');load();});}
-function vPublished(){var P=S.published||[];
+function vPublished(){return vArticles()+vTitleOv();}
+function vTitleOv(){var T=S.title_overrides||[];if(!S.site_ok||!T.length)return '';
+ return '<div class="card"><h2 class="sec">כותרות פעילות באתר</h2><table class="d"><tr><th>עמוד</th><th>כותרת</th><th>תיאור</th>'+(S.me.edit?'<th></th>':'')+'</tr>'+
+  T.map(function(t,i){return '<tr><td><a href="'+esc(S.site_base+t.page)+'" target="_blank" rel="noopener">'+esc(t.page)+'</a></td><td>'+esc(t.title)+'</td><td>'+esc(t.desc)+'</td>'+
+   (S.me.edit?'<td><button class="btn" onclick="titleRemove('+i+')">הסר</button></td>':'')+'</tr>';}).join('')+
+  '</table><div class="mut" style="margin-top:8px">כותרות שאושרו מהצעות הסוכן. הסרה מחזירה את העמוד לכותרת הרגילה שלו.</div></div>';}
+function titleRemove(i){var t=(S.title_overrides||[])[i];if(!t||!confirm('להסיר את הכותרת המותאמת של '+t.page+'? העמוד יחזור לכותרת הרגילה שלו.'))return;
+ api('/v2/api/crm/seo/title_remove',{path:t.page}).then(function(j){if(!j.ok){toast(j.msg||'לא נשמר');return;}toast('הכותרת הוסרה');load();});}
+function vArticles(){var P=S.published||[];
  if(!S.site_ok)return '<div class="warn">לא הצלחתי לקרוא את רשימת המאמרים מהאתר — נסה לרענן.</div>';
  if(!P.length)return empty('עוד לא פורסמו מאמרים','מאמר שתאשר בלשונית "ממתין לאישור" יופיע באתר ויוצג כאן.','<button class="btn" onclick="setTab(\'pending\')">לממתינים לאישור</button>');
  return '<div class="card"><table class="d"><tr><th>מאמר</th><th>פורסם</th><th>אישר</th><th>קליקים</th><th>הופעות</th><th>מצב</th>'+(S.me.edit?'<th></th>':'')+'</tr>'+

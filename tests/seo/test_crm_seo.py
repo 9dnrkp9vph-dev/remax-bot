@@ -198,7 +198,7 @@ out = subprocess.run(["node", "-e", fn + "\nconsole.log(mdHtml(" + json.dumps(md
                      capture_output=True, text=True, check=True).stdout
 ck("<h2>" in out and "<strong>חזק</strong>" in out and "<img" not in out and "&lt;img" in out and "<b>" not in out, out)
 ck('href="/נכסים/א"' in out and 'href="https' not in out and 'href="javascript' not in out and 'href="//' not in out, out)
-ck("<table" in out and "&lt;i&gt;2&lt;/i&gt;" in out, out)
+ck("<table" not in out and "&lt;i&gt;2&lt;/i&gt;" in out, out)   # כמו באתר: טבלה = טקסט
 # 13) [סבב תיקון 1] אישור: הגדרות האתר לא זמינות → 502; slug תפוס ע"י מאמר אחר → 409; slug ערוך → עובר
 d4 = FakeStore().add("draft", {"topic": {"key": "k4"}, "pack": PACK, "article": dict(ART, slug="old-article")}, key="k4")
 FakeSettings.down = True
@@ -316,6 +316,46 @@ mig = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", 
 if mig is not None:
     m = re.search(r"status text not null default 'pending' check \(status in \(([^)]*)\)\)", mig)
     ck(m and set(re.findall(r"'(\w+)'", m.group(1))) == ALLOWED, m and m.group(1))
+
+# 20) כותרות פעילות באתר — רשימה ב-state והסרה (title_remove)
+j = c.get("/v2/api/crm/seo/state").get_json()
+ov = {x["page"]: x for x in j["title_overrides"]}
+ck("/צוות" in ov and ov["/צוות"]["title"] == "הצוות שלנו", j["title_overrides"])
+r = c.post("/v2/api/crm/seo/title_remove", json={"path": "/צוות"}); j = r.get_json()
+kind, key, data, by = FakeSettings.puts[-1]
+ck(j["ok"] and kind == "seo" and key == "titles" and "/צוות" not in data and "/נכסים/קרית-ים" in data and by == "אייל שמול", data)
+ck(any("קידום האתר — כותרת הוסרה: /צוות" in str(a) and "אייל שמול" in str(a) for a in LOG), LOG[-1:])
+ck(c.post("/v2/api/crm/seo/title_remove", json={"path": "/צוות"}).status_code == 404, "remove twice")
+FakeSettings.down = True
+ck(c.post("/v2/api/crm/seo/title_remove", json={"path": "/נכסים/קרית-ים"}).status_code == 502, "settings down → 502")
+FakeSettings.down = False
+E.crm_access_for = lambda *a, **k: {"owner": False, "email": "viewer@test.local", "modules": ["seo"], "scope": "all",
+                                    "export": False, "edit": False, "phone": "", "name": "צופה"}
+ck(c.post("/v2/api/crm/seo/title_remove", json={"path": "/נכסים/קרית-ים"}, headers=H).status_code == 403, "viewer → 403")
+E.crm_access_for = orig
+ck("/נכסים/קרית-ים" in [r_ for r_ in FakeSettings.rows if r_["key"] == "titles"][0]["data"], "viewer did not remove")
+
+# 21) תצוגה מקדימה = בדיוק תת-הקבוצה של האתר (render_body): בלי טבלאות, בלי #/####, בלי '* ' / '1)'
+md2 = ("# כותרת ראשית\n## שתיים\n### שלוש\n#### ארבע\n* כוכבית\n1) סוגר\n- פריט **חזק**\n- [קישור](/נכסים/א) [רע](/a\\b)\n"
+       "1. ראשון\n2. שני\n\n| א | ב |\n|---|---|\n| 1 | <i>2</i> |\nפסקה [חוץ](https://x.com) & \"מרכאות\" 'גרש'")
+out2 = subprocess.run(["node", "-e", fn + "\nconsole.log(mdHtml(" + json.dumps(md2, ensure_ascii=False) + "));"],
+                      capture_output=True, text=True, check=True).stdout.strip()
+ck("<table" not in out2 and "<h1" not in out2 and "<h4" not in out2 and "<h2>שתיים</h2>" in out2 and "<h3>שלוש</h3>" in out2, out2)
+ck("<p># כותרת ראשית" in out2 and "#### ארבע" in out2 and "* כוכבית" in out2 and "1) סוגר" in out2, out2)
+ck("<ul><li>פריט <strong>חזק</strong></li>" in out2 and "<ol><li>ראשון</li><li>שני</li></ol>" in out2, out2)
+ck('href="/נכסים/א"' in out2 and "/a\\b" in out2 and 'href="/a' not in out2 and "&lt;i&gt;" in out2, out2)
+site_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "refamily-site-seo")
+if os.path.isdir(os.path.join(site_dir, "refsite")):
+    sys.path.insert(0, site_dir)
+    try:
+        from refsite.articles import render_body
+        for sample in (md, md2):
+            js_out = subprocess.run(["node", "-e", fn + "\nconsole.log(mdHtml(" + json.dumps(sample, ensure_ascii=False) + "));"],
+                                    capture_output=True, text=True, check=True).stdout.strip()
+            py_out = str(render_body(sample, "https://refamily.co.il"))
+            ck(js_out.replace(' target="_blank" rel="noopener"', "").replace("&quot;", "&#34;") == py_out, (js_out, py_out))   # &quot; ≡ &#34;
+    except ImportError as e:
+        print("skip site parity:", e)
 
 # 12) קליקים למאמר מתוך שורות GSC (נשמר בשבוע כ-article_pages)
 ap = S._article_pages([{"keys": ["q1", "https://refamily.co.il/%D7%9E%D7%93%D7%A8%D7%99%D7%9B%D7%99%D7%9D/abc"], "clicks": 2, "impressions": 30},

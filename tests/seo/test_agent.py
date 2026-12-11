@@ -1,5 +1,5 @@
 # tests/seo/test_agent.py — המוח של סוכן הקידום: ניתוח, חבילת נתונים, בחירת נושא, כתיבה ובדיקה (בלי רשת)
-import os, sys, json, datetime as dt
+import re, os, sys, json, datetime as dt
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import seo_agent as A
 
@@ -134,7 +134,16 @@ prompt = calls[0]["system"] + calls[0]["messages"][0]["content"]
 for w in ("עסקאות שסגרנו", "נכסים בשיווק אצלנו", "עו\"ד", "רו\"ח", "600", "1,200", "JSON", "1900000"):
     ck(w in prompt, w)
 a = r["article"]
-ck(a["slug"] == "sellers-אפק-קרית-ביאליק-worth", a["slug"])
+ck(a["slug"] == "כמה-שווה-דירה-באפק-קרית-ביאליק" == A.slug(a["slug"]), a["slug"])
+# כתובות בעברית לכל תבנית; ייחודיות לכל מפתח נושא
+sl_all = {(t["id"], c, nb): A._topic_slug(t["audience"], c, nb, t["id"], "2026")
+          for t in A.TOPICS for c, nb in (("קרית ביאליק", None), ("קרית ביאליק", "אפק"), ("קרית מוצקין", None), (A.REGION, None))
+          if not ((t["scope"] == "region") != (c == A.REGION) or (t["scope"] == "nb" and not nb) or (t["scope"] == "city" and nb))}
+ck(len(set(sl_all.values())) == len(sl_all), sl_all)
+ck(sl_all[("prices", "קרית ביאליק", None)] == "מחירי-עסקאות-בקרית-ביאליק-2026", sl_all)
+ck(sl_all[("nb-guide", "קרית ביאליק", "אפק")] == "מדריך-שכונת-אפק-קרית-ביאליק", sl_all)
+ck(sl_all[("how-sell", A.REGION, None)] == "איך-מוכרים-דירה-בקריות", sl_all)
+ck(all(not v.startswith(("sellers", "buyers")) and re.search("[א-ת]", v) for v in sl_all.values()), sl_all)
 ck(a["city"] == "קרית ביאליק" and a["nb"] == "אפק" and a["audience"] == "sellers", a)
 ck(a["faq"][0] == ["מה החציון?", "1.9 מיליון ₪ בעסקאות שסגרנו."], a["faq"])
 ck(r["topic"] is topic and r["pack"] is p, "topic+pack carried")
@@ -197,6 +206,15 @@ ck(bad == ["1.5 מיליון", "2.1 מיליון"], bad)
 ck(not A.numbers_ok("6.6%", {k: v for k, v in p.items() if k != "gap_pct"})[0], "percent without gap_pct")
 ck(A.numbers_ok("7.4 אחוז", pk)[0] and not A.numbers_ok("7.7 אחוז", pk)[0], "±1 point")
 ck(A.numbers_ok("חצי מיליון", dict(pk, asking_median=500000))[0], "half million parsed")
+# פסיק עשרוני ('2,4 מיליון' = 2.4M), מיל׳ / מיל' ומיליארד
+ok, bad = A.numbers_ok("מחיר של 2,4 מיליון ₪", pk)
+ck(not ok and bad == ["2,4 מיליון"], bad)
+ck(A.numbers_ok("חציון של 1,9 מיליון", pk)[0] and A.numbers_ok("1,900,000 ₪", pk)[0] and A.numbers_ok("1,900,000, ועוד", pk)[0], "comma")
+ok, bad = A.numbers_ok("בין 1,8 ל-2,4 מיליון", pk)
+ck(bad == ["1,8 מיליון", "2,4 מיליון"], bad)
+ck(A.numbers_ok("1.9 מיל׳", pk)[0] and A.numbers_ok("1,9 מיל'", pk)[0] and not A.numbers_ok("2.4 מיל׳", pk)[0], "mil")
+ok, bad = A.numbers_ok("שוק של 2 מיליארד", pk)
+ck(not ok and bad == ["2 מיליארד"], bad)
 
 # listings: active sales only
 L2 = [lst("קרית ביאליק", "", 4, "2000000") for _ in range(3)] + [

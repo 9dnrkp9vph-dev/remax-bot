@@ -301,4 +301,37 @@ A._top_queries = orig_tq
 w16 = s16.list("week")[0]["data"]
 ck(r16["ran"] and len(m16) == 1 and "top_queries" in w16["errors"] and w16["top_queries"] == [], w16["errors"])
 
+# 15) כותרת שאושרה / נדחתה ב-8 השבועות האחרונים — לא מוצעת שוב; ישנה יותר (10 שבועות) — מוצעת
+P = "/נכסים/קרית-ביאליק"
+for stt in ("approved", "rejected"):
+    m17, s17 = [], FakeStore()
+    s17.add("title", {"page": P}, key=P, status=stt)
+    s17.rows[-1]["updated_at"] = "2026-11-20T10:00:00+00:00"
+    A.weekly_run(mkG(m17), SUN, s17, srcs())
+    ck(len(s17.list("title")) == 1 and not s17.list("title", status="pending"), (stt, s17.list("title")))
+m18, s18 = [], FakeStore()
+s18.add("title", {"page": P}, key=P, status="rejected")
+s18.rows[-1]["created_at"] = s18.rows[-1]["updated_at"] = "2026-10-01T10:00:00+00:00"
+A.weekly_run(mkG(m18), SUN, s18, srcs())
+ck(len(s18.list("title", status="pending")) == 1, s18.list("title"))
+
+# 16) מייל דרך _report_send_email_raw + רישום משלנו (לא 'דוח יומי — נשלח'); בלי APP_BASE_URL — כתובת ברירת מחדל
+LOG19, RAW19, WR19 = [], [], []
+G19 = mkG([])
+G19["_report_send_email_raw"] = lambda subject, html, text, to=None, attachments=None: (RAW19.append((subject, html, text, to)), (True, "ok"))[1]
+G19["_report_send_email"] = lambda *a, **k: (WR19.append(a), (True, "ok"))[1]
+G19["_log_activity"] = lambda *a, **k: LOG19.append(a)
+saved_base = os.environ.pop("APP_BASE_URL", None)
+r19 = A.weekly_run(G19, SUN, FakeStore(), srcs())
+ck(r19["mail"]["ok"] and len(RAW19) == 1 and not WR19, (r19, WR19))
+ck(any(a[3] == "קידום האתר — מייל נשלח" and a[4] == RAW19[0][0] for a in LOG19), LOG19)
+ck(not any("דוח יומי" in str(a) for a in LOG19), LOG19)
+ck("https://remax-bot.onrender.com/v2/crm/seo" in RAW19[0][1] and "https://remax-bot.onrender.com/v2/crm/seo" in RAW19[0][2], "default link")
+G19["_report_send_email_raw"] = lambda *a, **k: (False, "boom")
+LOG19.clear()
+r20 = A.weekly_run(G19, MON + 7 * 86400 - 86400, FakeStore(), srcs())
+ck(r20["ran"] and r20["mail"]["ok"] is False and any(a[3] == "קידום האתר — מייל נכשל" for a in LOG19), (r20, LOG19))
+if saved_base is not None:
+    os.environ["APP_BASE_URL"] = saved_base
+
 print("OK", n)
