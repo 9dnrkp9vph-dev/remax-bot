@@ -779,6 +779,26 @@ def _ai_summary(store, today):
             "queries": [[x.get("query"), int(x.get("citations") or 0)] for x in qs]}
 
 
+ARTICLES_PREFIX = "/מדריכים/"
+
+
+def _article_pages(rows):
+    """קליקים/הופעות (28 יום) לכל מאמר באתר — {slug: [קליקים, הופעות]} מתוך שורות GSC של query+page."""
+    out = {}
+    for r in rows or []:
+        _q, pg = _kv(r)
+        p = page_path(pg)
+        if not p or not p.startswith(ARTICLES_PREFIX):
+            continue
+        sl = p[len(ARTICLES_PREFIX):].strip("/")
+        if not sl:
+            continue
+        a = out.setdefault(sl, [0, 0])
+        a[0] += int(r.get("clicks") or 0)
+        a[1] += int(r.get("impressions") or 0)
+    return out
+
+
 def _google_contacts(rows, now_ep):
     out = {"now": 0, "prev": 0}
     for a in rows or []:
@@ -978,6 +998,7 @@ def weekly_run(G, now, store, srcs):
     w["top_queries"] = step("top_queries", lambda: _top_queries(gsc_now)) or []
     w["movers"] = step("movers", lambda: (opps.get("movers") or [])[:10]) or []
     w["near"] = step("near", lambda: (opps.get("near") or [])[:10]) or []
+    w["article_pages"] = step("article_pages", lambda: _article_pages(gsc_now)) or {}
     claude = srcs.get("claude")
 
     # 3) הצעות כותרת — עד 3 עמודים עם CTR נמוך (בלי query string; לא שוב כשכבר ממתינה הצעה לאותו נתיב)
@@ -1070,8 +1091,9 @@ def weekly_run(G, now, store, srcs):
 
 
 def register(app, G):
-    """[SEO-AGENT] הלולאה השבועית: thread יחיד לתהליך, מתחיל בבקשה הראשונה (תבנית goals.register_weekly),
-    בדיקה כל 10 דקות. SEO_AGENT=0 → אין thread."""
+    """[SEO-AGENT] מסך 'קידום האתר' ב-CRM (תמיד) + הלולאה השבועית: thread יחיד לתהליך, מתחיל בבקשה הראשונה
+    (תבנית goals.register_weekly), בדיקה כל 10 דקות. SEO_AGENT=0 → אין thread (המסך נשאר)."""
+    register_crm(app, G)
     if (_os.environ.get("SEO_AGENT") or "1").strip() == "0":
         return
     thr = {"t": None, "pid": 0}
@@ -1104,3 +1126,483 @@ def register(app, G):
             thr["t"] = _threading.Thread(target=loop, daemon=True, name="seo-weekly")
             thr["t"].start()
             thr["pid"] = _os.getpid()
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# [SEO-AGENT 11/12 · Task 10] מסך 'קידום האתר' ב-CRM — אישור/עריכה/דחייה של טיוטות והצעות כותרת, מצב, הגדרות,
+# העלאת CSV של AI. ההרשאות דרך _crm_guard של effie_v2 (G["_crm_guard"]): צפייה = module 'seo', פעולות = need='edit'.
+# ════════════════════════════════════════════════════════════════════════════
+AUTHOR = "אייל שמול"            # החלטת אייל 11/12: הכותב קבוע ולא תלוי במאשר
+_ART_TEXT = ("title", "description", "h1", "body_md")
+_AI_CSV_MAX = 2_000_000
+
+
+def _now_iso():
+    return _dt.datetime.now(_dt.timezone.utc).isoformat()
+
+
+def clean_article(base, edit=None):
+    """הטיוטה + השדות שנערכו ב-CRM. faq = [[שאלה, תשובה]]. עריכה לא תקינה (חסרה כותרת/גוף/slug) → None."""
+    art = json.loads(json.dumps(base or {}))
+    if isinstance(edit, dict):
+        for k in _ART_TEXT:
+            if k in edit:
+                art[k] = str(edit.get(k) or "").strip()[:40000]
+        if "faq" in edit:
+            fq = edit.get("faq")
+            if not isinstance(fq, list):
+                return None
+            art["faq"] = [[str(x[0]).strip()[:300], str(x[1]).strip()[:3000]] for x in fq
+                          if isinstance(x, (list, tuple)) and len(x) >= 2 and str(x[0]).strip() and str(x[1]).strip()]
+    if not str(art.get("title") or "").strip() or not str(art.get("body_md") or "").strip() or not art.get("slug"):
+        return None
+    art["faq"] = [list(x) for x in (art.get("faq") or [])]
+    return art
+
+
+def article_text(art):
+    a = art or {}
+    return "\n".join([str(a.get(k) or "") for k in _ART_TEXT] + [str(q) + "\n" + str(x) for q, x in (a.get("faq") or [])])
+
+
+def has_external_link(art):
+    every = article_text(art)
+    return bool(re.search(r"\]\(\s*(?!/(?!/))", str((art or {}).get("body_md") or "")) or re.search(r"https?://|www\.", every))
+
+
+def article_record(art, by, prev=None):
+    """הנתונים שהאתר קורא מ-website_settings kind=article (refamily-site Task 1)."""
+    now = _now_iso()
+    return {"slug": art["slug"], "title": art.get("title") or "", "description": art.get("description") or "",
+            "h1": art.get("h1") or art.get("title") or "", "body_md": art.get("body_md") or "",
+            "faq": [list(x) for x in (art.get("faq") or [])], "city": art.get("city") or "", "nb": art.get("nb") or "",
+            "audience": art.get("audience") or "", "status": "published",
+            "published_at": (prev or {}).get("published_at") or now, "updated_at": now,
+            "author": AUTHOR, "approved_by": str(by or "")[:80]}
+
+
+def _weeks_status(store):
+    rows = sorted(store.list("week", status="done", limit=12), key=lambda r: (str(r.get("created_at") or ""), str(r.get("id"))))
+    out = []
+    for r in rows:
+        d = r.get("data") or {}
+        out.append({"week": str(d.get("week") or r.get("key") or "").replace("week:", ""),
+                    "clicks": (d.get("gsc") or {}).get("clicks"), "impressions": (d.get("gsc") or {}).get("impressions"),
+                    "ai": (d.get("ai") or {}).get("citations"), "contacts": (d.get("contacts_google") or {}).get("now")})
+    return out, ((rows[-1].get("data") or {}) if rows else {})
+
+
+def register_crm(app, G):
+    from flask import request, jsonify, Response
+    import site_api as _sa
+
+    def guard(edit=False):
+        g = G.get("_crm_guard")
+        if not g:
+            return None, (jsonify({"ok": False, "reason": "unavailable"}), 503)
+        ctx = g(module="seo", need="edit" if edit else None)
+        if not ctx:
+            return None, G["_crm_deny"]()
+        return ctx, None
+
+    def who(ctx):
+        return str(ctx.get("name") or ctx.get("email") or "")[:80]
+
+    def log(ctx, action, detail=""):
+        try:
+            G["_log_activity"](who(ctx) or "CRM", ctx.get("role") or "admin", ctx.get("phone") or "", action, detail)
+        except Exception:
+            pass
+
+    def store():
+        return SeoStore(G.get("_sbdb"))
+
+    def settings_store():
+        return _sa.SettingsStore(G.get("_sbdb"))
+
+    def find(st, id, kinds, pending=True):
+        for k in kinds:
+            for r in st.list(k, limit=500):
+                if str(r.get("id")) == str(id or "") and (not pending or r.get("status") == "pending"):
+                    return r
+        return None
+
+    def bad(reason, code=400, msg=""):
+        return jsonify({"ok": False, "reason": reason, "msg": msg}), code
+
+    @app.route("/v2/crm/seo", methods=["GET"])
+    def v2_crm_seo_page():
+        """[SEO-AGENT] המסך; ההרשאה נבדקת ב-API. גובר על /v2/crm/<module> הכללי (ראוט סטטי)."""
+        try:
+            import effie_v2 as _ev
+            html = _ev._crm_with_nav(SEO_CRM_HTML)
+        except Exception:
+            html = SEO_CRM_HTML
+        return Response(html, mimetype="text/html")
+
+    @app.route("/v2/api/crm/seo/state", methods=["GET"])
+    def v2_api_crm_seo_state():
+        ctx, deny = guard()
+        if deny:
+            return deny
+        st, ss = store(), settings_store()
+        drafts = []
+        for r in st.list("draft", status="pending", limit=50):
+            d = r.get("data") or {}
+            tp = d.get("topic") or {}
+            drafts.append({"id": r.get("id"), "created_at": r.get("created_at"), "article": d.get("article") or {},
+                           "topic": {k: tp.get(k) for k in ("key", "title", "audience", "city", "nb")}})
+        titles = [{"id": r.get("id"), "created_at": r.get("created_at"),
+                   **{k: (r.get("data") or {}).get(k) for k in ("page", "url", "impressions", "ctr", "queries", "title", "desc")}}
+                  for r in st.list("title", status="pending", limit=50)]
+        weeks, latest = _weeks_status(st)
+        pages = latest.get("article_pages") or {}
+        pub = []
+        for r in ss.all():
+            if r.get("kind") != "article":
+                continue
+            d = r.get("data") or {}
+            pg = pages.get(r.get("key")) or [None, None]
+            pub.append({"slug": r.get("key"), "title": d.get("title") or r.get("key"), "status": d.get("status") or "",
+                        "published_at": d.get("published_at") or "", "approved_by": d.get("approved_by") or "",
+                        "clicks": pg[0], "impressions": pg[1]})
+        pub.sort(key=lambda x: str(x["published_at"]), reverse=True)
+        try:
+            ai = _ai_summary(st, _dt.datetime.now(_IL).date()) or {}
+        except Exception:
+            ai = {}
+        src = latest.get("sources") or {}
+        return jsonify({"ok": True,
+                        "me": {"name": who(ctx), "edit": bool(ctx.get("edit")) and not ctx.get("agent_key")},
+                        "pending": {"drafts": drafts, "titles": titles},
+                        "published": pub, "site_ok": bool(ss.available),
+                        "site_base": (_os.environ.get("SITE_BASE_URL") or "https://refamily.co.il").rstrip("/"),
+                        "status": {"weeks": weeks, "top_queries": latest.get("top_queries") or [],
+                                   "ai_queries": ai.get("queries") or (latest.get("ai") or {}).get("queries") or [],
+                                   "ai_citations": ai.get("citations"),
+                                   "sources": {"gsc": src.get("gsc") or NOT_CONNECTED, "bing": src.get("bing") or NOT_CONNECTED},
+                                   "last_run": latest.get("finished") or ""},
+                        "settings": _settings(G)})
+
+    @app.route("/v2/api/crm/seo/approve", methods=["POST"])
+    def v2_api_crm_seo_approve():
+        ctx, deny = guard(edit=True)
+        if deny:
+            return deny
+        b = request.get_json(silent=True) or {}
+        st = store()
+        r = find(st, b.get("id"), ("draft",))
+        if not r:
+            return bad("not_found", 404, "הטיוטה לא נמצאה (אולי כבר טופלה)")
+        d = r.get("data") or {}
+        art = clean_article(d.get("article"), b.get("article"))
+        if not art:
+            return bad("bad_article", 400, "חסרים כותרת או גוף המאמר")
+        if not no_pii(article_text(art)):
+            return bad("pii", 400, "בטקסט יש מספר טלפון או כתובת מייל — יש להסיר לפני פרסום")
+        if has_external_link(art):
+            return bad("external_link", 400, "מותר לקשר רק לעמודים באתר שלנו")
+        ok, warn = numbers_ok(article_text(art), d.get("pack") or {})
+        if warn and not b.get("force"):
+            return jsonify({"ok": False, "warn": warn})
+        ss = settings_store()
+        prev = next(((x.get("data") or {}) for x in ss.all() if x.get("kind") == "article" and x.get("key") == art["slug"]), None)
+        rec = article_record(art, who(ctx), prev)
+        if not ss.put("article", art["slug"], rec, by=who(ctx)):
+            return bad("store", 502, "השמירה באתר נכשלה — נסה שוב")
+        st.set(r.get("id"), status="approved",
+               data=dict(d, article=art, approved_by=who(ctx), approved_at=rec["updated_at"], forced_numbers=warn or []))
+        log(ctx, "קידום האתר — פורסם: " + art["title"],
+            ARTICLES_PREFIX + art["slug"] + ((" · אושר עם מספרים שלא בחבילה: " + ", ".join(warn)) if warn else ""))
+        return jsonify({"ok": True, "slug": art["slug"]})
+
+    @app.route("/v2/api/crm/seo/reject", methods=["POST"])
+    def v2_api_crm_seo_reject():
+        ctx, deny = guard(edit=True)
+        if deny:
+            return deny
+        b = request.get_json(silent=True) or {}
+        st = store()
+        r = find(st, b.get("id"), ("draft", "title"))
+        if not r:
+            return bad("not_found", 404, "הפריט לא נמצא (אולי כבר טופל)")
+        d = r.get("data") or {}
+        reason = str(b.get("reason") or "").strip()[:300]
+        st.set(r.get("id"), status="rejected", data=dict(d, reject_reason=reason, rejected_by=who(ctx), rejected_at=_now_iso()))
+        title = ((d.get("article") or {}).get("title") or d.get("title") or d.get("page") or "")
+        log(ctx, "קידום האתר — נדחה: " + str(title)[:120], reason)
+        return jsonify({"ok": True})
+
+    @app.route("/v2/api/crm/seo/title", methods=["POST"])
+    def v2_api_crm_seo_title():
+        ctx, deny = guard(edit=True)
+        if deny:
+            return deny
+        b = request.get_json(silent=True) or {}
+        st = store()
+        r = find(st, b.get("id"), ("title",))
+        if not r:
+            return bad("not_found", 404, "ההצעה לא נמצאה (אולי כבר טופלה)")
+        d = r.get("data") or {}
+        path = str(d.get("page") or r.get("key") or "")
+        if not b.get("approve"):
+            reason = str(b.get("reason") or "").strip()[:300]
+            st.set(r.get("id"), status="rejected", data=dict(d, reject_reason=reason, rejected_by=who(ctx), rejected_at=_now_iso()))
+            log(ctx, "קידום האתר — כותרת נדחתה: " + path, reason)
+            return jsonify({"ok": True})
+        t = str(b.get("title") if b.get("title") is not None else d.get("title") or "").strip()
+        ds = str(b.get("desc") if b.get("desc") is not None else d.get("desc") or "").strip()
+        if not path.startswith("/") or not _title_ok(t, ds):
+            return bad("bad_title", 400, "כותרת 8–70 תווים ותיאור 20–170 תווים, בלי טלפון, קישורים או מספרים שאינם שנה")
+        ss = settings_store()
+        rows = ss.all()
+        if not ss.available:
+            return bad("store", 502, "לא הצלחתי לקרוא את הגדרות האתר — נסה שוב")
+        cur = next(((x.get("data") or {}) for x in rows if x.get("kind") == "seo" and x.get("key") == "titles"), {})
+        cur = dict(cur) if isinstance(cur, dict) else {}
+        cur[path] = {"title": t, "desc": ds}
+        if not ss.put("seo", "titles", cur, by=who(ctx)):
+            return bad("store", 502, "השמירה באתר נכשלה — נסה שוב")
+        st.set(r.get("id"), status="approved", data=dict(d, title=t, desc=ds, approved_by=who(ctx), approved_at=_now_iso()))
+        log(ctx, "קידום האתר — כותרת אושרה: " + path, t)
+        return jsonify({"ok": True})
+
+    @app.route("/v2/api/crm/seo/hide", methods=["POST"])
+    def v2_api_crm_seo_hide():
+        ctx, deny = guard(edit=True)
+        if deny:
+            return deny
+        slug_ = str((request.get_json(silent=True) or {}).get("slug") or "")
+        ss = settings_store()
+        row = next((x for x in ss.all() if x.get("kind") == "article" and x.get("key") == slug_), None) if slug_ else None
+        if not row:
+            return bad("not_found", 404, "המאמר לא נמצא")
+        d = dict(row.get("data") or {}, status="hidden", updated_at=_now_iso(), hidden_by=who(ctx))
+        if not ss.put("article", slug_, d, by=who(ctx)):
+            return bad("store", 502, "השמירה באתר נכשלה — נסה שוב")
+        log(ctx, "קידום האתר — הוסתר: " + str(d.get("title") or slug_), ARTICLES_PREFIX + slug_)
+        return jsonify({"ok": True})
+
+    @app.route("/v2/api/crm/seo/settings", methods=["POST"])
+    def v2_api_crm_seo_settings():
+        ctx, deny = guard(edit=True)
+        if deny:
+            return deny
+        b = request.get_json(silent=True) or {}
+        try:
+            per = max(0, min(2, int(b.get("per_week", 2))))
+        except Exception:
+            per = 2
+        val = {"enabled": b.get("enabled") is not False, "per_week": per}
+
+        def fn(cfg):
+            cfg["v2_seo"] = dict(val)
+        try:
+            ok = bool(G["_config_mutate"](fn)[0])
+        except Exception:
+            ok = False
+        if not ok:
+            return bad("store", 502, "השמירה נכשלה — נסה שוב")
+        log(ctx, "קידום האתר — הגדרות", ("פעיל" if val["enabled"] else "מושהה") + " · %d טיוטות בשבוע" % per)
+        return jsonify({"ok": True, "settings": val})
+
+    @app.route("/v2/api/crm/seo/ai_csv", methods=["POST"])
+    def v2_api_crm_seo_ai_csv():
+        ctx, deny = guard(edit=True)
+        if deny:
+            return deny
+        f = request.files.get("file")
+        if not f:
+            return bad("no_file", 400, "לא נבחר קובץ")
+        raw = f.read(_AI_CSV_MAX + 1)
+        if len(raw) > _AI_CSV_MAX:
+            return bad("too_big", 400, "הקובץ גדול מדי")
+        text = None
+        for enc in ("utf-8-sig", "utf-16"):
+            try:
+                text = raw.decode(enc)
+                break
+            except Exception:
+                continue
+        try:
+            if text is None:
+                raise ValueError("encoding")
+            parsed = _S.parse_ai_csv(text)
+        except Exception:
+            return bad("bad_csv", 400, "לא הצלחתי לקרוא את הקובץ — צריך את ה-CSV של AI Performance מ-Bing (ציטוטים לפי יום או שאלות)")
+        key = "ai:%s:%s" % (parsed["kind"], _dt.datetime.now(_IL).date().isoformat())
+        if not store().add("ai", parsed, key=key, status="done"):
+            return bad("store", 502, "השמירה נכשלה — נסה שוב")
+        log(ctx, "קידום האתר — העלאת CSV של AI", "%s · %d שורות" % (parsed["kind"], len(parsed.get("rows") or [])))
+        return jsonify({"ok": True, "kind": parsed["kind"], "rows": len(parsed.get("rows") or [])})
+
+
+SEO_CRM_HTML = r"""<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>קידום האתר</title>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--cream:#F2EFE7;--navy:#1E3A5F;--blue:#2E6BD6;--gold:#C29435;--goldt:#7A5E1C;--green:#1FAF5E;--mut:#5B6472;--line:#ECE8DD}
+*{box-sizing:border-box}body{margin:0;background:var(--cream);font-family:Heebo,sans-serif;color:var(--navy)}
+.wrap{max-width:1040px;margin:0 auto;padding:22px 20px 60px}
+header{display:flex;align-items:center;gap:14px;margin-bottom:16px;flex-wrap:wrap}h1{font-size:26px;font-weight:800;margin:0}
+.sp{flex:1}.mut{color:var(--mut);font-size:13px}
+.btn{min-height:44px;padding:0 18px;border-radius:12px;border:1px solid #d8d3c6;background:#fff;color:var(--navy);font:700 15px Heebo;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.btn.pri{background:var(--blue);border-color:var(--blue);color:#fff}.btn[disabled]{opacity:.5;cursor:default}
+.tabs{display:inline-flex;background:#fff;border-radius:12px;padding:4px;gap:4px;box-shadow:0 6px 20px rgba(30,58,95,.06);margin-bottom:16px;flex-wrap:wrap}
+.tabs button{min-height:44px;padding:0 16px;border:0;border-radius:9px;background:none;font:700 15px Heebo;color:var(--navy);cursor:pointer}
+.tabs button.on{background:var(--navy);color:#fff}.tabs .cnt{display:inline-block;min-width:20px;margin-inline-start:6px;padding:0 6px;border-radius:10px;background:var(--gold);color:#231700;font-size:12px}
+.card{background:#fff;border-radius:20px;box-shadow:0 6px 20px rgba(30,58,95,.06);padding:18px;margin-bottom:14px}
+.meta{font-size:13px;color:var(--mut);margin-bottom:4px}.card h3{margin:0 0 4px;font-size:19px;font-weight:800}
+.chip{display:inline-block;padding:2px 10px;border-radius:999px;background:#F6EEDB;color:var(--goldt);font-size:12.5px;font-weight:700;margin-inline-end:6px}
+.chip.ok{background:#E6F4EC;color:#157A43}.chip.off{background:#EEF0F3;color:var(--mut)}
+.art{border:1px solid var(--line);border-radius:16px;padding:16px 20px;margin:12px 0;line-height:1.7;font-size:16px;max-height:460px;overflow:auto;background:#FFFEFB}
+.art h1{font-size:22px;margin:0 0 8px}.art h2{font-size:19px;margin:16px 0 6px}.art h3{font-size:17px;margin:12px 0 4px}.art p{margin:6px 0}
+.art a{color:var(--blue)}.art table{border-collapse:collapse;margin:8px 0}.art td,.art th{border:1px solid var(--line);padding:6px 10px}
+.art th{background:#F6EEDB;color:var(--goldt)}.art .faq{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}
+.art .faq b{display:block;margin-top:8px}.art .upd{color:var(--mut);font-size:13px;margin-top:12px}
+label.f{display:block;font-size:13px;font-weight:700;color:var(--mut);margin:10px 0 4px}
+input.t,textarea,select{width:100%;font:500 16px Heebo;color:var(--navy);border:1px solid #d8d3c6;border-radius:12px;padding:10px 12px;background:#fff}
+textarea{min-height:120px;line-height:1.6}textarea.body{min-height:320px}
+.acts{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}.acts input.t{flex:1;min-width:180px;width:auto;min-height:44px}
+.warn{background:#F6EEDB;color:var(--goldt);border-radius:14px;padding:12px 14px;font-weight:700;margin-top:12px}
+.warn .acts{margin-top:8px}
+table.d{width:100%;border-collapse:collapse;font-size:15px}table.d td,table.d th{padding:10px 8px;border-bottom:1px solid var(--line);text-align:center}
+table.d th{background:#F6EEDB;color:var(--goldt);font-weight:800}table.d td:first-child,table.d th:first-child{text-align:right}
+table.d a{color:var(--blue);text-decoration:none;font-weight:600}
+.empty{text-align:center;padding:34px 18px}.empty .ic{width:64px;height:64px;border-radius:50%;background:#F6EEDB;display:inline-flex;align-items:center;justify-content:center;margin-bottom:10px}
+.empty h3{margin:4px 0}.empty p{color:var(--mut);margin:4px 0 12px}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--mut);margin:8px 0}.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-inline-end:5px;vertical-align:-1px}
+h2.sec{font-size:18px;font-weight:800;margin:6px 0 10px}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:800px){.grid2{grid-template-columns:1fr}}
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;padding:12px 20px;border-radius:14px;font-weight:700;display:none;z-index:99}
+</style></head><body><div class="wrap">
+<header><h1>קידום האתר</h1><span class="mut" id="sub"></span><span class="sp"></span><button class="btn" id="rf">רענן</button></header>
+<div class="tabs" id="tabs" role="tablist"><button data-t="pending">ממתין לאישור<span class="cnt" id="pc"></span></button><button data-t="published">פורסם</button><button data-t="status">מצב</button><button data-t="settings">הגדרות</button></div>
+<div id="app"><div class="card">טוען…</div></div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function inl(s){var out='',re=/\[([^\]]+)\]\(([^)\s]+)\)/g,last=0,m;s=String(s==null?'':s);
+ function bold(x){return esc(x).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>');}
+ while((m=re.exec(s))){out+=bold(s.slice(last,m.index));var h=m[2];
+  if(h.charAt(0)==='/'&&h.charAt(1)!=='/'&&h.charAt(1)!=='\\')out+='<a href="'+esc(h)+'" target="_blank" rel="noopener">'+bold(m[1])+'</a>';else out+=bold(m[1]);
+  last=re.lastIndex;}
+ return out+bold(s.slice(last));}
+function mdHtml(md){var L=String(md==null?'':md).replace(/\r/g,'').split('\n'),h='',para=[],list=null,i;
+ function flushP(){if(para.length){h+='<p>'+inl(para.join(' '))+'</p>';para=[];}}
+ function flushL(){if(list){h+='<'+list.t+'>'+list.items.map(function(x){return '<li>'+inl(x)+'</li>';}).join('')+'</'+list.t+'>';list=null;}}
+ function cells(r){r=r.trim();if(r.charAt(0)==='|')r=r.slice(1);if(r.charAt(r.length-1)==='|')r=r.slice(0,-1);return r.split('|').map(function(c){return c.trim();});}
+ for(i=0;i<L.length;i++){var ln=L[i],m;
+  if(!ln.trim()){flushP();flushL();continue;}
+  if((m=/^(#{1,4})\s+(.*)$/.exec(ln))){flushP();flushL();var lv=Math.max(2,Math.min(4,m[1].length+(m[1].length===1?1:0)));h+='<h'+lv+'>'+inl(m[2])+'</h'+lv+'>';continue;}
+  if(/^\s*\|/.test(ln)){flushP();flushL();var rows=[];while(i<L.length&&/^\s*\|/.test(L[i])){rows.push(L[i]);i++;}i--;
+   var body=rows.filter(function(r){return !/^\s*\|?\s*:?-{2,}/.test(r);});
+   h+='<table>'+body.map(function(r,k){var t=k===0?'th':'td';return '<tr>'+cells(r).map(function(c){return '<'+t+'>'+inl(c)+'</'+t+'>';}).join('')+'</tr>';}).join('')+'</table>';continue;}
+  if((m=/^\s*[-*]\s+(.*)$/.exec(ln))){flushP();if(!list||list.t!=='ul'){flushL();list={t:'ul',items:[]};}list.items.push(m[1]);continue;}
+  if((m=/^\s*\d+[.)]\s+(.*)$/.exec(ln))){flushP();if(!list||list.t!=='ol'){flushL();list={t:'ol',items:[]};}list.items.push(m[1]);continue;}
+  flushL();para.push(ln.trim());}
+ flushP();flushL();return h;}
+// --- end md
+var S=null,TAB='pending',ED={},WARN={};try{TAB=localStorage.getItem('crmSeoT')||'pending';}catch(e){}
+function tok(){try{return localStorage.getItem('crmTok')||localStorage.getItem('fbTok')||'';}catch(e){return '';}}
+function toast(m){var t=document.getElementById('toast');t.textContent=m;t.style.display='block';clearTimeout(toast._t);toast._t=setTimeout(function(){t.style.display='none';},3200);}
+function api(path,body,isForm){var t=tok();if(!t){location.replace('/crm/login');return Promise.reject();}
+ var o={headers:{'X-Auth-Token':t}};if(body!==undefined){o.method='POST';if(isForm)o.body=body;else{o.headers['Content-Type']='application/json';o.body=JSON.stringify(body);}}
+ return fetch(path,o).then(function(r){if(r.status===401){location.replace('/crm/login');throw 0;}return r.json().then(function(j){j._s=r.status;return j;});});}
+function dmy(s){if(!s)return '';var d=new Date(s);if(isNaN(d))return '';return d.getDate()+'/'+(d.getMonth()+1)+'/'+d.getFullYear();}
+function num(v){return v==null||v===''?'—':Number(v).toLocaleString('he-IL');}
+var ICON='<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#7A5E1C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>';
+function empty(t,p,cta){return '<div class="card empty"><div class="ic">'+ICON+'</div><h3>'+esc(t)+'</h3><p>'+esc(p)+'</p>'+(cta||'')+'</div>';}
+var AUD={sellers:'למוכרים',buyers:'לקונים'};
+function artPreview(a){var f=(a.faq||[]).map(function(x){return '<b>'+inl(x[0])+'</b><div>'+inl(x[1])+'</div>';}).join('');
+ return '<div class="art"><h1>'+esc(a.h1||a.title)+'</h1>'+mdHtml(a.body_md)+(f?'<div class="faq"><h3>שאלות נפוצות</h3>'+f+'</div>':'')+'<div class="upd">כותב: אייל שמול</div></div>';}
+function faqText(fq){return (fq||[]).map(function(x){return x[0]+'\n'+x[1];}).join('\n\n');}
+function faqParse(t){return String(t||'').replace(/\r/g,'').split(/\n\s*\n/).map(function(b){var l=b.trim().split('\n');return [l[0]||'',l.slice(1).join(' ').trim()];}).filter(function(x){return x[0]&&x[1];});}
+function draftCard(d,i){var a=d.article||{},tp=d.topic||{},ed=ED[d.id],cur=ed||a,ro=!S.me.edit;
+ var h='<div class="card" id="dr'+i+'"><div class="meta"><span class="chip">טיוטת מאמר</span>'+esc(AUD[a.audience]||'')+(a.city?' · '+esc(a.city):'')+(a.nb?' · '+esc(a.nb):'')+' · '+esc(dmy(d.created_at))+'</div>';
+ h+='<h3>'+esc(cur.title)+'</h3><div class="mut">'+esc(cur.description)+'</div>';
+ if(ed&&ed._open){h+='<label class="f" for="et'+i+'">כותרת</label><input class="t" id="et'+i+'" value="'+esc(ed.title)+'">'+
+  '<label class="f" for="ed'+i+'">תיאור לגוגל</label><input class="t" id="ed'+i+'" value="'+esc(ed.description)+'">'+
+  '<label class="f" for="eh'+i+'">כותרת בעמוד</label><input class="t" id="eh'+i+'" value="'+esc(ed.h1)+'">'+
+  '<label class="f" for="eb'+i+'">גוף המאמר</label><textarea class="body" id="eb'+i+'">'+esc(ed.body_md)+'</textarea>'+
+  '<label class="f" for="ef'+i+'">שאלות נפוצות (שאלה בשורה הראשונה, תשובה מתחת, שורה ריקה בין שאלות)</label><textarea id="ef'+i+'">'+esc(faqText(ed.faq))+'</textarea>'+
+  '<div class="acts"><button class="btn" onclick="editDone('+i+')">סיום עריכה ותצוגה מקדימה</button></div>';}
+ else h+=artPreview(cur);
+ if(WARN[d.id])h+='<div class="warn">המספרים האלה לא נמצאו בנתונים שהוכנו למאמר: '+WARN[d.id].map(esc).join(', ')+'. אם בדקת ואתה בטוח שהם נכונים — אפשר לפרסם בכל זאת. האחריות על המאשר.<div class="acts"><button class="btn pri" onclick="approve('+i+',true)">פרסם בכל זאת</button><button class="btn" onclick="edit('+i+')">חזרה לעריכה</button></div></div>';
+ if(!ro)h+='<div class="acts"><button class="btn pri" onclick="approve('+i+')">אשר ופרסם</button>'+(ed&&ed._open?'':'<button class="btn" onclick="edit('+i+')">עריכה</button>')+
+  '<input class="t" id="rr'+i+'" placeholder="סיבת דחייה (לא חובה)" aria-label="סיבת דחייה"><button class="btn" onclick="reject('+i+')">דחה</button></div>';
+ return h+'</div>';}
+function titleCard(t,i){var ro=!S.me.edit;
+ var h='<div class="card"><div class="meta"><span class="chip">הצעת כותרת</span>'+esc(t.page)+' · '+num(t.impressions)+' הופעות · הקלקה '+(t.ctr!=null?(t.ctr*100).toFixed(1)+'%':'—')+'</div>';
+ if((t.queries||[]).length)h+='<div class="mut">החיפושים שמביאים לעמוד: '+t.queries.map(esc).join(' · ')+'</div>';
+ h+='<label class="f" for="tt'+i+'">כותרת מוצעת</label><input class="t" id="tt'+i+'" value="'+esc(t.title)+'"'+(ro?' disabled':'')+'>'+
+  '<label class="f" for="td'+i+'">תיאור מוצע</label><input class="t" id="td'+i+'" value="'+esc(t.desc)+'"'+(ro?' disabled':'')+'>';
+ if(!ro)h+='<div class="acts"><button class="btn pri" onclick="titleAct('+i+',true)">אשר</button><input class="t" id="tr'+i+'" placeholder="סיבת דחייה (לא חובה)" aria-label="סיבת דחייה"><button class="btn" onclick="titleAct('+i+',false)">דחה</button></div>';
+ return h+'</div>';}
+function vPending(){var D=S.pending.drafts||[],T=S.pending.titles||[];
+ if(!D.length&&!T.length)return empty('אין מה לאשר כרגע','טיוטות מאמרים והצעות כותרת חדשות נוצרות פעם בשבוע, ביום ראשון בבוקר. כשהן מוכנות הן יופיעו כאן.','<button class="btn" onclick="setTab(\'status\')">למצב האתר</button>');
+ var h=S.me.edit?'':'<div class="warn">צפייה בלבד — אין לך הרשאת עריכה במסך הזה.</div>';
+ if(D.length)h+='<h2 class="sec">טיוטות מאמרים</h2>'+D.map(draftCard).join('');
+ if(T.length)h+='<h2 class="sec">הצעות לכותרת ולתיאור בגוגל</h2>'+T.map(titleCard).join('');
+ return h;}
+function vPublished(){var P=S.published||[];
+ if(!S.site_ok)return '<div class="warn">לא הצלחתי לקרוא את רשימת המאמרים מהאתר — נסה לרענן.</div>';
+ if(!P.length)return empty('עוד לא פורסמו מאמרים','מאמר שתאשר בלשונית "ממתין לאישור" יופיע באתר ויוצג כאן.','<button class="btn" onclick="setTab(\'pending\')">לממתינים לאישור</button>');
+ return '<div class="card"><table class="d"><tr><th>מאמר</th><th>פורסם</th><th>אישר</th><th>קליקים</th><th>הופעות</th><th>מצב</th>'+(S.me.edit?'<th></th>':'')+'</tr>'+
+  P.map(function(p,i){var url=S.site_base+'/מדריכים/'+encodeURIComponent(p.slug);var hid=p.status==='hidden';
+   return '<tr><td><a href="'+esc(url)+'" target="_blank" rel="noopener">'+esc(p.title)+'</a></td><td>'+esc(dmy(p.published_at))+'</td><td>'+esc(p.approved_by)+'</td><td>'+num(p.clicks)+'</td><td>'+num(p.impressions)+'</td><td>'+
+    (hid?'<span class="chip off">מוסתר</span>':'<span class="chip ok">באוויר</span>')+'</td>'+(S.me.edit?'<td>'+(hid?'':'<button class="btn" onclick="hideArt('+i+')">הסתר</button>')+'</td>':'')+'</tr>';}).join('')+
+  '</table><div class="mut" style="margin-top:8px">קליקים והופעות — 28 הימים האחרונים לפי Search Console, מהריצה השבועית האחרונה.</div></div>';}
+function chart(W){if(!W.length)return '';var mx=1;W.forEach(function(w){[w.clicks,w.ai,w.contacts].forEach(function(v){if(v>mx)mx=v;});});
+ var bw=14,gap=10,gw=bw*3+gap,H=150,wd=W.length*gw+20,s='<svg viewBox="0 0 '+wd+' '+(H+24)+'" width="100%" height="'+(H+24)+'" role="img" aria-label="קליקים מגוגל, ציטוטי AI ופניות מגוגל לפי שבוע">';
+ W.forEach(function(w,k){var x=10+k*gw;[[w.clicks,'#2E6BD6'],[w.ai,'#C29435'],[w.contacts,'#1FAF5E']].forEach(function(p,j){var v=p[0]||0,bh=Math.round(v/mx*H);
+  s+='<rect x="'+(x+j*bw)+'" y="'+(H-bh)+'" width="'+(bw-2)+'" height="'+bh+'" rx="2" fill="'+p[1]+'"><title>'+esc(w.week)+': '+v+'</title></rect>';});
+  s+='<text x="'+(x+bw*1.5)+'" y="'+(H+16)+'" font-size="10" text-anchor="middle" fill="#5B6472">'+esc(String(w.week).split('-W')[1]||w.week)+'</text>';});
+ return s+'</svg>';}
+function vStatus(){var st=S.status||{},W=st.weeks||[],src=st.sources||{},h='';
+ h+='<div class="card"><h2 class="sec">מקורות</h2>Search Console: <span class="chip '+(src.gsc==='מחובר'?'ok':'off')+'">'+esc(src.gsc)+'</span> Bing: <span class="chip '+(src.bing==='מחובר'?'ok':'off')+'">'+esc(src.bing)+'</span>'+
+  (st.last_run?'<div class="mut" style="margin-top:6px">ריצה שבועית אחרונה: '+esc(dmy(st.last_run))+'</div>':'')+'</div>';
+ if(W.length)h+='<div class="card"><h2 class="sec">12 השבועות האחרונים</h2><div class="legend"><span><i style="background:#2E6BD6"></i>קליקים מגוגל</span><span><i style="background:#C29435"></i>ציטוטי AI</span><span><i style="background:#1FAF5E"></i>פניות מגוגל</span></div>'+chart(W)+'</div>';
+ else h+=empty('עוד אין נתונים שבועיים','הריצה השבועית הראשונה תרוץ ביום ראשון בבוקר, והגרף יתמלא משבוע לשבוע.');
+ var Q=st.top_queries||[],A=st.ai_queries||[];
+ h+='<div class="grid2"><div class="card"><h2 class="sec">החיפושים המובילים בגוגל</h2>'+(Q.length?'<table class="d"><tr><th>חיפוש</th><th>קליקים</th><th>הופעות</th><th>מיקום</th></tr>'+Q.map(function(q){return '<tr><td>'+esc(q[0])+'</td><td>'+num(q[1])+'</td><td>'+num(q[2])+'</td><td>'+esc(q[3])+'</td></tr>';}).join('')+'</table>':'<div class="mut">אין עדיין נתונים.</div>')+'</div>';
+ h+='<div class="card"><h2 class="sec">שאלות שמצוטטות ב-AI</h2>'+(st.ai_citations!=null?'<div class="mut">ציטוטים ב-7 הימים האחרונים: '+num(st.ai_citations)+'</div>':'')+(A.length?'<table class="d"><tr><th>שאלה</th><th>ציטוטים</th></tr>'+A.map(function(q){return '<tr><td>'+esc(q[0])+'</td><td>'+num(q[1])+'</td></tr>';}).join('')+'</table>':'<div class="mut">אין עדיין נתונים. אפשר להעלות את ה-CSV של AI Performance מ-Bing.</div>');
+ if(S.me.edit)h+='<div class="acts"><input type="file" id="csv" accept=".csv,text/csv" aria-label="קובץ CSV"><button class="btn pri" onclick="upCsv()">העלה CSV</button></div>';
+ return h+'</div></div>';}
+function vSettings(){var s=S.settings||{},ro=S.me.edit?'':' disabled';
+ return '<div class="card"><h2 class="sec">הגדרות</h2><label style="display:flex;align-items:center;gap:10px;min-height:44px;font-weight:700"><input type="checkbox" id="sen"'+(s.enabled?' checked':'')+ro+' style="width:22px;height:22px">הסוכן פעיל (כשכבוי — אין ריצה שבועית, טיוטות ומייל)</label>'+
+  '<label class="f" for="spw">טיוטות מאמרים בשבוע</label><select id="spw"'+ro+' style="max-width:200px">'+[0,1,2].map(function(n){return '<option value="'+n+'"'+(s.per_week===n?' selected':'')+'>'+n+'</option>';}).join('')+'</select>'+
+  (S.me.edit?'<div class="acts"><button class="btn pri" onclick="saveSet()">שמירה</button></div>':'<div class="mut" style="margin-top:8px">צפייה בלבד.</div>')+'</div>';}
+function render(){[].forEach.call(document.querySelectorAll('#tabs button'),function(b){var on=b.getAttribute('data-t')===TAB;b.classList.toggle('on',on);b.setAttribute('aria-selected',on?'true':'false');});
+ if(!S)return;var n=(S.pending.drafts||[]).length+(S.pending.titles||[]).length;document.getElementById('pc').textContent=n?n:'';document.getElementById('pc').style.display=n?'':'none';
+ document.getElementById('app').innerHTML=TAB==='published'?vPublished():TAB==='status'?vStatus():TAB==='settings'?vSettings():vPending();}
+function setTab(t){TAB=t;try{localStorage.setItem('crmSeoT',t);}catch(e){}render();window.scrollTo(0,0);}
+function load(){api('/v2/api/crm/seo/state').then(function(j){
+  if(!j.ok){document.getElementById('app').innerHTML='<div class="card">'+(j._s===403?'אין לך גישה למסך הזה. אפשר לבקש מבעל המשרד במסך ההרשאות.':'שגיאה בטעינה — נסה שוב.')+'</div>';return;}
+  S=j;document.getElementById('sub').textContent=j.me&&j.me.name?j.me.name:'';render();
+ }).catch(function(e){if(e!==0)document.getElementById('app').innerHTML='<div class="card">לא הצלחתי לטעון — נסה שוב.</div>';});}
+function edit(i){var d=S.pending.drafts[i],a=ED[d.id]||JSON.parse(JSON.stringify(d.article||{}));a._open=true;ED[d.id]=a;delete WARN[d.id];render();var el=document.getElementById('dr'+i);if(el)el.scrollIntoView({block:'start'});}
+function grab(i){var d=S.pending.drafts[i],a=ED[d.id];if(!a||!a._open)return;
+ a.title=document.getElementById('et'+i).value;a.description=document.getElementById('ed'+i).value;a.h1=document.getElementById('eh'+i).value;
+ a.body_md=document.getElementById('eb'+i).value;a.faq=faqParse(document.getElementById('ef'+i).value);}
+function editDone(i){grab(i);ED[S.pending.drafts[i].id]._open=false;render();}
+function approve(i,force){grab(i);var d=S.pending.drafts[i],a=ED[d.id],b={id:d.id};
+ if(a)b.article={title:a.title,description:a.description,h1:a.h1,body_md:a.body_md,faq:a.faq};if(force)b.force=true;
+ api('/v2/api/crm/seo/approve',b).then(function(j){
+  if(j.warn){WARN[d.id]=j.warn;if(a)a._open=false;render();var el=document.getElementById('dr'+i);if(el)el.scrollIntoView({block:'start'});return;}
+  if(!j.ok){toast(j.msg||'לא נשמר');return;}delete ED[d.id];delete WARN[d.id];toast('פורסם באתר');load();}).catch(function(){toast('לא נשמר — נסה שוב');});}
+function reject(i){var d=S.pending.drafts[i],r=(document.getElementById('rr'+i)||{}).value||'';
+ api('/v2/api/crm/seo/reject',{id:d.id,reason:r}).then(function(j){if(!j.ok){toast(j.msg||'לא נשמר');return;}delete ED[d.id];toast('נדחה — הנושא לא יוצע שוב');load();});}
+function titleAct(i,ok){var t=S.pending.titles[i],b={id:t.id,approve:ok};
+ if(ok){b.title=document.getElementById('tt'+i).value;b.desc=document.getElementById('td'+i).value;}else b.reason=(document.getElementById('tr'+i)||{}).value||'';
+ api('/v2/api/crm/seo/title',b).then(function(j){if(!j.ok){toast(j.msg||'לא נשמר');return;}toast(ok?'הכותרת עודכנה באתר':'נדחה');load();});}
+function hideArt(i){var p=S.published[i];if(!confirm('להסתיר את המאמר "'+p.title+'" מהאתר? אפשר לפרסם אותו שוב בהמשך.'))return;
+ api('/v2/api/crm/seo/hide',{slug:p.slug}).then(function(j){if(!j.ok){toast(j.msg||'לא נשמר');return;}toast('המאמר הוסתר');load();});}
+function saveSet(){api('/v2/api/crm/seo/settings',{enabled:document.getElementById('sen').checked,per_week:+document.getElementById('spw').value}).then(function(j){
+ if(!j.ok){toast(j.msg||'לא נשמר');return;}S.settings=j.settings;toast('נשמר');render();});}
+function upCsv(){var f=document.getElementById('csv');if(!f||!f.files||!f.files[0]){toast('בחר קובץ CSV');return;}var fd=new FormData();fd.append('file',f.files[0]);
+ api('/v2/api/crm/seo/ai_csv',fd,true).then(function(j){if(!j.ok){toast(j.msg||'הקובץ לא נקרא');return;}toast('נקלטו '+j.rows+' שורות');load();});}
+[].forEach.call(document.querySelectorAll('#tabs button'),function(b){b.onclick=function(){setTab(b.getAttribute('data-t'));};});
+document.getElementById('rf').onclick=load;render();load();
+</script></body></html>"""

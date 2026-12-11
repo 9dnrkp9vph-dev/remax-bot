@@ -1,0 +1,191 @@
+# tests/seo/test_crm_seo.py — [SEO-AGENT Task 10] מודול 'קידום האתר' ב-CRM: הרשאות, אישור/עריכה/דחייה,
+# כותרות, הסתרה, הגדרות, העלאת CSV של AI, הדף (בלי רשת; Flask test client על app.py האמיתי)
+import os, sys, json, re, io, subprocess, warnings; warnings.filterwarnings("ignore")
+os.environ.setdefault("WARMUP_ON_BOOT", "0"); os.environ.setdefault("CLAUDE_API_KEY", "dummy-test"); os.environ.setdefault("DEALS_SYNC", "0")
+os.environ["CRM_ALLOW_APP_TOKEN"] = "1"
+os.environ["SEO_AGENT"] = "0"     # בלי thread הלולאה בבדיקה
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+n = 0
+def ck(c, m):
+    global n; assert c, m; n += 1
+
+import app as A
+import effie_v2 as E
+import seo_agent as S
+import site_api
+
+
+# --- חנויות מזויפות ---
+class FakeStore:
+    rows, seq = [], 0
+    def __init__(s, sb=None): pass
+    def add(s, kind, data, key=None, status="pending"):
+        FakeStore.seq += 1
+        r = {"id": "id%d" % FakeStore.seq, "kind": kind, "key": key, "status": status, "data": json.loads(json.dumps(data)),
+             "created_at": "2026-12-%02dT03:00:00+00:00" % min(28, FakeStore.seq)}
+        FakeStore.rows.append(r); return dict(r)
+    def list(s, kind, status=None, limit=100, key=None):
+        out = [json.loads(json.dumps(r)) for r in FakeStore.rows if r["kind"] == kind and (status is None or r["status"] == status)
+               and (key is None or r["key"] == key)]
+        return sorted(out, key=lambda r: r["created_at"], reverse=True)[:limit]
+    def set(s, id, status=None, data=None):
+        for r in FakeStore.rows:
+            if r["id"] == id:
+                if status is not None: r["status"] = status
+                if data is not None: r["data"] = json.loads(json.dumps(data))
+                return True
+        return False
+
+
+class FakeSettings:
+    puts, rows = [], []
+    def __init__(s, sb=None): s.available = True
+    def all(s): return [dict(r) for r in FakeSettings.rows]
+    def put(s, kind, key, data, by):
+        FakeSettings.puts.append((kind, key, json.loads(json.dumps(data)), by))
+        FakeSettings.rows = [r for r in FakeSettings.rows if not (r["kind"] == kind and r["key"] == key)] + \
+            [{"kind": kind, "key": key, "data": json.loads(json.dumps(data))}]
+        return True
+
+
+S.SeoStore = FakeStore
+site_api.SettingsStore = FakeSettings
+LOG, CFG = [], {"v2_seo": {"enabled": True, "per_week": 2}}
+A._log_activity = lambda *a, **k: LOG.append(a)
+A._load_config = lambda *a, **k: CFG
+def _mut(fn):
+    r = fn(CFG); return True, r
+A._config_mutate = _mut
+A._web_auth = lambda: {"phone": "505709865", "name": "אייל שמול", "role": "admin"}
+A._is_dev = lambda p: True
+
+PACK = {"median": 1850000, "deals": 12, "rooms": {"4": {"median": 1900000, "n": 5}}}
+ART = {"title": "כמה שווה דירה בקרית ביאליק", "description": "נתונים מהעסקאות שסגרנו", "h1": "כמה שווה דירה בקרית ביאליק",
+       "body_md": "## מה המחיר\nבעסקאות שסגרנו החציון היה 1,850,000 ₪, מתוך 12 עסקאות. [עוד](/נכסים/קרית-ביאליק)",
+       "faq": [["כמה?", "כ-1.85 מיליון"], ["כמה עסקאות?", "12"], ["איפה?", "בקרית ביאליק"]],
+       "slug": "כמה-שווה-דירה-בקרית-ביאליק", "city": "קרית ביאליק", "nb": "", "audience": "sellers"}
+d1 = FakeStore().add("draft", {"topic": {"key": "sellers:worth:קרית ביאליק:", "title": ART["title"]}, "pack": PACK, "article": ART},
+                     key="sellers:worth:קרית ביאליק:")
+d2 = FakeStore().add("draft", {"topic": {"key": "buyers:guide:קרית ים:", "title": "מדריך"}, "pack": PACK,
+                               "article": dict(ART, slug="madrich", title="מדריך קרית ים")}, key="buyers:guide:קרית ים:")
+t1 = FakeStore().add("title", {"page": "/נכסים/קרית-ים", "url": "https://refamily.co.il/x", "impressions": 900, "ctr": 0.004,
+                               "queries": ["דירות בקרית ים"], "title": "דירות למכירה בקרית ים — מחירים ונכסים",
+                               "desc": "כל הדירות למכירה בקרית ים, עם מחירי העסקאות שסגרנו בשנה האחרונה."}, key="/נכסים/קרית-ים")
+FakeStore().add("week", {"week": "week:2026-W49", "sources": {"gsc": "מחובר", "bing": "שגיאה (HTTP 403)"},
+                         "gsc": {"clicks": 40, "impressions": 1200}, "contacts_google": {"now": 3, "prev": 1},
+                         "ai": {"citations": 7}, "top_queries": [["דירות בקריות", 10, 300, 4.2]],
+                         "article_pages": {"old-article": [5, 80]}}, key="week:2026-W49", status="done")
+FakeSettings.rows = [{"kind": "article", "key": "old-article", "data": {"slug": "old-article", "title": "מאמר ישן", "status": "published",
+                                                                          "published_at": "2026-11-01T08:00:00+00:00"}},
+                     {"kind": "seo", "key": "titles", "data": {"/צוות": {"title": "הצוות שלנו", "desc": "x" * 30}}}]
+
+c = A.app.test_client()
+
+# 1) state — בעל המשרד
+r = c.get("/v2/api/crm/seo/state"); j = r.get_json()
+ck(r.status_code == 200 and j["ok"], (r.status_code, j))
+ck({x["id"] for x in j["pending"]["drafts"]} == {d1["id"], d2["id"]} and "pack" not in j["pending"]["drafts"][0], j["pending"]["drafts"])
+ck([x["id"] for x in j["pending"]["titles"]] == [t1["id"]], j["pending"]["titles"])
+ck(j["published"][0]["slug"] == "old-article" and j["published"][0]["clicks"] == 5 and j["published"][0]["impressions"] == 80, j["published"])
+ck(j["status"]["sources"] == {"gsc": "מחובר", "bing": "שגיאה (HTTP 403)"}, j["status"]["sources"])
+ck(j["status"]["weeks"][0]["clicks"] == 40 and j["status"]["weeks"][0]["ai"] == 7 and j["status"]["weeks"][0]["contacts"] == 3, j["status"]["weeks"])
+ck(j["settings"] == {"enabled": True, "per_week": 2} and j["me"]["edit"] is True, (j["settings"], j["me"]))
+
+# 2) אישור טיוטה תקינה
+r = c.post("/v2/api/crm/seo/approve", json={"id": d1["id"]}); j = r.get_json()
+ck(r.status_code == 200 and j["ok"], j)
+kind, key, data, by = FakeSettings.puts[-1]
+ck(kind == "article" and key == ART["slug"] and data["status"] == "published" and data["author"] == "אייל שמול"
+   and data["approved_by"] == "אייל שמול" and by == "אייל שמול", FakeSettings.puts[-1])
+ck(data["published_at"] and data["updated_at"] and data["faq"] == ART["faq"] and data["body_md"] == ART["body_md"]
+   and data["audience"] == "sellers" and data["city"] == "קרית ביאליק", data)
+ck([x for x in FakeStore.rows if x["id"] == d1["id"]][0]["status"] == "approved", "draft approved")
+ck(any("קידום האתר — פורסם: " + ART["title"] in str(a) for a in LOG), LOG)
+
+# 3) עריכה עם מספר לא מוכר → אזהרה; force → פורסם
+before = len(FakeSettings.puts)
+ed = dict(ART, body_md=ART["body_md"] + "\nבנוסף נמכרו 777 דירות.")
+r = c.post("/v2/api/crm/seo/approve", json={"id": d2["id"], "article": ed}); j = r.get_json()
+ck(j["ok"] is False and "777" in j["warn"] and len(FakeSettings.puts) == before, j)
+ck([x for x in FakeStore.rows if x["id"] == d2["id"]][0]["status"] == "pending", "still pending")
+r = c.post("/v2/api/crm/seo/approve", json={"id": d2["id"], "article": ed, "force": True}); j = r.get_json()
+ck(j["ok"] and FakeSettings.puts[-1][2]["body_md"].endswith("777 דירות.") and FakeSettings.puts[-1][1] == "madrich", FakeSettings.puts[-1])
+# טלפון בעריכה — חסום גם עם force
+d3 = FakeStore().add("draft", {"topic": {"key": "k3"}, "pack": PACK, "article": dict(ART, slug="s3")}, key="k3")
+r = c.post("/v2/api/crm/seo/approve", json={"id": d3["id"], "article": dict(ART, body_md="התקשרו 050-1234567"), "force": True})
+ck(r.status_code == 400 and r.get_json()["ok"] is False, r.get_json())
+ck(c.post("/v2/api/crm/seo/approve", json={"id": "nope"}).status_code == 404, "unknown id")
+
+# 4) דחייה שומרת סיבה
+r = c.post("/v2/api/crm/seo/reject", json={"id": d3["id"], "reason": "נושא לא רלוונטי"})
+row = [x for x in FakeStore.rows if x["id"] == d3["id"]][0]
+ck(r.get_json()["ok"] and row["status"] == "rejected" and row["data"]["reject_reason"] == "נושא לא רלוונטי"
+   and row["data"]["topic"]["key"] == "k3", row)
+
+# 5) כותרת — אישור במיזוג
+r = c.post("/v2/api/crm/seo/title", json={"id": t1["id"], "approve": True}); j = r.get_json()
+kind, key, data, _ = FakeSettings.puts[-1]
+ck(j["ok"] and kind == "seo" and key == "titles" and "/צוות" in data and data["/נכסים/קרית-ים"]["title"].startswith("דירות למכירה"), data)
+t2 = FakeStore().add("title", {"page": "/a", "title": "כותרת", "desc": "תיאור"}, key="/a")
+r = c.post("/v2/api/crm/seo/title", json={"id": t2["id"], "approve": False, "reason": "לא טוב"})
+ck(r.get_json()["ok"] and [x for x in FakeStore.rows if x["id"] == t2["id"]][0]["status"] == "rejected", "title reject")
+
+# 6) הסתרה
+r = c.post("/v2/api/crm/seo/hide", json={"slug": "old-article"})
+ck(r.get_json()["ok"] and FakeSettings.puts[-1][2]["status"] == "hidden" and FakeSettings.puts[-1][2]["title"] == "מאמר ישן", FakeSettings.puts[-1])
+ck(c.post("/v2/api/crm/seo/hide", json={"slug": "nope"}).status_code == 404, "hide unknown")
+
+# 7) הגדרות
+r = c.post("/v2/api/crm/seo/settings", json={"enabled": False, "per_week": 5})
+ck(r.get_json()["ok"] and CFG["v2_seo"] == {"enabled": False, "per_week": 2}, CFG)
+
+# 8) CSV של AI (daily) + קובץ שבור → 400
+csv_txt = "Date,Citations,Cited Pages\n12/01/2026,3,2\n12/02/2026,4,1\n"
+r = c.post("/v2/api/crm/seo/ai_csv", data={"file": (io.BytesIO(csv_txt.encode("utf-8-sig")), "daily.csv")}, content_type="multipart/form-data")
+j = r.get_json()
+ai = [x for x in FakeStore.rows if x["kind"] == "ai"]
+ck(j["ok"] and j["kind"] == "daily" and ai and ai[-1]["data"]["rows"][0] == {"date": "2026-12-01", "citations": 3, "pages": 2}, (j, ai))
+r = c.post("/v2/api/crm/seo/ai_csv", data={"file": (io.BytesIO(b"Date,Citations,Cited Pages\n12/01/2026\n"), "bad.csv")}, content_type="multipart/form-data")
+ck(r.status_code == 400 and r.get_json()["ok"] is False and r.get_json()["reason"], r.get_json())
+
+# 9) הדף
+r = c.get("/v2/crm/seo")
+page = r.get_data(as_text=True)
+ck(r.status_code == 200 and 'dir="rtl"' in page and 'id="crmNav"' in page and "קידום האתר" in page, "page")
+
+# 10) הרשאות במודול
+ck("seo" in E.CRM_ACCESS_MODULES and "seo" not in E.CRM_OWNER_ONLY and E.CRM_MODULES["seo"]["editable"] == [], "access list")
+ck("'seo'" in E._CRM_NAV_HTML, "nav group")
+orig = E.crm_access_for
+A._verify_crm_token = lambda t: ("", "viewer@test.local")
+E.crm_access_for = lambda *a, **k: {"owner": False, "email": "viewer@test.local", "modules": ["seo"], "scope": "all",
+                                    "export": False, "edit": False, "phone": "", "name": "צופה"}
+H = {"X-Auth-Token": "tok"}
+r = c.get("/v2/api/crm/seo/state", headers=H)
+ck(r.status_code == 200 and r.get_json()["me"]["edit"] is False, r.get_json())
+for path, body in (("approve", {"id": d1["id"]}), ("reject", {"id": d1["id"]}), ("title", {"id": t1["id"], "approve": True}),
+                   ("hide", {"slug": "x"}), ("settings", {"enabled": True})):
+    ck(c.post("/v2/api/crm/seo/" + path, json=body, headers=H).status_code == 403, path)
+ck(c.post("/v2/api/crm/seo/ai_csv", data={"file": (io.BytesIO(csv_txt.encode()), "d.csv")}, headers=H,
+          content_type="multipart/form-data").status_code == 403, "csv needs edit")
+E.crm_access_for = lambda *a, **k: {"owner": False, "email": "viewer@test.local", "modules": ["calls"], "scope": "all",
+                                    "export": False, "edit": True, "phone": "", "name": "אחר"}
+ck(c.get("/v2/api/crm/seo/state", headers=H).status_code == 403, "no module → 403")
+ck(c.post("/v2/api/crm/seo/approve", json={"id": d1["id"]}, headers=H).status_code == 403, "no module approve → 403")
+E.crm_access_for = orig
+
+# 11) markdown בדף — escaping, רק קישורים פנימיים (node)
+js = re.search(r"<script>(.*?)</script>\s*</body>", S.SEO_CRM_HTML, re.S).group(1)
+fn = re.search(r"function esc\(.*?\n(?=// --- end md)", js, re.S).group(0)
+md = "## כותרת <b>\n**חזק** טקסט <img src=x onerror=alert(1)>\n- פריט [פנימי](/נכסים/א) [חיצוני](https://evil.com) [js](javascript:alert(1)) [כפול](//evil.com)\n\n| א | ב |\n|---|---|\n| 1 | <i>2</i> |"
+out = subprocess.run(["node", "-e", fn + "\nconsole.log(mdHtml(" + json.dumps(md, ensure_ascii=False) + "));"],
+                     capture_output=True, text=True, check=True).stdout
+ck("<h2>" in out and "<strong>חזק</strong>" in out and "<img" not in out and "&lt;img" in out and "<b>" not in out, out)
+ck('href="/נכסים/א"' in out and 'href="https' not in out and 'href="javascript' not in out and 'href="//' not in out, out)
+ck("<table" in out and "&lt;i&gt;2&lt;/i&gt;" in out, out)
+# 12) קליקים למאמר מתוך שורות GSC (נשמר בשבוע כ-article_pages)
+ap = S._article_pages([{"keys": ["q1", "https://refamily.co.il/%D7%9E%D7%93%D7%A8%D7%99%D7%9B%D7%99%D7%9D/abc"], "clicks": 2, "impressions": 30},
+                       {"keys": ["q2", "https://refamily.co.il/מדריכים/abc"], "clicks": 1, "impressions": 5},
+                       {"keys": ["q3", "https://refamily.co.il/נכסים/x"], "clicks": 9, "impressions": 9}])
+ck(ap == {"abc": [3, 35]}, ap)
+print("crm_seo OK", n)
