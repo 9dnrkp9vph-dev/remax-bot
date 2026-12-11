@@ -550,18 +550,39 @@ for _ in range(100):
     if not any(th.name == "seo-manual" and th.is_alive() for th in threading.enumerate()): break
     _t.sleep(0.05)
 j = c.get("/v2/api/crm/seo/state").get_json()
-ck(j["run"]["state"] == "done" and j["run"]["manual"] is True and j["run"]["at"].startswith("2026-12-11"), j["run"])
+ck(j["run"]["state"] == "done" and j["run"]["manual"] is True and j["run"]["at"] == "11/12 10:00", j["run"])
 r = c.post("/v2/api/crm/seo/run", json={})
 ck(r.status_code == 409 and r.get_json()["reason"] == "already" and r.get_json()["msg"].startswith("כבר רץ השבוע — ") and len(calls) == 1, r.get_json())
 # מצב running מהחנות
 FakeStore.rows = [x for x in FakeStore.rows if x["key"] != cur_wk]
-FakeStore().add("week", {"state": "running", "started": "2026-12-11T09:00:00+02:00", "manual": False}, key=cur_wk)
+FakeStore().add("week", {"state": "running", "started": _now(), "manual": False}, key=cur_wk)
 j = c.get("/v2/api/crm/seo/state").get_json()
 ck(j["run"]["state"] == "running" and "secret" not in json.dumps(j["run"]).lower(), j["run"])
 ck(c.post("/v2/api/crm/seo/run", json={}).get_json()["reason"] == "already", "running row blocks")
+# שורה תקועה (running מלפני יותר מ-STALE_MIN) = none, והכפתור מתחיל ריצה (השורה התקועה נפסלת)
+FakeStore.rows = [x for x in FakeStore.rows if x["key"] != cur_wk]
+FakeStore().add("week", {"state": "running", "started": "2026-12-11T00:01:00+00:00"}, key=cur_wk)
+FakeStore.rows[-1]["created_at"] = "2026-12-11T00:01:00+00:00"
+ck(c.get("/v2/api/crm/seo/state").get_json()["run"]["state"] == "none", "stale = none")
+gate.clear(); calls.clear()
+r = c.post("/v2/api/crm/seo/run", json={})
+ck(r.status_code == 200 and [x for x in FakeStore.rows if x["key"] == cur_wk][0]["status"] == "rejected", r.get_json())
+gate.set()
+for _ in range(100):
+    if not any(th.name == "seo-manual" and th.is_alive() for th in threading.enumerate()): break
+    _t.sleep(0.05)
+# ריצה שלא רצה בפועל → last_reason ב-/state
+FakeStore.rows = [x for x in FakeStore.rows if x["key"] != cur_wk]
+S.weekly_run = lambda *a, **k: {"ran": False, "reason": "store"}
+ck(c.post("/v2/api/crm/seo/run", json={}).status_code == 200, "start")
+for _ in range(100):
+    if not any(th.name == "seo-manual" and th.is_alive() for th in threading.enumerate()): break
+    _t.sleep(0.05)
+rj = c.get("/v2/api/crm/seo/state").get_json()["run"]
+ck(rj["state"] == "none" and rj["last_reason"] == "store", rj)
 S.weekly_run, S.default_srcs = o_wr, o_ds
 os.environ["SEO_AGENT"] = "0"
 page = c.get("/v2/crm/seo").get_data(as_text=True)
-ck("runNow()" in page and "הרץ עכשיו" in page and "ולא יריץ שוב ביום ראשון השבוע" in page and "/v2/api/crm/seo/run" in page and "15000" in page, "run button")
+ck("runNow()" in page and "הרץ עכשיו" in page and "ולא יריץ שוב ביום ראשון השבוע" in page and "/v2/api/crm/seo/run" in page and "15000" in page and "now===was" in page, "run button")
 
 print("crm_seo OK", n)

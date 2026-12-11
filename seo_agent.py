@@ -1507,26 +1507,50 @@ def register_crm(app, G):
         return None, warn or []
 
     run_lock = _threading.Lock()
-    run_hold = {"on": False}
+    run_hold = {"on": False, "last": ""}
+
+    def _is_stale(r, t):
+        d = r.get("data") or {}
+        if r.get("status") != "pending" or d.get("state") != "running":
+            return False
+        try:
+            st_ = _dt.datetime.fromisoformat(str(d.get("started") or r.get("created_at") or "").replace("Z", "+00:00"))
+            st_ = st_ if st_.tzinfo else st_.replace(tzinfo=_IL)
+        except Exception:
+            return False
+        return (t - st_).total_seconds() > STALE_MIN * 60
+
+    def _il_str(x):
+        try:
+            return _dt.datetime.fromisoformat(str(x).replace("Z", "+00:00")).astimezone(_IL).strftime("%d/%m %H:%M")
+        except Exception:
+            return ""
 
     def run_info(st):
-        """מצב הריצה של השבוע הנוכחי (בלי סודות): none / running / done."""
-        wk = week_key(_dt.datetime.now(_IL))
-        rows = [r for r in st.list("week", key=wk, limit=10) if r.get("status") != "rejected"]
+        """מצב הריצה של השבוע הנוכחי (בלי סודות): none / running / done. שורה תקועה (STALE_MIN) = none."""
+        t = _dt.datetime.now(_IL)
+        wk = week_key(t)
+        rows = [r for r in st.list("week", key=wk, limit=10) if r.get("status") != "rejected" and not _is_stale(r, t)]
+        out = {"week_key": wk, "state": "none", "at": "", "manual": False, "last_reason": run_hold["last"]}
         if not rows:
-            return {"week_key": wk, "state": "none", "at": "", "manual": False}
+            return out
         r = sorted(rows, key=lambda x: (str(x.get("created_at") or ""), str(x.get("id"))))[0]
         d = r.get("data") or {}
         done = r.get("status") == "done"
-        return {"week_key": wk, "state": "done" if done else "running",
-                "at": str((d.get("finished") if done else d.get("started")) or r.get("created_at") or ""),
-                "manual": bool(d.get("manual"))}
+        out.update(state="done" if done else "running",
+                   at=_il_str((d.get("finished") if done else d.get("started")) or r.get("created_at") or ""),
+                   manual=bool(d.get("manual")))
+        return out
 
-    def run_job(name_ctx_who):
+    def run_job():
         try:
             now = _dt.datetime.now(_IL)
-            weekly_run(G, now, store(), default_srcs(G, now.timestamp()), force=True)
+            res = weekly_run(G, now, store(), default_srcs(G, now.timestamp()), force=True) or {}
+            run_hold["last"] = "" if res.get("ran") else str(res.get("reason") or "unknown")
+            if not res.get("ran"):
+                _lg(G).warning("seo manual run did not run: %s", run_hold["last"])
         except Exception as e:
+            run_hold["last"] = "error"
             _lg(G).error("seo manual run: %s", type(e).__name__)
         finally:
             run_hold["on"] = False
@@ -1543,17 +1567,18 @@ def register_crm(app, G):
         with run_lock:
             if run_hold["on"]:
                 return bad("running", 409, "הסוכן כבר רץ עכשיו")
-            info = run_info(store())
+            st = store()
+            try:
+                t = _dt.datetime.now(_IL)
+                _reap_stale(st, week_key(t), t)
+            except Exception:
+                pass
+            info = run_info(st)
             if info["state"] != "none":
-                at = info["at"]
-                try:
-                    at = _dt.datetime.fromisoformat(at.replace("Z", "+00:00")).astimezone(_IL).strftime("%d/%m/%Y %H:%M")
-                except Exception:
-                    pass
-                return bad("already", 409, ("כבר רץ השבוע — " + at) if info["state"] == "done" else "הסוכן כבר רץ עכשיו")
+                return bad("already", 409, ("כבר רץ השבוע — " + info["at"]) if info["state"] == "done" else "הסוכן כבר רץ עכשיו")
             run_hold["on"] = True
-            th = _threading.Thread(target=run_job, args=(who(ctx),), daemon=True, name="seo-manual")
-            th.start()
+            run_hold["last"] = ""
+            _threading.Thread(target=run_job, daemon=True, name="seo-manual").start()
         log(ctx, "קידום האתר — הרצה ידנית", who(ctx))
         return jsonify({"ok": True, "started": True})
 
@@ -2012,15 +2037,19 @@ function titleCard(t,i){var ro=!S.me.edit;
   '<label class="f" for="td'+i+'">תיאור מוצע</label><input class="t" id="td'+i+'" value="'+esc(t.desc)+'"'+(ro?' disabled':'')+'>';
  if(!ro)h+='<div class="acts"><button class="btn pri" onclick="titleAct('+i+',true)">אשר</button><input class="t" id="tr'+i+'" placeholder="סיבת דחייה (לא חובה)" aria-label="סיבת דחייה"><button class="btn" onclick="titleAct('+i+',false)">דחה</button></div>';
  return h+'</div>';}
-function dmyhm(s){if(!s)return '';var d=new Date(s);if(isNaN(d))return '';var z=function(n){return n<10?'0'+n:n;};return d.getDate()+'/'+(d.getMonth()+1)+'/'+d.getFullYear()+' '+z(d.getHours())+':'+z(d.getMinutes());}
 var RUNT=null;
+var RUNMSG={disabled:'הסוכן כבוי',done:'כבר רץ השבוע',store:'אין אחסון זמין — נסה שוב',race:'ריצה אחרת התחילה במקביל',not_due:'לא הורץ',error:'הריצה נכשלה',unknown:'הריצה לא התבצעה'};
 function runBar(){var r=S.run||{state:'none'},h='<div class="card" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">';
  if(r.state==='running')h+='<button class="btn pri" disabled>רץ…</button><span class="mut">הסוכן עובד על הטיוטות — אפשר להישאר בדף, הוא יתעדכן לבד.</span>';
- else if(r.state==='done')h+='<span class="mut">רץ השבוע ב-'+esc(dmyhm(r.at))+(r.manual?' (הרצה ידנית)':'')+'</span>';
+ else if(r.state==='done')h+='<span class="mut">רץ השבוע ב-'+esc(r.at)+(r.manual?' (הרצה ידנית)':'')+'</span>';
  else if(S.me&&S.me.edit)h+='<button class="btn pri" onclick="runNow()">הרץ עכשיו</button><span class="mut">מייצר טיוטות והצעות כותרת בלי לחכות ליום ראשון.</span>';
  else h+='<span class="mut">הריצה השבועית ביום ראשון בבוקר.</span>';
  return h+'</div>';}
-function runPoll(){if(RUNT)return;RUNT=setInterval(function(){api('/v2/api/crm/seo/state').then(function(j){if(!j.ok)return;var was=S&&S.run&&S.run.state;S=j;if(j.run&&j.run.state!=='running'){clearInterval(RUNT);RUNT=null;toast('הריצה הסתיימה');}render();}).catch(function(){});},15000);}
+function runPoll(){if(RUNT)return;RUNT=setInterval(function(){api('/v2/api/crm/seo/state').then(function(j){if(!j.ok)return;
+  var was=S&&S.run&&S.run.state,now=j.run&&j.run.state;if(now===was)return;
+  clearInterval(RUNT);RUNT=null;S=j;
+  if(now==='done')toast('הריצה הסתיימה');else toast(RUNMSG[j.run&&j.run.last_reason]||'הריצה הסתיימה בלי להתבצע');
+  render();}).catch(function(){});},15000);}
 function runNow(){if(!confirm('הסוכן ירוץ עכשיו ולא יריץ שוב ביום ראשון השבוע. להמשיך?'))return;
  api('/v2/api/crm/seo/run',{}).then(function(j){if(!j.ok){toast(j.msg||'לא התחיל');load();return;}S.run={week_key:'',state:'running',at:'',manual:true};render();runPoll();}).catch(function(){});}
 function vPending(){var D=S.pending.drafts||[],T=S.pending.titles||[];
