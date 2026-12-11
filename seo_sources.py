@@ -164,6 +164,19 @@ def bing_query_stats(site, key, get=None):
     return rows
 
 
+def _bing_err(body):
+    """טקסט שגיאה בטוח מ-JSON שגיאה של Bing: 'invalid key' רק כשברור שהמפתח לא תקין; אחרת 'Bing error <קוד>'. בלי טקסט ההודעה."""
+    code = body.get("ErrorCode")
+    msg = str(body.get("Message") or "").lower().replace(" ", "")
+    try:
+        n = int(code)
+    except (TypeError, ValueError):
+        n = None
+    if n == 3 or "invalidapikey" in msg or "apikey" in msg and "invalid" in msg:
+        return "invalid key"
+    return "Bing error %d" % n if n is not None else "Bing error"
+
+
 def bing_query_stats_e(site, key, get=None):
     """(שורות, "") או (None, "HTTP 401" / "invalid key" / שם החריגה). בלי מצב משותף; המפתח לא נכנס לשגיאה או ללוג."""
     get = get or _default_get
@@ -175,7 +188,7 @@ def bing_query_stats_e(site, key, get=None):
         body = r.json()
         if isinstance(body, dict) and (body.get("ErrorCode") is not None or ("d" not in body and body.get("Message"))):
             log.warning("bing_query_stats: error json")
-            return None, "invalid key"
+            return None, _bing_err(body)
         out = []
         for x in (body or {}).get("d") or []:
             out.append({"query": x.get("Query", ""), "clicks": x.get("Clicks", 0),
